@@ -1,14 +1,53 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Calendar, CheckSquare, Eye, EyeOff, Filter, Square } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeftRight,
+  Calendar,
+  CheckSquare,
+  Eye,
+  EyeOff,
+  Filter,
+  Square,
+} from 'lucide-react';
 import { sortDailyLogsNewestFirst } from '@/entities/project/calculations';
+import { DEFAULT_SAFETY_OFFICER_NAME } from '@/entities/project/materialConstants';
 import type {
+  DailyActivityLogEntry,
   MastProjectState,
 } from '@/entities/project/types';
-import { todayLocalIso } from '@/shared/lib/dateUtils';
+import { addDaysIso, todayLocalIso } from '@/shared/lib/dateUtils';
 import { PrintModalHeader, usePrintPageSetup } from '@/widgets/report/PrintPageControls';
+import {
+  resolveMatchingPreparedSignature,
+  resolveMatchingSafetyOfficerSignature,
+} from '@/widgets/report/ReportLetterhead';
 import { ReportSignoffOverrideProvider } from '@/widgets/report/ReportSignoffOverrideContext';
 import { DailyLogPrintSheet } from './DailyLogPrintSheet';
+
+export function computeBatchDatePresetRange(
+  preset: 'all' | 'last7' | 'thisMonth',
+  logsChronological: Pick<DailyActivityLogEntry, 'date'>[],
+  now: Date = new Date()
+): { startDate: string; endDate: string } {
+  const today = todayLocalIso(now);
+  if (preset === 'all') {
+    const minDate = logsChronological[0]?.date ?? today;
+    const maxDate = logsChronological[logsChronological.length - 1]?.date ?? today;
+    return { startDate: minDate, endDate: maxDate };
+  }
+  if (preset === 'last7') {
+    return {
+      startDate: addDaysIso(today, -7),
+      endDate: today,
+    };
+  }
+  const ym = today.slice(0, 7);
+  return {
+    startDate: `${ym}-01`,
+    endDate: today,
+  };
+}
 
 export function DailyLogBatchPrintModal({
   project,
@@ -17,12 +56,28 @@ export function DailyLogBatchPrintModal({
   project: MastProjectState;
   onClose: () => void;
 }) {
+  const preparedBy =
+    project.reportDetails?.preparedBy?.trim() || project.preparedBy?.trim() || '';
+  const defaultSafetyOfficer =
+    project.reportDetails?.safetyOfficerBy !== undefined
+      ? project.reportDetails.safetyOfficerBy.trim()
+      : DEFAULT_SAFETY_OFFICER_NAME;
+
   return (
     <ReportSignoffOverrideProvider
       project={project}
       defaultIncludeSafetyOfficer={project.dailyLogs.some((l) =>
         Boolean(l.safetyOfficer?.trim())
       )}
+      defaults={{
+        preparedBy,
+        preparedSignatureUrl: resolveMatchingPreparedSignature(project, preparedBy),
+        safetyOfficerBy: defaultSafetyOfficer,
+        safetyOfficerSignatureUrl: resolveMatchingSafetyOfficerSignature(
+          project,
+          defaultSafetyOfficer
+        ),
+      }}
     >
       <DailyLogBatchPrintModalContent project={project} onClose={onClose} />
     </ReportSignoffOverrideProvider>
@@ -63,14 +118,17 @@ function DailyLogBatchPrintModalContent({
     };
   }, []);
 
+  const isRangeInverted = Boolean(startDate && endDate && startDate > endDate);
+
   // Filter logs by date range
   const logsInRange = useMemo(() => {
+    if (isRangeInverted) return [];
     return allLogsChronological.filter((l) => {
       if (startDate && l.date < startDate) return false;
       if (endDate && l.date > endDate) return false;
       return true;
     });
-  }, [allLogsChronological, startDate, endDate]);
+  }, [allLogsChronological, startDate, endDate, isRangeInverted]);
 
   // Selected logs to actually print
   const logsToPrint = useMemo(() => {
@@ -96,29 +154,20 @@ function DailyLogBatchPrintModalContent({
   };
 
   const setPresetRange = (preset: 'all' | 'last7' | 'thisMonth') => {
+    const { startDate: nextStart, endDate: nextEnd } = computeBatchDatePresetRange(
+      preset,
+      allLogsChronological
+    );
+    setStartDate(nextStart);
+    setEndDate(nextEnd);
     if (preset === 'all') {
-      setStartDate(minDate);
-      setEndDate(maxDate);
       setSelectedIds(new Set(allLogsChronological.map((l) => l.id)));
       return;
     }
-    const today = todayLocalIso();
-    if (preset === 'last7') {
-      const d = new Date();
-      d.setDate(d.getDate() - 7);
-      const start = d.toISOString().slice(0, 10);
-      setStartDate(start);
-      setEndDate(today);
-      const matching = allLogsChronological.filter((l) => l.date >= start && l.date <= today);
-      setSelectedIds(new Set(matching.map((l) => l.id)));
-    } else if (preset === 'thisMonth') {
-      const ym = today.slice(0, 7);
-      const start = `${ym}-01`;
-      setStartDate(start);
-      setEndDate(today);
-      const matching = allLogsChronological.filter((l) => l.date >= start && l.date <= today);
-      setSelectedIds(new Set(matching.map((l) => l.id)));
-    }
+    const matching = allLogsChronological.filter(
+      (l) => l.date >= nextStart && l.date <= nextEnd
+    );
+    setSelectedIds(new Set(matching.map((l) => l.id)));
   };
 
   const projectName =
@@ -229,6 +278,29 @@ function DailyLogBatchPrintModalContent({
               </button>
             </div>
           </div>
+
+          {/* Inverted date range guardrail */}
+          {isRangeInverted && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  Start date ({startDate}) is after end date ({endDate}). Swap the dates to match logs in this range.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setStartDate(endDate);
+                  setEndDate(startDate);
+                }}
+                className="inline-flex items-center gap-1 rounded-md border border-amber-400 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 cursor-pointer shrink-0"
+              >
+                <ArrowLeftRight className="w-3 h-3" />
+                <span>Swap Dates</span>
+              </button>
+            </div>
+          )}
 
           {/* Quick pills of logs in range for fine-tuning */}
           {logsInRange.length > 0 && (

@@ -249,6 +249,7 @@ export function ReportLetterhead({
   details,
   kicker,
   defaultTitle,
+  allowDocumentTitleOverride = false,
   subtitle,
   fallbackProjectName,
   fallbackLocation,
@@ -258,6 +259,8 @@ export function ReportLetterhead({
   details?: ReportDetailsSpec;
   kicker?: string;
   defaultTitle: string;
+  /** When true, allows `details.documentTitle` to replace `defaultTitle` (intended for general Activity Submittal reports). */
+  allowDocumentTitleOverride?: boolean;
   subtitle?: string;
   fallbackProjectName?: string;
   fallbackLocation?: string;
@@ -278,7 +281,9 @@ export function ReportLetterhead({
     effectiveDetails?.projectLocation?.trim() || fallbackLocation?.trim() || '';
   const contractor =
     effectiveDetails?.contractor?.trim() || fallbackContractor?.trim() || '';
-  const mainTitle = effectiveDetails?.documentTitle?.trim() || defaultTitle;
+  const mainTitle =
+    (allowDocumentTitleOverride ? effectiveDetails?.documentTitle?.trim() : '') ||
+    defaultTitle;
   const rawDate =
     effectiveDetails?.reportDate?.trim() ||
     fallbackDate?.trim() ||
@@ -292,12 +297,6 @@ export function ReportLetterhead({
       : []),
     ...(contractor ? [{ label: 'Contractor', value: contractor }] : []),
     ...(projectLocation ? [{ label: 'Location', value: projectLocation }] : []),
-    ...(effectiveDetails?.referenceNo?.trim()
-      ? [{ label: 'Reference / Dwg No.', value: effectiveDetails.referenceNo.trim() }]
-      : []),
-    ...(effectiveDetails?.revision?.trim()
-      ? [{ label: 'Revision', value: effectiveDetails.revision.trim() }]
-      : []),
     ...(effectiveDetails?.checkedBy?.trim()
       ? [{ label: 'Checked By', value: effectiveDetails.checkedBy.trim() }]
       : []),
@@ -364,23 +363,23 @@ export function ReportLetterhead({
             </span>
             <span className="font-semibold text-slate-800">{displayDate}</span>
           </div>
-          {details?.referenceNo?.trim() && (
+          {effectiveDetails?.referenceNo?.trim() && (
             <div>
               <span className="uppercase tracking-wider font-semibold text-slate-400 mr-1">
                 Reference:
               </span>
               <span className="font-semibold text-slate-800">
-                {details.referenceNo.trim()}
+                {effectiveDetails.referenceNo.trim()}
               </span>
             </div>
           )}
-          {details?.revision?.trim() && (
+          {effectiveDetails?.revision?.trim() && (
             <div>
               <span className="uppercase tracking-wider font-semibold text-slate-400 mr-1">
                 Revision:
               </span>
               <span className="font-semibold text-slate-800">
-                {details.revision.trim()}
+                {effectiveDetails.revision.trim()}
               </span>
             </div>
           )}
@@ -468,7 +467,7 @@ export function ReportSignoffFooter({
   }
 
   const rawDate =
-    details?.reportDate?.trim() || fallbackDate?.trim() || todayLocalIso();
+    effectiveDetails?.reportDate?.trim() || fallbackDate?.trim() || todayLocalIso();
   const displayDate = formatDateWithWeekday(rawDate);
   const gridColsClass =
     signatories.length === 1
@@ -486,7 +485,7 @@ export function ReportSignoffFooter({
           <div className="text-[9.5px] uppercase tracking-wider font-bold text-slate-500 mb-0.5">
             Notes &amp; Remarks
           </div>
-          {details?.notes?.trim()}
+          {effectiveDetails?.notes?.trim()}
         </div>
       )}
 

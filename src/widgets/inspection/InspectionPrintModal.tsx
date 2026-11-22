@@ -35,11 +35,9 @@ export function InspectionPrintModal({
     };
   }, []);
 
-  const reportTitle =
-    project.reportDetails?.documentTitle?.trim() ||
-    `Foundation Inspection Report - ${selectedFoundation?.id ?? 'PF-0'} - ${
-      project.reportDetails?.projectName?.trim() || project.projectName
-    }`;
+  const reportTitle = `Foundation Inspection Report - ${selectedFoundation?.id ?? 'PF-0'} - ${
+    project.reportDetails?.projectName?.trim() || project.projectName
+  }`;
 
   return createPortal(
     <div

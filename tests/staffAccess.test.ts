@@ -8,6 +8,7 @@ import type { R2Bucket } from '../worker/cloudflareTypes';
 import { createTestD1 } from './helpers/d1';
 import { createWorkerApp } from '../worker/index';
 import { createSampleMast2Project } from '../src/entities/project/mast2Baseline';
+import { resolveKnownHaulerNames } from '../src/entities/project/manpowerPayroll';
 import {
   applyCommand,
   parseCommand,
@@ -848,5 +849,55 @@ describe('Concurrent saves, payroll settlement and session transitions', () => {
         ['manpower_payroll']
       )
     ).toThrow('This action is not permitted.');
+  });
+
+  it('rejects inverted payroll date ranges and non-positive hauling quantities', () => {
+    const state = createSampleMast2Project();
+    expect(() =>
+      applyCommand(
+        state,
+        parseCommand({
+          operationId: 'op-bad-range',
+          expectedVersion: 1,
+          type: 'payroll.create',
+          payload: {
+            kind: 'civil',
+            startDate: '2026-11-20',
+            endDate: '2026-11-15',
+            periodType: 'daily',
+            title: 'Inverted Payroll',
+          },
+        }),
+        ['manpower_payroll']
+      )
+    ).toThrow('Invalid payroll range.');
+
+    const knownHauler = resolveKnownHaulerNames(state)[0];
+    expect(knownHauler).toBeTruthy();
+
+    expect(() =>
+      applyCommand(
+        state,
+        parseCommand({
+          operationId: 'op-bad-qty',
+          expectedVersion: 1,
+          type: 'hauling.save',
+          payload: {
+            date: '2026-11-17',
+            haulerName: knownHauler,
+            materialId: 'mat-cement',
+            tripNumber: 1,
+            horsesUsed: 1,
+            tripsCount: 1,
+            quantity: 0,
+            kgPerUnit: 40,
+            destinationFoundationId: 'STOCKPILE',
+            weather: 'Sunny',
+            remarks: '',
+          },
+        }),
+        ['hauling_inventory']
+      )
+    ).toThrow('Invalid numeric value.');
   });
 });

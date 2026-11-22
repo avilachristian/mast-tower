@@ -2,20 +2,13 @@ import { ImagePlus, Printer, RotateCcw, Trash2 } from 'lucide-react';
 import { DEFAULT_SAFETY_OFFICER_NAME } from '@/entities/project/materialConstants';
 import type { MastProjectState, ReportDetailsSpec } from '@/entities/project/types';
 import { createDefaultReportLogos, resolveReportLogos } from '@/shared/assets/defaultLogos';
+import { todayLocalIso } from '@/shared/lib/dateUtils';
 import { uploadOrStageProjectImage } from '@/shared/lib/imageUpload';
 import { useProjectStore } from '@/shared/state/projectStore';
 import { ReportLetterhead } from '@/widgets/report/ReportLetterhead';
 import { SignatureUploadControl } from '@/widgets/report/SignatureUploadControl';
 
 type LogoPosition = 'left' | 'center' | 'right';
-
-function getTodayIsoDate(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
 
 export function ProjectReportDetailsPanel({
   project,
@@ -98,7 +91,7 @@ export function ProjectReportDetailsPanel({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => update({ reportDate: getTodayIsoDate() })}
+              onClick={() => update({ reportDate: todayLocalIso() })}
               className="inline-flex items-center gap-1.5 min-h-10 sm:min-h-0 px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-medium text-slate-700 cursor-pointer"
             >
               <RotateCcw className="w-4 h-4 sm:w-3.5 sm:h-3.5" /> Set Today&apos;s Date
@@ -126,6 +119,7 @@ export function ProjectReportDetailsPanel({
             details={details}
             kicker={reportKicker}
             defaultTitle={defaultReportTitle}
+            allowDocumentTitleOverride
             fallbackProjectName={project.projectName}
             fallbackLocation={project.location}
             fallbackContractor={project.contractor}
@@ -293,15 +287,18 @@ export function ProjectReportDetailsPanel({
 
               <label className="sm:col-span-2 block">
                 <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Report Title Override (Optional)
+                  Activity Report Title Override (Optional)
                 </span>
                 <input
                   type="text"
-                  placeholder={`Default per tab (e.g. ${defaultReportTitle})`}
+                  placeholder={`Applies to Activity Report only (default: ${defaultReportTitle})`}
                   value={details.documentTitle ?? ''}
                   onChange={(e) => update({ documentTitle: e.target.value })}
                   className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
                 />
+                <span className="mt-1 block text-[10px] text-slate-400">
+                  Specialized reports (Daily Logs, Materials, Inspections, and Overall Status) always keep their dedicated headings.
+                </span>
               </label>
 
               <label className="block">
@@ -375,7 +372,7 @@ export function ProjectReportDetailsPanel({
                 </span>
                 <input
                   type="date"
-                  value={details.reportDate ?? getTodayIsoDate()}
+                  value={details.reportDate ?? todayLocalIso()}
                   onChange={(e) => update({ reportDate: e.target.value })}
                   className="w-full h-8 px-2 border border-slate-300 rounded bg-white"
                 />

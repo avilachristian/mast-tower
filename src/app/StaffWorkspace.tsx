@@ -1,4 +1,18 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeftRight,
+  Building2,
+  Download,
+  LogOut,
+  Package,
+  Printer,
+  RefreshCw,
+  Trash2,
+  Truck,
+  Users,
+  WifiOff,
+} from 'lucide-react';
 import { requestJson, ApiError } from '@/shared/api/client';
 import type {
   StaffWorkspaceDto,
@@ -31,69 +45,124 @@ import type {
   HaulerPayrollSnapshot,
   PayrollPeriodType,
 } from '@/entities/project/types';
-import './access.css';
 
 type Submit = (
   type: StaffCommandType,
   payload: Record<string, unknown>
 ) => Promise<boolean>;
+
+const INPUT_CLASS =
+  'w-full min-h-10 sm:min-h-9 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400';
+
+const BTN_SECONDARY_CLASS =
+  'inline-flex items-center justify-center gap-1.5 min-h-10 sm:min-h-9 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0 transition-colors disabled:opacity-60 disabled:cursor-not-allowed';
+
+const BTN_PRIMARY_CLASS =
+  'inline-flex items-center justify-center gap-1.5 min-h-10 sm:min-h-9 rounded-lg border border-sky-600 bg-sky-600 hover:bg-sky-700 px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer whitespace-nowrap shrink-0 transition-colors disabled:opacity-60 disabled:cursor-not-allowed shadow-2xs';
+
+const BTN_TABLE_CLASS =
+  'inline-flex items-center justify-center gap-1 min-h-8 rounded-md border border-slate-300 bg-white hover:bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-slate-700 cursor-pointer whitespace-nowrap shrink-0 transition-colors';
+
 function Field({
   label,
   name,
   value,
   type = 'text',
   required = true,
+  min,
+  placeholder,
+  className = '',
 }: {
   label: string;
   name: string;
   value?: string | number;
   type?: string;
   required?: boolean;
+  min?: number;
+  placeholder?: string;
+  className?: string;
 }) {
   return (
-    <label>
-      {label}
+    <label className={`block space-y-1 ${className}`}>
+      <span className="block text-[11px] font-semibold text-slate-600">
+        {label}
+      </span>
       <input
         name={name}
         type={type}
         defaultValue={value}
         required={required}
-        min={type === 'number' ? 0 : undefined}
+        placeholder={placeholder}
+        min={min ?? (type === 'number' ? 0 : undefined)}
         step={type === 'number' ? 'any' : undefined}
+        className={`${INPUT_CLASS} ${type === 'number' ? 'tabular-nums' : ''}`}
       />
     </label>
   );
 }
+
 function values(e: FormEvent<HTMLFormElement>) {
   e.preventDefault();
   const data = Object.fromEntries(new FormData(e.currentTarget));
   return data as Record<string, string>;
 }
-function Section({ title, children }: { title: string; children: ReactNode }) {
+
+function Section({
+  title,
+  subtitle,
+  actions,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
   return (
-    <section className="access-card">
-      <h2>{title}</h2>
+    <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-2xs space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
+        <div className="min-w-0">
+          <h2 className="text-sm sm:text-base font-bold text-slate-900">
+            {title}
+          </h2>
+          {subtitle && (
+            <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
+          )}
+        </div>
+        {actions && (
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            {actions}
+          </div>
+        )}
+      </div>
       {children}
     </section>
   );
 }
+
 export function StaffWorkspace() {
-  const user = useAuthStore((s) => s.user)!,
-    logout = useAuthStore((s) => s.logout),
-    check = useAuthStore((s) => s.checkSession);
+  const user = useAuthStore((s) => s.user)!;
+  const logout = useAuthStore((s) => s.logout);
+  const check = useAuthStore((s) => s.checkSession);
   const adminUiStyle = useUiStore((s) => s.adminUiStyle);
   const setAdminUiStyle = useUiStore((s) => s.setAdminUiStyle);
-  const [projects, setProjects] = useState<{ id: string; name: string }[]>([]),
-    [projectId, setProjectId] = useState(''),
-    [workspace, setWorkspace] = useState<StaffWorkspaceDto | null>(null),
-    [tab, setTab] = useState('manpower_payroll');
-  const [busy, setBusy] = useState(false),
-    [message, setMessage] = useState(''),
-    [error, setError] = useState(''),
-    [online, setOnline] = useState(navigator.onLine),
-    [pending, setPending] = useState<StaffCommand | null>(null);
+  const pushToast = useFeedbackStore((s) => s.pushToast);
+
+  const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
+  const [projectsLoading, setProjectsLoading] = useState(true);
+  const [projectId, setProjectId] = useState('');
+  const [workspace, setWorkspace] = useState<StaffWorkspaceDto | null>(null);
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [tab, setTab] = useState('manpower_payroll');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
+  const [online, setOnline] = useState(navigator.onLine);
+  const [pending, setPending] = useState<StaffCommand | null>(null);
+
   useEffect(() => {
     let live = true;
+    setProjectsLoading(true);
     void requestJson<{ projects: { id: string; name: string }[] }>(
       '/api/admin/staff/projects'
     )
@@ -104,8 +173,12 @@ export function StaffWorkspace() {
         }
       })
       .catch((e) => {
-        if (live) setError(e.message);
+        if (live) setError(e instanceof Error ? e.message : 'Unable to load projects.');
+      })
+      .finally(() => {
+        if (live) setProjectsLoading(false);
       });
+
     const tick = window.setInterval(() => void check(), 30000);
     const update = () => setOnline(navigator.onLine);
     window.addEventListener('online', update);
@@ -117,41 +190,65 @@ export function StaffWorkspace() {
       window.removeEventListener('offline', update);
     };
   }, [check]);
+
   useEffect(() => {
     let live = true;
     setWorkspace(null);
     setPending(null);
-    if (projectId)
-      void requestJson<{ workspace: StaffWorkspaceDto }>(
-        `/api/admin/staff/projects/${encodeURIComponent(projectId)}/workspace`
-      )
-        .then((r) => {
-          if (live) {
-            setWorkspace(r.workspace);
-            setTab(r.workspace.permissions[0] ?? '');
-          }
-        })
-        .catch((e) => {
-          if (live) setError(e.message);
-        });
+    if (!projectId) {
+      setWorkspaceLoading(false);
+      return;
+    }
+    setWorkspaceLoading(true);
+    void requestJson<{ workspace: StaffWorkspaceDto }>(
+      `/api/admin/staff/projects/${encodeURIComponent(projectId)}/workspace`
+    )
+      .then((r) => {
+        if (live) {
+          setWorkspace(r.workspace);
+          setTab((prev) =>
+            r.workspace.permissions.includes(prev as StaffWorkspaceDto['permissions'][number])
+              ? prev
+              : (r.workspace.permissions[0] ?? '')
+          );
+        }
+      })
+      .catch((e) => {
+        if (live) setError(e instanceof Error ? e.message : 'Unable to load workspace.');
+      })
+      .finally(() => {
+        if (live) setWorkspaceLoading(false);
+      });
     return () => {
       live = false;
     };
   }, [projectId]);
+
   async function refresh() {
+    if (!projectId) return;
     setError('');
+    setWorkspaceLoading(true);
     try {
       const r = await requestJson<{ workspace: StaffWorkspaceDto }>(
         `/api/admin/staff/projects/${encodeURIComponent(projectId)}/workspace`
       );
       setWorkspace(r.workspace);
-      setMessage('Latest data loaded. Review your form before resubmitting.');
+      setMessage('Latest project records loaded.');
+      pushToast({
+        tone: 'info',
+        title: 'Project Refreshed',
+        message: 'Latest data loaded from server.',
+      });
     } catch (e) {
       handleError(e);
+    } finally {
+      setWorkspaceLoading(false);
     }
   }
+
   function handleError(e: unknown) {
-    setError(e instanceof Error ? e.message : 'Unable to save.');
+    const msg = e instanceof Error ? e.message : 'Unable to save.';
+    setError(msg);
     if (
       e instanceof ApiError &&
       (e.status === 401 || e.status === 403 || e.status === 404)
@@ -160,10 +257,11 @@ export function StaffWorkspace() {
       void check();
     }
   }
+
   async function send(command: StaffCommand): Promise<boolean> {
     setBusy(true);
     setError('');
-    setMessage('Saving…');
+    setMessage('Saving changes...');
     try {
       const r = await requestJson<{ workspace: StaffWorkspaceDto }>(
         `/api/admin/staff/projects/${encodeURIComponent(projectId)}/commands`,
@@ -171,7 +269,12 @@ export function StaffWorkspace() {
       );
       setWorkspace(r.workspace);
       setPending(null);
-      setMessage('Saved to the project.');
+      setMessage('Saved to project.');
+      pushToast({
+        tone: 'success',
+        title: 'Changes Saved',
+        message: 'Project records updated.',
+      });
       return true;
     } catch (e) {
       handleError(e);
@@ -183,6 +286,7 @@ export function StaffWorkspace() {
       setBusy(false);
     }
   }
+
   const submit: Submit = async (type, payload) => {
     if (!workspace || busy || !online || pending) return false;
     return send({
@@ -192,118 +296,282 @@ export function StaffWorkspace() {
       payload,
     });
   };
+
   return (
-    <div className="access-page staff-workspace">
-      <header>
-        <div>
-          <p className="access-eyebrow">PROJECT ADMINISTRATION</p>
-          <h1>Manpower & hauling</h1>
-          <p>{user.displayName}</p>
-        </div>
-        <div className="staff-header-actions">
-          <div className="staff-workspace-style" role="group" aria-label="Workspace style">
+    <div className="min-h-dvh bg-slate-50 text-slate-900 flex flex-col">
+      {/* Three-zone Top Navigation Header matching AdminWorkspace */}
+      <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-6 py-3 print:hidden">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
+          {/* Zone 1: Brand Wordmark & Staff Identity */}
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-sky-600 text-white flex items-center justify-center shrink-0">
+              <Building2 className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-slate-900 whitespace-nowrap truncate">
+                Mast Tower · Field Staff Portal
+              </div>
+              <div className="text-[11px] text-slate-500 flex items-center gap-1.5 truncate">
+                <span>{user.displayName}</span>
+                <span aria-hidden="true">·</span>
+                <span>Staff Access</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Zone 2: Assigned Project & Module Tabs */}
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+              <span className="whitespace-nowrap">Project:</span>
+              <select
+                aria-label="Assigned project"
+                value={projectId}
+                disabled={busy || Boolean(pending) || projectsLoading}
+                onChange={(e) => {
+                  setProjectId(e.target.value);
+                  setError('');
+                  setMessage('');
+                }}
+                className="min-h-10 sm:min-h-9 min-w-[180px] max-w-[260px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-sky-500 focus:outline-none cursor-pointer"
+              >
+                <option value="">Select project</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            {workspace && workspace.permissions.length > 0 && (
+              <nav
+                aria-label="Staff modules"
+                className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 border border-slate-200"
+              >
+                {workspace.permissions.map((p) => {
+                  const active = tab === p;
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setTab(p)}
+                      className={`inline-flex items-center gap-1.5 min-h-9 sm:min-h-8 px-3 py-1 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-sky-600 text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {p === 'manpower_payroll' ? (
+                        <Users className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <Truck className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span>
+                        {p === 'manpower_payroll'
+                          ? 'Manpower & Payroll'
+                          : 'Hauling & Inventory'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </nav>
+            )}
+          </div>
+
+          {/* Zone 3: Theme Switcher, Refresh & Sign Out */}
+          <div className="flex items-center gap-2 shrink-0">
+            <div
+              role="group"
+              aria-label="Workspace style"
+              className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 border border-slate-200"
+            >
+              <button
+                type="button"
+                aria-pressed={adminUiStyle === 'classic'}
+                onClick={() => setAdminUiStyle('classic')}
+                className={`min-h-9 sm:min-h-8 px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  adminUiStyle === 'classic'
+                    ? 'bg-white text-slate-900 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Classic
+              </button>
+              <button
+                type="button"
+                aria-pressed={adminUiStyle === 'swiss'}
+                onClick={() => setAdminUiStyle('swiss')}
+                className={`min-h-9 sm:min-h-8 px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                  adminUiStyle === 'swiss'
+                    ? 'bg-sky-600 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Layout A
+              </button>
+            </div>
+
             <button
               type="button"
-              aria-pressed={adminUiStyle === 'classic'}
-              onClick={() => setAdminUiStyle('classic')}
+              onClick={() => void refresh()}
+              disabled={!projectId || busy || !online || workspaceLoading}
+              className={BTN_SECONDARY_CLASS}
+              title="Refresh project records"
             >
-              Classic
+              <RefreshCw
+                className={`w-3.5 h-3.5 shrink-0 ${workspaceLoading ? 'animate-spin' : ''}`}
+              />
+              <span className="hidden sm:inline">Refresh</span>
             </button>
+
             <button
               type="button"
-              aria-pressed={adminUiStyle === 'swiss'}
-              onClick={() => setAdminUiStyle('swiss')}
+              onClick={() => void logout()}
+              className={BTN_SECONDARY_CLASS}
             >
-              Layout A
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              <span>Sign out</span>
             </button>
           </div>
-          <button onClick={() => void logout()}>Sign out</button>
         </div>
       </header>
-      <div className="access-toolbar">
-        <label>
-          Assigned project
-          <select
-            value={projectId}
-            disabled={busy || Boolean(pending)}
-            onChange={(e) => {
-              setProjectId(e.target.value);
-              setError('');
-            }}
+
+      {/* Main Content Area */}
+      <main className="flex-1 w-full max-w-7xl mx-auto p-4 sm:p-6 space-y-5">
+        {!online && (
+          <div
+            role="status"
+            className="flex items-center gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900"
           >
-            <option value="">Select project</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          onClick={() => void refresh()}
-          disabled={!projectId || busy || !online}
-        >
-          Refresh project
-        </button>
-      </div>
-      {!online && (
-        <p role="status" className="access-notice">
-          You are offline. Connect to save changes or load project records.
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="access-error">
-          {error}
-        </p>
-      )}
-      {message && <p role="status">{message}</p>}
-      {pending && (
-        <div className="access-notice">
-          The connection was interrupted. Retry the same request to confirm
-          whether it was saved.
-          <button disabled={busy || !online} onClick={() => void send(pending)}>
-            Retry save
-          </button>
-        </div>
-      )}
-      {!projects.length && (
-        <p>
-          No projects assigned. Ask the Site Engineer to assign this account.
-        </p>
-      )}
-      {workspace && (
-        <>
-          <nav className="access-tabs">
-            {workspace.permissions.map((p) => (
-              <button
-                key={p}
-                aria-pressed={tab === p}
-                onClick={() => setTab(p)}
-              >
-                {p === 'manpower_payroll'
-                  ? 'Manpower & payroll'
-                  : 'Hauling & inventory'}
-              </button>
-            ))}
-          </nav>
-          <fieldset
-            disabled={busy || !online || Boolean(pending)}
-            key={projectId}
+            <WifiOff className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>
+              You are offline. Reconnect to load project records or save changes.
+            </span>
+          </div>
+        )}
+
+        {error && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-900"
           >
-            {tab === 'manpower_payroll' &&
-              workspace.permissions.includes('manpower_payroll') && (
-                <Manpower workspace={workspace} submit={submit} />
-              )}
-            {tab === 'hauling_inventory' &&
-              workspace.permissions.includes('hauling_inventory') && (
-                <Hauling workspace={workspace} submit={submit} />
-              )}
-          </fieldset>
-        </>
-      )}
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{error}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setError('')}
+              className="text-[11px] font-semibold text-rose-700 hover:underline cursor-pointer shrink-0"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {pending && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+            <span>
+              The connection was interrupted. Retry the same request to confirm whether your change was saved.
+            </span>
+            <button
+              type="button"
+              disabled={busy || !online}
+              onClick={() => void send(pending)}
+              className={BTN_PRIMARY_CLASS}
+            >
+              Retry save
+            </button>
+          </div>
+        )}
+
+        {message && !error && (
+          <div role="status" className="text-xs text-slate-500 px-1 print:hidden">
+            {message}
+          </div>
+        )}
+
+        {projectsLoading ? (
+          <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2.5 shadow-2xs">
+            <div className="w-6 h-6 rounded-full border-2 border-sky-600 border-t-transparent animate-spin mx-auto" />
+            <div className="text-xs font-semibold text-slate-600">
+              Loading assigned projects...
+            </div>
+          </div>
+        ) : !projects.length ? (
+          <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2 shadow-2xs">
+            <Building2 className="w-8 h-8 text-slate-400 mx-auto" />
+            <h2 className="text-sm font-bold text-slate-900">No Assigned Projects</h2>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              Ask the Site Engineer to assign a project to your account to record manpower, payroll, or hauling entries.
+            </p>
+          </div>
+        ) : workspaceLoading && !workspace ? (
+          <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2.5 shadow-2xs">
+            <div className="w-6 h-6 rounded-full border-2 border-sky-600 border-t-transparent animate-spin mx-auto" />
+            <div className="text-xs font-semibold text-slate-600">
+              Loading project workspace...
+            </div>
+          </div>
+        ) : workspace ? (
+          <>
+            {/* Project Summary Bar */}
+            <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h1 className="text-base sm:text-lg font-bold text-slate-900 truncate">
+                  {workspace.context.reportDetails?.projectName?.trim() ||
+                    workspace.context.projectName}
+                </h1>
+                <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span>{workspace.context.location}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Contractor: {workspace.context.contractor}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">
+                    Updated {workspace.context.lastUpdated}
+                  </span>
+                </div>
+              </div>
+              <div className="text-xs text-slate-500 tabular-nums">
+                {workspace.permissions.includes('manpower_payroll') && (
+                  <span>
+                    {(workspace.manpowerRoster ?? []).filter((m) => m.active).length} Active Personnel
+                  </span>
+                )}
+                {workspace.permissions.includes('manpower_payroll') &&
+                  workspace.permissions.includes('hauling_inventory') && (
+                    <span aria-hidden="true" className="mx-2">
+                      ·
+                    </span>
+                  )}
+                {workspace.permissions.includes('hauling_inventory') && (
+                  <span>{workspace.haulingLogs.length} Hauling Entries</span>
+                )}
+              </div>
+            </div>
+
+            <fieldset
+              disabled={busy || !online || Boolean(pending)}
+              key={projectId}
+              className="space-y-5 min-w-0 disabled:opacity-75"
+            >
+              {tab === 'manpower_payroll' &&
+                workspace.permissions.includes('manpower_payroll') && (
+                  <Manpower workspace={workspace} submit={submit} />
+                )}
+              {tab === 'hauling_inventory' &&
+                workspace.permissions.includes('hauling_inventory') && (
+                  <Hauling workspace={workspace} submit={submit} />
+                )}
+            </fieldset>
+          </>
+        ) : null}
+      </main>
     </div>
   );
 }
+
 function Manpower({
   workspace: w,
   submit,
@@ -311,44 +579,62 @@ function Manpower({
   workspace: StaffWorkspaceDto;
   submit: Submit;
 }) {
-  const [editing, setEditing] = useState<ManpowerMember | null>(null),
-    [day, setDay] = useState(todayLocalIso()),
-    [start, setStart] = useState(todayLocalIso()),
-    [end, setEnd] = useState(todayLocalIso()),
-    [kind, setKind] = useState<'civil' | 'hauler'>('civil'),
-    [sheet, setSheet] = useState<PayrollSheetData | null>(null),
-    [payout, setPayout] = useState<HaulerPayoutRecord | null>(null),
-    [deductions, setDeductions] = useState<Record<string, number>>({}),
-    [payouts, setPayouts] = useState<Record<string, number>>({});
+  const [editing, setEditing] = useState<ManpowerMember | null>(null);
+  const [day, setDay] = useState(todayLocalIso());
+  const [start, setStart] = useState(todayLocalIso());
+  const [end, setEnd] = useState(todayLocalIso());
+  const [kind, setKind] = useState<'civil' | 'hauler'>('civil');
+  const [sheet, setSheet] = useState<PayrollSheetData | null>(null);
+  const [payout, setPayout] = useState<HaulerPayoutRecord | null>(null);
+  const [deductions, setDeductions] = useState<Record<string, number>>({});
+  const [payouts, setPayouts] = useState<Record<string, number>>({});
   const [periodType, setPeriodType] = useState<PayrollPeriodType>('daily');
-  const roster = w.manpowerRoster ?? [],
-    attendance = w.civilAttendance ?? [],
-    present = attendance.find((a) => a.date === day)?.presentMemberIds ?? [];
-  const civil = computeCivilWorksPayrollPreview(
-      roster,
-      attendance,
-      start,
-      end,
-      deductions
-    ),
-    hauler = computeHaulerPayrollPreview(
-      w.haulingLogs,
-      w.haulerPayouts,
-      roster,
-      start,
-      end,
-      periodType,
-      w.haulingRateConfig,
-      deductions
-    );
+
+  const roster = w.manpowerRoster ?? [];
+  const attendance = w.civilAttendance ?? [];
+  const present = attendance.find((a) => a.date === day)?.presentMemberIds ?? [];
+  const isRangeInverted = Boolean(start && end && start > end);
+
+  const civil = isRangeInverted
+    ? {
+        rows: [],
+        totalDaysWorked: 0,
+        totalAmountPhp: 0,
+        totalGrossPayPhp: 0,
+        totalDeductionPhp: 0,
+        totalNetPayPhp: 0,
+      }
+    : computeCivilWorksPayrollPreview(roster, attendance, start, end, deductions);
+
+  const hauler = isRangeInverted
+    ? {
+        rows: [],
+        totalHauledKg: 0,
+        totalCredits: 0,
+        totalEarnedPhp: 0,
+        totalDeductionPhp: 0,
+        rateConfig: w.haulingRateConfig,
+      }
+    : computeHaulerPayrollPreview(
+        w.haulingLogs,
+        w.haulerPayouts,
+        roster,
+        start,
+        end,
+        periodType,
+        w.haulingRateConfig,
+        deductions
+      );
+
   const reportProject = {
     ...w.context,
     haulingRateConfig: w.haulingRateConfig,
     civilAttendance: w.civilAttendance,
   };
+
   async function saveMember(e: FormEvent<HTMLFormElement>) {
-    const form = e.currentTarget,
-      v = values(e);
+    const form = e.currentTarget;
+    const v = values(e);
     if (
       await submit('member.save', {
         ...(editing ? { id: editing.id } : {}),
@@ -364,7 +650,9 @@ function Manpower({
       form.reset();
     }
   }
+
   function preview() {
+    if (isRangeInverted) return;
     const base = {
       id: 'preview',
       createdAt: new Date().toISOString(),
@@ -374,7 +662,7 @@ function Manpower({
       title: `${kind === 'civil' ? 'Civil works' : 'Hauler'} payroll ${start} – ${end}`,
       status: 'generated' as const,
     };
-    if (kind === 'civil')
+    if (kind === 'civil') {
       setSheet({
         kind: 'civil',
         snapshot: {
@@ -387,7 +675,7 @@ function Manpower({
           totalNetPayPhp: civil.totalNetPayPhp,
         },
       });
-    else {
+    } else {
       const items = hauler.rows.map((r) => ({
         ...r,
         payoutReleasedPhp: payouts[r.haulerName] ?? r.payoutReleasedPhp,
@@ -413,146 +701,274 @@ function Manpower({
       });
     }
   }
+
   function exportPayroll(data: PayrollSheetData) {
-    if (data.kind === 'civil')
+    if (data.kind === 'civil') {
       downloadCivilWorksPayrollCsv(reportProject, data.snapshot);
-    else downloadHaulerPayrollCsv(reportProject, data.snapshot);
+    } else {
+      downloadHaulerPayrollCsv(reportProject, data.snapshot);
+    }
   }
+
+  const civilWorkers = roster.filter(
+    (m) => m.category === 'civil_works' && (m.active || present.includes(m.id))
+  );
+  const allPayrolls = [
+    ...(w.civilPayrollHistory ?? []).map((snapshot) => ({
+      kind: 'civil' as const,
+      snapshot,
+    })),
+    ...(w.haulerPayrollHistory ?? []).map((snapshot) => ({
+      kind: 'hauler' as const,
+      snapshot,
+    })),
+  ];
+
+  const handleTogglePayrollStatus = async (data: PayrollSheetData) => {
+    const nextStatus = data.snapshot.status === 'paid' ? 'generated' : 'paid';
+    const confirmed = await useFeedbackStore.getState().requestConfirm({
+      tone: nextStatus === 'paid' ? 'info' : 'warning',
+      title: nextStatus === 'paid' ? 'Mark Payroll as Paid?' : 'Revert Payroll to Generated?',
+      message: `Mark "${data.snapshot.title}" (${data.snapshot.startDate} – ${data.snapshot.endDate}) as ${nextStatus}?`,
+      detail:
+        data.kind === 'hauler'
+          ? nextStatus === 'paid'
+            ? 'Linked hauler payout and deduction records will be created automatically.'
+            : 'Linked hauler payout and deduction records for this payroll will be removed.'
+          : undefined,
+      confirmLabel: nextStatus === 'paid' ? 'Mark Paid' : 'Mark Generated',
+    });
+    if (!confirmed) return;
+
+    await submit('payroll.status', {
+      kind: data.kind,
+      id: data.snapshot.id,
+      status: nextStatus,
+      paidDate: todayLocalIso(),
+    });
+  };
+
   return (
-    <>
-      <Section title="Worker & hauler roster">
-        <div className="access-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Position</th>
-                <th>Daily rate</th>
-                <th>Status</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {roster.map((m) => (
-                <tr key={m.id}>
-                  <td>{m.name}</td>
-                  <td>{m.position}</td>
-                  <td>₱{m.dailyRatePhp.toLocaleString()}</td>
-                  <td>{m.active ? 'Active' : 'Inactive'}</td>
-                  <td>
-                    <button onClick={() => setEditing(m)}>Edit</button>
-                  </td>
+    <div className="space-y-5">
+      {/* Worker & Hauler Roster */}
+      <Section
+        title="Worker & Hauler Roster"
+        subtitle={`${roster.length} personnel registered · ${roster.filter((m) => m.active).length} active`}
+      >
+        {roster.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">
+            No workers added yet. Add your first civil worker or hauler below.
+          </div>
+        ) : (
+          <div className="overflow-x-auto border border-slate-200 rounded-lg">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                  <th className="py-2.5 px-3">Name</th>
+                  <th className="py-2.5 px-3">Position</th>
+                  <th className="py-2.5 px-3 text-right">Daily Rate</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 text-right print:hidden">Action</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {roster.map((m) => (
+                  <tr key={m.id} className="hover:bg-slate-50/70">
+                    <td className="py-2.5 px-3 font-semibold text-slate-900">
+                      {m.name}
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600">{m.position}</td>
+                    <td className="py-2.5 px-3 text-right tabular-nums font-medium text-slate-900">
+                      ₱{m.dailyRatePhp.toLocaleString()}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <span
+                        className={`text-xs font-semibold ${
+                          m.active ? 'text-emerald-700' : 'text-slate-400'
+                        }`}
+                      >
+                        {m.active ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 text-right print:hidden">
+                      <button
+                        type="button"
+                        onClick={() => setEditing(m)}
+                        className={BTN_TABLE_CLASS}
+                      >
+                        Edit
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div className="pt-2 border-t border-slate-200">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-3">
+            {editing ? 'Edit Worker' : 'Add Worker'}
+          </h3>
+          <form
+            key={editing?.id ?? 'new'}
+            onSubmit={(e) => void saveMember(e)}
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end"
+          >
+            <Field label="Name" name="name" value={editing?.name} />
+            <label className="block space-y-1">
+              <span className="block text-[11px] font-semibold text-slate-600">
+                Category
+              </span>
+              <select
+                name="category"
+                defaultValue={editing?.category ?? 'civil_works'}
+                className={INPUT_CLASS}
+              >
+                <option value="civil_works">Civil works</option>
+                <option value="hauler">Hauler</option>
+              </select>
+            </label>
+            <label className="block space-y-1">
+              <span className="block text-[11px] font-semibold text-slate-600">
+                Position
+              </span>
+              <select
+                name="position"
+                defaultValue={editing?.position ?? 'Laborer'}
+                className={INPUT_CLASS}
+              >
+                {MANPOWER_POSITIONS.map((p) => (
+                  <option key={p}>{p}</option>
+                ))}
+              </select>
+            </label>
+            <Field
+              label="Daily rate (PHP)"
+              name="dailyRatePhp"
+              type="number"
+              value={editing?.dailyRatePhp ?? 0}
+            />
+            <label className="block space-y-1">
+              <span className="block text-[11px] font-semibold text-slate-600">
+                Status
+              </span>
+              <select
+                name="active"
+                defaultValue={String(editing?.active ?? true)}
+                className={INPUT_CLASS}
+              >
+                <option value="true">Active</option>
+                <option value="false">Inactive</option>
+              </select>
+            </label>
+            <Field
+              label="Notes"
+              name="notes"
+              value={editing?.notes}
+              required={false}
+            />
+            <div className="sm:col-span-2 lg:col-span-6 flex flex-wrap items-center gap-2 pt-1">
+              <button type="submit" className={BTN_PRIMARY_CLASS}>
+                Save worker
+              </button>
+              {editing && (
+                <button
+                  type="button"
+                  onClick={() => setEditing(null)}
+                  className={BTN_SECONDARY_CLASS}
+                >
+                  Cancel edit
+                </button>
+              )}
+            </div>
+          </form>
         </div>
-        <h3>{editing ? 'Edit worker' : 'Add worker'}</h3>
-        <form key={editing?.id ?? 'new'} onSubmit={(e) => void saveMember(e)}>
-          <Field label="Name" name="name" value={editing?.name} />
-          <label>
-            Category
-            <select
-              name="category"
-              defaultValue={editing?.category ?? 'civil_works'}
-            >
-              <option value="civil_works">Civil works</option>
-              <option value="hauler">Hauler</option>
-            </select>
+      </Section>
+
+      {/* Civil Works Attendance */}
+      <Section
+        title="Civil Works Attendance"
+        subtitle={`${present.length} of ${civilWorkers.length} workers present on ${day}`}
+        actions={
+          <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+            <span>Date</span>
+            <input
+              type="date"
+              value={day}
+              onChange={(e) => setDay(e.target.value)}
+              className="min-h-10 sm:min-h-9 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-900 focus:border-sky-500 focus:outline-none tabular-nums"
+            />
           </label>
-          <label>
-            Position
+        }
+      >
+        {civilWorkers.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">
+            No civil works personnel in roster. Add civil works staff above to record daily attendance.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5">
+            {civilWorkers.map((m) => {
+              const checked = present.includes(m.id);
+              return (
+                <label
+                  key={m.id}
+                  className={`flex items-center gap-2.5 min-h-11 px-3 py-2 rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
+                    checked
+                      ? 'border-sky-500 bg-sky-50 text-slate-900'
+                      : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() =>
+                      void submit('attendance.save', {
+                        date: day,
+                        presentMemberIds: checked
+                          ? present.filter((id) => id !== m.id)
+                          : [...present, m.id],
+                        notes:
+                          attendance.find((a) => a.date === day)?.notes ?? '',
+                      })
+                    }
+                    className="w-4 h-4 rounded accent-sky-600 cursor-pointer shrink-0"
+                  />
+                  <span className="truncate flex-1">{m.name}</span>
+                  <span className="text-[11px] text-slate-400 shrink-0">
+                    {m.position}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        )}
+      </Section>
+
+      {/* Prepare Payroll */}
+      <Section
+        title="Prepare Payroll"
+        subtitle="Compute period earnings, adjust deductions/payouts, and generate saved payroll sheets"
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+          <label className="block space-y-1">
+            <span className="block text-[11px] font-semibold text-slate-600">
+              Period type
+            </span>
             <select
-              name="position"
-              defaultValue={editing?.position ?? 'Laborer'}
+              value={periodType}
+              onChange={(e) => setPeriodType(e.target.value as PayrollPeriodType)}
+              className={INPUT_CLASS}
             >
-              {MANPOWER_POSITIONS.map((p) => (
+              {['daily', 'weekly', 'monthly', 'overall'].map((p) => (
                 <option key={p}>{p}</option>
               ))}
             </select>
           </label>
-          <Field
-            label="Daily rate (PHP)"
-            name="dailyRatePhp"
-            type="number"
-            value={editing?.dailyRatePhp ?? 0}
-          />
-          <label>
-            Status
-            <select
-              name="active"
-              defaultValue={String(editing?.active ?? true)}
-            >
-              <option value="true">Active</option>
-              <option value="false">Inactive</option>
-            </select>
-          </label>
-          <Field
-            label="Notes"
-            name="notes"
-            value={editing?.notes}
-            required={false}
-          />
-          <button type="submit">Save worker</button>
-          {editing && (
-            <button type="button" onClick={() => setEditing(null)}>
-              Cancel edit
-            </button>
-          )}
-        </form>
-      </Section>
-      <Section title="Civil works attendance">
-        <label>
-          Date
-          <input
-            type="date"
-            value={day}
-            onChange={(e) => setDay(e.target.value)}
-          />
-        </label>
-        <div className="access-checks">
-          {roster
-            .filter(
-              (m) =>
-                m.category === 'civil_works' &&
-                (m.active || present.includes(m.id))
-            )
-            .map((m) => (
-              <label key={m.id}>
-                <input
-                  type="checkbox"
-                  checked={present.includes(m.id)}
-                  onChange={() =>
-                    void submit('attendance.save', {
-                      date: day,
-                      presentMemberIds: present.includes(m.id)
-                        ? present.filter((id) => id !== m.id)
-                        : [...present, m.id],
-                      notes:
-                        attendance.find((a) => a.date === day)?.notes ?? '',
-                    })
-                  }
-                />
-                {m.name}
-              </label>
-            ))}
-        </div>
-      </Section>
-      <Section title="Prepare payroll">
-        <label>
-          Period type
-          <select
-            value={periodType}
-            onChange={(e) => setPeriodType(e.target.value as PayrollPeriodType)}
-          >
-            {['daily', 'weekly', 'monthly', 'overall'].map((p) => (
-              <option key={p}>{p}</option>
-            ))}
-          </select>
-        </label>
-        <div className="access-toolbar">
-          <label>
-            Payroll
+          <label className="block space-y-1">
+            <span className="block text-[11px] font-semibold text-slate-600">
+              Payroll
+            </span>
             <select
               value={kind}
               onChange={(e) => {
@@ -560,102 +976,177 @@ function Manpower({
                 setDeductions({});
                 setPayouts({});
               }}
+              className={INPUT_CLASS}
             >
               <option value="civil">Civil works</option>
               <option value="hauler">Haulers</option>
             </select>
           </label>
-          <label>
-            From
+          <label className="block space-y-1">
+            <span className="block text-[11px] font-semibold text-slate-600">
+              From
+            </span>
             <input
               type="date"
               value={start}
               onChange={(e) => setStart(e.target.value)}
+              className={`${INPUT_CLASS} tabular-nums`}
             />
           </label>
-          <label>
-            To
+          <label className="block space-y-1">
+            <span className="block text-[11px] font-semibold text-slate-600">
+              To
+            </span>
             <input
               type="date"
               value={end}
               onChange={(e) => setEnd(e.target.value)}
+              className={`${INPUT_CLASS} tabular-nums`}
             />
           </label>
         </div>
-        <div className="access-scroll">
-          <table>
+
+        {isRangeInverted && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                Start date ({start}) is after end date ({end}). Swap dates to compute payroll accurately.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setStart(end);
+                setEnd(start);
+              }}
+              className={BTN_TABLE_CLASS}
+            >
+              <ArrowLeftRight className="w-3 h-3" />
+              <span>Swap Dates</span>
+            </button>
+          </div>
+        )}
+
+        <div className="overflow-x-auto border border-slate-200 rounded-lg">
+          <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr>
-                <th>Name</th>
-                <th>Gross earned</th>
-                <th>Deduction (PHP)</th>
-                {kind === 'hauler' && <th>Payout (PHP)</th>}
+              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                <th className="py-2.5 px-3">Name</th>
+                <th className="py-2.5 px-3 text-right">Gross Earned</th>
+                <th className="py-2.5 px-3 text-right">Deduction (PHP)</th>
+                {kind === 'hauler' && (
+                  <th className="py-2.5 px-3 text-right">Payout (PHP)</th>
+                )}
               </tr>
             </thead>
-            <tbody>
-              {kind === 'civil'
-                ? civil.rows.map((r) => (
-                    <tr key={r.memberId}>
-                      <td>
-                        {r.name} · {r.daysPresent} days
+            <tbody className="divide-y divide-slate-200">
+              {kind === 'civil' ? (
+                civil.rows.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={3}
+                      className="py-5 px-3 text-center text-slate-500"
+                    >
+                      {isRangeInverted
+                        ? 'Adjust date range above to preview civil works payroll.'
+                        : 'No civil works attendance recorded in this date range.'}
+                    </td>
+                  </tr>
+                ) : (
+                  civil.rows.map((r) => (
+                    <tr key={r.memberId} className="hover:bg-slate-50/70">
+                      <td className="py-2 px-3 font-medium text-slate-900">
+                        {r.name}{' '}
+                        <span className="text-slate-400 tabular-nums">
+                          · {r.daysPresent} days
+                        </span>
                       </td>
-                      <td>₱{r.grossPayPhp.toLocaleString()}</td>
-                      <td>
+                      <td className="py-2 px-3 text-right tabular-nums font-semibold text-slate-900">
+                        ₱{r.grossPayPhp.toLocaleString()}
+                      </td>
+                      <td className="py-2 px-3 text-right">
                         <input
                           aria-label={`Deduction for ${r.name}`}
                           type="number"
                           min="0"
+                          step="any"
                           value={deductions[r.memberId] ?? 0}
                           onChange={(e) =>
                             setDeductions({
                               ...deductions,
-                              [r.memberId]: Number(e.target.value),
+                              [r.memberId]: Math.max(0, Number(e.target.value) || 0),
                             })
                           }
+                          className="w-28 min-h-8 rounded-md border border-slate-300 bg-white px-2 py-1 text-right text-xs tabular-nums focus:border-sky-500 focus:outline-none"
                         />
                       </td>
                     </tr>
                   ))
-                : hauler.rows.map((r) => (
-                    <tr key={r.haulerName}>
-                      <td>{r.haulerName}</td>
-                      <td>₱{r.grossEarnedPhp.toLocaleString()}</td>
-                      <td>
-                        <input
-                          aria-label={`Deduction for ${r.haulerName}`}
-                          type="number"
-                          min="0"
-                          value={deductions[r.haulerName] ?? 0}
-                          onChange={(e) =>
-                            setDeductions({
-                              ...deductions,
-                              [r.haulerName]: Number(e.target.value),
-                            })
-                          }
-                        />
-                      </td>
-                      <td>
-                        <input
-                          aria-label={`Payout for ${r.haulerName}`}
-                          type="number"
-                          min="0"
-                          value={payouts[r.haulerName] ?? r.payoutReleasedPhp}
-                          onChange={(e) =>
-                            setPayouts({
-                              ...payouts,
-                              [r.haulerName]: Number(e.target.value),
-                            })
-                          }
-                        />
-                      </td>
-                    </tr>
-                  ))}
+                )
+              ) : hauler.rows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={4}
+                    className="py-5 px-3 text-center text-slate-500"
+                  >
+                    {isRangeInverted
+                      ? 'Adjust date range above to preview hauler payroll.'
+                      : 'No hauler records in this date range.'}
+                  </td>
+                </tr>
+              ) : (
+                hauler.rows.map((r) => (
+                  <tr key={r.haulerName} className="hover:bg-slate-50/70">
+                    <td className="py-2 px-3 font-medium text-slate-900">
+                      {r.haulerName}
+                    </td>
+                    <td className="py-2 px-3 text-right tabular-nums font-semibold text-slate-900">
+                      ₱{r.grossEarnedPhp.toLocaleString()}
+                    </td>
+                    <td className="py-2 px-3 text-right">
+                      <input
+                        aria-label={`Deduction for ${r.haulerName}`}
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={deductions[r.haulerName] ?? 0}
+                        onChange={(e) =>
+                          setDeductions({
+                            ...deductions,
+                            [r.haulerName]: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        className="w-28 min-h-8 rounded-md border border-slate-300 bg-white px-2 py-1 text-right text-xs tabular-nums focus:border-sky-500 focus:outline-none"
+                      />
+                    </td>
+                    <td className="py-2 px-3 text-right">
+                      <input
+                        aria-label={`Payout for ${r.haulerName}`}
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={payouts[r.haulerName] ?? r.payoutReleasedPhp}
+                        onChange={(e) =>
+                          setPayouts({
+                            ...payouts,
+                            [r.haulerName]: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                        className="w-28 min-h-8 rounded-md border border-slate-300 bg-white px-2 py-1 text-right text-xs tabular-nums focus:border-sky-500 focus:outline-none"
+                      />
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
+
         <form
           onSubmit={(e) => {
             const v = values(e);
+            if (isRangeInverted) return;
             void submit('payroll.create', {
               kind,
               startDate: start,
@@ -667,93 +1158,129 @@ function Manpower({
               payouts,
             });
           }}
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end pt-1"
         >
           <Field label="Payroll title" name="title" value="Payroll" />
-          <Field label="Notes" name="notes" required={false} />
-          <button type="submit">Save payroll</button>
-          <button type="button" onClick={preview}>
-            Preview / print payroll
-          </button>
+          <Field
+            label="Notes"
+            name="notes"
+            required={false}
+            className="lg:col-span-2"
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="submit"
+              disabled={isRangeInverted}
+              className={BTN_PRIMARY_CLASS}
+            >
+              Save payroll
+            </button>
+            <button
+              type="button"
+              disabled={isRangeInverted}
+              onClick={preview}
+              className={BTN_SECONDARY_CLASS}
+            >
+              <Printer className="w-3.5 h-3.5 shrink-0" />
+              <span>Preview / print payroll</span>
+            </button>
+          </div>
         </form>
       </Section>
-      <Section title="Payroll history">
-        <p>
-          Marking a hauler payroll paid creates its linked payout and deduction
-          records.
-        </p>
-        <div className="access-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Payroll</th>
-                <th>Period</th>
-                <th>Amount</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[
-                ...(w.civilPayrollHistory ?? []).map((snapshot) => ({
-                  kind: 'civil' as const,
-                  snapshot,
-                })),
-                ...(w.haulerPayrollHistory ?? []).map((snapshot) => ({
-                  kind: 'hauler' as const,
-                  snapshot,
-                })),
-              ].map((data) => (
-                <tr key={data.snapshot.id}>
-                  <td>
-                    {data.snapshot.title}
-                    <br />
-                    {data.kind}
-                  </td>
-                  <td>
-                    {data.snapshot.startDate} – {data.snapshot.endDate}
-                  </td>
-                  <td>
-                    ₱
-                    {(data.kind === 'civil'
+
+      {/* Payroll History */}
+      <Section
+        title="Payroll History"
+        subtitle="Marking a hauler payroll paid creates its linked payout and deduction records automatically"
+      >
+        {allPayrolls.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">
+            No saved payrolls yet. Prepare and save a payroll above.
+          </div>
+        ) : (
+          <div className="overflow-x-auto border border-slate-200 rounded-lg">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                  <th className="py-2.5 px-3">Payroll</th>
+                  <th className="py-2.5 px-3">Period</th>
+                  <th className="py-2.5 px-3 text-right">Amount</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 text-right print:hidden">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {allPayrolls.map((data) => {
+                  const amount =
+                    data.kind === 'civil'
                       ? (data.snapshot as CivilWorksPayrollSnapshot)
                           .totalAmountPhp
-                      : (data.snapshot as HaulerPayrollSnapshot).totalPayoutPhp
-                    ).toLocaleString()}
-                  </td>
-                  <td>{data.snapshot.status}</td>
-                  <td>
-                    <button onClick={() => setSheet(data)}>Print</button>
-                    <button onClick={() => exportPayroll(data)}>CSV</button>
-                    <button
-                      onClick={() => {
-                        if (
-                          window.confirm(
-                            `Mark this payroll ${data.snapshot.status === 'paid' ? 'generated' : 'paid'}?`
-                          )
-                        )
-                          void submit('payroll.status', {
-                            kind: data.kind,
-                            id: data.snapshot.id,
-                            status:
-                              data.snapshot.status === 'paid'
-                                ? 'generated'
-                                : 'paid',
-                            paidDate: todayLocalIso(),
-                          });
-                      }}
-                    >
-                      {data.snapshot.status === 'paid'
-                        ? 'Mark generated'
-                        : 'Mark paid'}
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                      : (data.snapshot as HaulerPayrollSnapshot).totalPayoutPhp;
+                  const isPaid = data.snapshot.status === 'paid';
+                  return (
+                    <tr key={data.snapshot.id} className="hover:bg-slate-50/70">
+                      <td className="py-2.5 px-3">
+                        <div className="font-semibold text-slate-900">
+                          {data.snapshot.title}
+                        </div>
+                        <div className="text-[11px] text-slate-500 capitalize">
+                          {data.kind} · {data.snapshot.periodType}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 tabular-nums text-slate-700">
+                        {data.snapshot.startDate} – {data.snapshot.endDate}
+                      </td>
+                      <td className="py-2.5 px-3 text-right tabular-nums font-semibold text-slate-900">
+                        ₱{amount.toLocaleString()}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <span
+                          className={`font-semibold capitalize ${
+                            isPaid ? 'text-emerald-700' : 'text-amber-700'
+                          }`}
+                        >
+                          {data.snapshot.status}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-right print:hidden">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setSheet(data)}
+                            className={BTN_TABLE_CLASS}
+                          >
+                            Print
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => exportPayroll(data)}
+                            className={BTN_TABLE_CLASS}
+                          >
+                            CSV
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleTogglePayrollStatus(data)}
+                            className={BTN_TABLE_CLASS}
+                          >
+                            {isPaid ? 'Mark generated' : 'Mark paid'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Section>
-      <Section title="Hauler payouts & deductions">
+
+      {/* Hauler Payouts & Deductions */}
+      <Section
+        title="Hauler Payouts & Deductions"
+        subtitle="Record standalone advances, deductions, or review payroll-linked payouts"
+      >
         <form
           key={payout?.id ?? 'new'}
           onSubmit={(e) => {
@@ -769,6 +1296,7 @@ function Manpower({
               if (ok) setPayout(null);
             });
           }}
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
         >
           <Field
             label="Date"
@@ -776,17 +1304,29 @@ function Manpower({
             type="date"
             value={payout?.date ?? todayLocalIso()}
           />
-          <label>
-            Hauler
-            <select name="haulerName" defaultValue={payout?.haulerName}>
+          <label className="block space-y-1">
+            <span className="block text-[11px] font-semibold text-slate-600">
+              Hauler
+            </span>
+            <select
+              name="haulerName"
+              defaultValue={payout?.haulerName}
+              className={INPUT_CLASS}
+            >
               {w.haulerNames.map((n) => (
                 <option key={n}>{n}</option>
               ))}
             </select>
           </label>
-          <label>
-            Type
-            <select name="kind" defaultValue={payout?.kind ?? 'payout'}>
+          <label className="block space-y-1">
+            <span className="block text-[11px] font-semibold text-slate-600">
+              Type
+            </span>
+            <select
+              name="kind"
+              defaultValue={payout?.kind ?? 'payout'}
+              className={INPUT_CLASS}
+            >
               <option value="payout">Payout</option>
               <option value="deduction">Deduction</option>
             </select>
@@ -795,6 +1335,7 @@ function Manpower({
             label="Amount (PHP)"
             name="amountPhp"
             type="number"
+            min={0.01}
             value={payout?.amountPhp}
           />
           <Field
@@ -803,27 +1344,76 @@ function Manpower({
             value={payout?.notes}
             required={false}
           />
-          <button type="submit">Save entry</button>
-          {payout && (
-            <button type="button" onClick={() => setPayout(null)}>
-              Cancel
+          <div className="sm:col-span-2 lg:col-span-5 flex flex-wrap items-center gap-2 pt-1">
+            <button type="submit" className={BTN_PRIMARY_CLASS}>
+              Save entry
             </button>
-          )}
+            {payout && (
+              <button
+                type="button"
+                onClick={() => setPayout(null)}
+                className={BTN_SECONDARY_CLASS}
+              >
+                Cancel
+              </button>
+            )}
+          </div>
         </form>
-        <ul>
-          {(w.haulerPayouts ?? []).map((p) => (
-            <li key={p.id}>
-              {p.date} · {p.haulerName} · {p.kind ?? 'payout'} · ₱
-              {p.amountPhp.toLocaleString()}{' '}
-              {p.payrollSnapshotId ? (
-                <span>Linked payroll</span>
-              ) : (
-                <button onClick={() => setPayout(p)}>Edit</button>
-              )}
-            </li>
-          ))}
-        </ul>
+
+        {(w.haulerPayouts ?? []).length > 0 && (
+          <div className="overflow-x-auto border border-slate-200 rounded-lg">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                  <th className="py-2 px-3">Date</th>
+                  <th className="py-2 px-3">Hauler</th>
+                  <th className="py-2 px-3">Type</th>
+                  <th className="py-2 px-3 text-right">Amount</th>
+                  <th className="py-2 px-3">Notes</th>
+                  <th className="py-2 px-3 text-right print:hidden">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {(w.haulerPayouts ?? []).map((p) => (
+                  <tr key={p.id} className="hover:bg-slate-50/70">
+                    <td className="py-2 px-3 tabular-nums text-slate-700">
+                      {p.date}
+                    </td>
+                    <td className="py-2 px-3 font-semibold text-slate-900">
+                      {p.haulerName}
+                    </td>
+                    <td className="py-2 px-3 capitalize text-slate-600">
+                      {p.kind ?? 'payout'}
+                    </td>
+                    <td className="py-2 px-3 text-right tabular-nums font-semibold text-slate-900">
+                      ₱{p.amountPhp.toLocaleString()}
+                    </td>
+                    <td className="py-2 px-3 text-slate-500">
+                      {p.notes || '—'}
+                    </td>
+                    <td className="py-2 px-3 text-right print:hidden">
+                      {p.payrollSnapshotId ? (
+                        <span className="text-[11px] text-slate-400">
+                          Linked payroll
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setPayout(p)}
+                          className={BTN_TABLE_CLASS}
+                        >
+                          Edit
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Section>
+
       {sheet && (
         <PayrollPrintModal
           project={reportProject}
@@ -831,9 +1421,10 @@ function Manpower({
           onClose={() => setSheet(null)}
         />
       )}
-    </>
+    </div>
   );
 }
+
 function csv(name: string, rows: unknown[][]) {
   const content = rows
     .map((row) =>
@@ -858,6 +1449,7 @@ function csv(name: string, rows: unknown[][]) {
   a.click();
   URL.revokeObjectURL(url);
 }
+
 function Hauling({
   workspace: w,
   submit,
@@ -865,389 +1457,527 @@ function Hauling({
   workspace: StaffWorkspaceDto;
   submit: Submit;
 }) {
-  const [trip, setTrip] = useState<HaulingLogEntry | null>(null),
-    [material, setMaterial] = useState<CentralMaterialItem | null>(null);
+  const [trip, setTrip] = useState<HaulingLogEntry | null>(null);
+  const [material, setMaterial] = useState<CentralMaterialItem | null>(null);
   const materials = w.centralMaterials ?? [];
+  const inventorySummary = w.inventorySummary ?? [];
+
   return (
-    <>
-      <Section title="Hauling log">
-        <div className="access-toolbar">
+    <div className="space-y-5">
+      {/* Hauling Log */}
+      <Section
+        title="Hauling Log"
+        subtitle={`${w.haulingLogs.length} recorded deliveries · Rate: ₱${w.haulingRateConfig.ratePerBlockPhp.toLocaleString()} per ${w.haulingRateConfig.creditBlockKg.toLocaleString()} kg`}
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() =>
+                csv('hauling-report.csv', [
+                  ['Project', w.context.projectName],
+                  [
+                    'Date',
+                    'Hauler',
+                    'Material',
+                    'Quantity',
+                    'Unit',
+                    'Weight (kg)',
+                    'Destination',
+                    'Remarks',
+                  ],
+                  ...w.haulingLogs.map((l) => [
+                    l.date,
+                    l.haulerName,
+                    l.itemLabel,
+                    l.quantity,
+                    l.unitLabel,
+                    l.totalKg,
+                    l.destinationFoundationId,
+                    l.remarks,
+                  ]),
+                ])
+              }
+              className={BTN_SECONDARY_CLASS}
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span>Export hauling CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className={BTN_SECONDARY_CLASS}
+            >
+              <Printer className="w-3.5 h-3.5 shrink-0" />
+              <span>Print hauling &amp; inventory</span>
+            </button>
+          </>
+        }
+      >
+        {w.haulingLogs.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">
+            No hauling trips logged yet. Record the first delivery below.
+          </div>
+        ) : (
+          <div className="overflow-x-auto border border-slate-200 rounded-lg">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                  <th className="py-2.5 px-3">Date</th>
+                  <th className="py-2.5 px-3">Hauler</th>
+                  <th className="py-2.5 px-3">Material</th>
+                  <th className="py-2.5 px-3 text-right">Quantity</th>
+                  <th className="py-2.5 px-3 text-right">Weight</th>
+                  <th className="py-2.5 px-3">Destination</th>
+                  <th className="py-2.5 px-3 text-right print:hidden">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {w.haulingLogs.map((l) => (
+                  <tr key={l.id} className="hover:bg-slate-50/70">
+                    <td className="py-2.5 px-3 tabular-nums text-slate-700">
+                      {l.date}
+                    </td>
+                    <td className="py-2.5 px-3 font-semibold text-slate-900">
+                      {l.haulerName}
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-700">
+                      {l.itemLabel ?? l.material}
+                    </td>
+                    <td className="py-2.5 px-3 text-right tabular-nums text-slate-900">
+                      {l.quantity} {l.unitLabel}
+                    </td>
+                    <td className="py-2.5 px-3 text-right tabular-nums font-semibold text-slate-900">
+                      {l.totalKg} kg
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-600">
+                      {l.destinationFoundationId}
+                    </td>
+                    <td className="py-2.5 px-3 text-right print:hidden">
+                      <button
+                        type="button"
+                        onClick={() => setTrip(l)}
+                        className={BTN_TABLE_CLASS}
+                      >
+                        Edit
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div className="pt-2 border-t border-slate-200 print:hidden">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+            {trip ? 'Edit Hauling Entry' : 'Add Hauling Entry'}
+          </h3>
+          <p className="text-[11px] text-slate-500 mt-0.5 mb-3">
+            Each entry records one material in a trip. Use the same trip number for materials delivered together.
+          </p>
+          <form
+            key={trip?.id ?? 'new'}
+            onSubmit={(e) => {
+              const form = e.currentTarget;
+              const v = values(e);
+              void submit('hauling.save', {
+                ...(trip
+                  ? {
+                      id: trip.id,
+                      ...(trip.tripGroupId
+                        ? { tripGroupId: trip.tripGroupId }
+                        : {}),
+                    }
+                  : {}),
+                date: v.date,
+                haulerName: v.haulerName,
+                materialId: v.materialId,
+                tripNumber: Number(v.tripNumber),
+                horsesUsed: Number(v.horsesUsed),
+                tripsCount: Number(v.tripsCount),
+                quantity: Number(v.quantity),
+                kgPerUnit: Number(v.kgPerUnit),
+                destinationFoundationId: v.destinationFoundationId,
+                weather: v.weather,
+                remarks: v.remarks,
+              }).then((ok) => {
+                if (ok) {
+                  setTrip(null);
+                  form.reset();
+                }
+              });
+            }}
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end"
+          >
+            <Field
+              label="Date"
+              name="date"
+              type="date"
+              value={trip?.date ?? todayLocalIso()}
+            />
+            <label className="block space-y-1">
+              <span className="block text-[11px] font-semibold text-slate-600">
+                Hauler
+              </span>
+              <select
+                name="haulerName"
+                defaultValue={trip?.haulerName}
+                className={INPUT_CLASS}
+              >
+                {w.haulerNames.map((n) => (
+                  <option key={n}>{n}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block space-y-1">
+              <span className="block text-[11px] font-semibold text-slate-600">
+                Material
+              </span>
+              <select
+                name="materialId"
+                defaultValue={trip?.materialId}
+                className={INPUT_CLASS}
+              >
+                {materials.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name} ({m.unit})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Field
+              label="Trip number"
+              name="tripNumber"
+              type="number"
+              min={1}
+              value={trip?.tripNumber ?? 1}
+            />
+            <Field
+              label="Horses"
+              name="horsesUsed"
+              type="number"
+              min={1}
+              value={trip?.horsesUsed ?? 1}
+            />
+            <Field
+              label="Trips"
+              name="tripsCount"
+              type="number"
+              min={0}
+              value={trip?.tripsCount ?? 1}
+            />
+            <Field
+              label="Quantity"
+              name="quantity"
+              type="number"
+              min={0.001}
+              value={trip?.quantity}
+            />
+            <Field
+              label="Weight per unit (kg)"
+              name="kgPerUnit"
+              type="number"
+              min={0.001}
+              value={trip?.kgPerUnit ?? 40}
+            />
+            <label className="block space-y-1">
+              <span className="block text-[11px] font-semibold text-slate-600">
+                Destination
+              </span>
+              <select
+                name="destinationFoundationId"
+                defaultValue={trip?.destinationFoundationId ?? 'STOCKPILE'}
+                className={INPUT_CLASS}
+              >
+                <option value="STOCKPILE">Stockpile</option>
+                {w.destinations.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Field
+              label="Weather"
+              name="weather"
+              value={trip?.weather}
+              required={false}
+            />
+            <Field
+              label="Remarks"
+              name="remarks"
+              value={trip?.remarks}
+              required={false}
+              className="lg:col-span-2"
+            />
+            <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center gap-2 pt-1">
+              <button type="submit" className={BTN_PRIMARY_CLASS}>
+                Save hauling entry
+              </button>
+              {trip && (
+                <button
+                  type="button"
+                  onClick={() => setTrip(null)}
+                  className={BTN_SECONDARY_CLASS}
+                >
+                  Cancel edit
+                </button>
+              )}
+            </div>
+          </form>
+        </div>
+      </Section>
+
+      {/* Material Inventory */}
+      <Section
+        title="Material Inventory"
+        subtitle={`${inventorySummary.length} tracked materials across Stock Yard & Site`}
+        actions={
           <button
+            type="button"
             onClick={() =>
-              csv('hauling-report.csv', [
+              csv('inventory-report.csv', [
                 ['Project', w.context.projectName],
                 [
-                  'Date',
-                  'Hauler',
                   'Material',
-                  'Quantity',
                   'Unit',
-                  'Weight (kg)',
-                  'Destination',
-                  'Remarks',
+                  'Yard stock',
+                  'Hauled',
+                  'Yard remaining',
+                  'Used onsite',
+                  'Onsite remaining',
                 ],
-                ...w.haulingLogs.map((l) => [
-                  l.date,
-                  l.haulerName,
-                  l.itemLabel,
-                  l.quantity,
-                  l.unitLabel,
-                  l.totalKg,
-                  l.destinationFoundationId,
-                  l.remarks,
+                ...inventorySummary.map((r) => [
+                  r.item.name,
+                  r.item.unit,
+                  r.stockYardTotalQty,
+                  r.hauledQty,
+                  r.stockYardRemainingQty,
+                  r.usedOnSiteQty,
+                  r.onSiteRemainingQty,
                 ]),
               ])
             }
+            className={BTN_SECONDARY_CLASS}
           >
-            Export hauling CSV
+            <Download className="w-3.5 h-3.5 shrink-0" />
+            <span>Export inventory CSV</span>
           </button>
-          <button onClick={() => window.print()}>
-            Print hauling & inventory
-          </button>
-        </div>
-        <div className="access-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Date</th>
-                <th>Hauler</th>
-                <th>Material</th>
-                <th>Quantity</th>
-                <th>Weight</th>
-                <th>Destination</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {w.haulingLogs.map((l) => (
-                <tr key={l.id}>
-                  <td>{l.date}</td>
-                  <td>{l.haulerName}</td>
-                  <td>{l.itemLabel ?? l.material}</td>
-                  <td>
-                    {l.quantity} {l.unitLabel}
-                  </td>
-                  <td>{l.totalKg} kg</td>
-                  <td>{l.destinationFoundationId}</td>
-                  <td>
-                    <button onClick={() => setTrip(l)}>Edit</button>
-                  </td>
+        }
+      >
+        {inventorySummary.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">
+            <Package className="w-6 h-6 text-slate-400 mx-auto mb-1.5" />
+            No centralized materials defined yet. Add a material below.
+          </div>
+        ) : (
+          <div className="overflow-x-auto border border-slate-200 rounded-lg">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
+                  <th className="py-2.5 px-3">Material</th>
+                  <th className="py-2.5 px-3 text-right">Yard Stock</th>
+                  <th className="py-2.5 px-3 text-right">Hauled</th>
+                  <th className="py-2.5 px-3 text-right">Yard Remaining</th>
+                  <th className="py-2.5 px-3 text-right">Used Onsite</th>
+                  <th className="py-2.5 px-3 text-right">Onsite Remaining</th>
+                  <th className="py-2.5 px-3 text-right print:hidden">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {inventorySummary.map((r) => (
+                  <tr key={r.item.id} className="hover:bg-slate-50/70">
+                    <td className="py-2.5 px-3 font-semibold text-slate-900">
+                      {r.item.name}{' '}
+                      <span className="font-normal text-slate-400">
+                        ({r.item.unit})
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3 text-right tabular-nums text-slate-700">
+                      {r.stockYardTotalQty}
+                    </td>
+                    <td className="py-2.5 px-3 text-right tabular-nums text-slate-700">
+                      {r.hauledQty}
+                    </td>
+                    <td className="py-2.5 px-3 text-right tabular-nums font-medium text-slate-900">
+                      {r.stockYardRemainingQty}
+                    </td>
+                    <td className="py-2.5 px-3 text-right tabular-nums text-slate-700">
+                      {r.usedOnSiteQty}
+                    </td>
+                    <td className="py-2.5 px-3 text-right tabular-nums font-semibold text-slate-900">
+                      {r.onSiteRemainingQty}
+                    </td>
+                    <td className="py-2.5 px-3 text-right print:hidden">
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setMaterial(r.item)}
+                          className={BTN_TABLE_CLASS}
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void useFeedbackStore
+                              .getState()
+                              .requestConfirm({
+                                tone: 'danger',
+                                title: 'Delete Material Item?',
+                                message: `Remove "${r.item.name}" from Material Inventory?`,
+                                confirmLabel: 'Delete Material',
+                              })
+                              .then((ok) => {
+                                if (!ok) return;
+                                void submit('material.delete', {
+                                  id: r.item.id,
+                                }).then((saved) => {
+                                  if (saved && material?.id === r.item.id) {
+                                    setMaterial(null);
+                                  }
+                                });
+                              });
+                          }}
+                          className="inline-flex items-center justify-center gap-1 min-h-8 rounded-md border border-rose-200 bg-white hover:bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                        >
+                          <Trash2 className="w-3 h-3 shrink-0" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div className="pt-2 border-t border-slate-200 print:hidden">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-3">
+            {material ? 'Edit Material' : 'Add Material'}
+          </h3>
+          <form
+            key={material?.id ?? 'new'}
+            onSubmit={(e) => {
+              const v = values(e);
+              void submit('material.save', {
+                ...(material ?? {}),
+                name: v.name,
+                category: v.category,
+                unit: v.unit,
+                haulingMaterialKey: v.haulingMaterialKey,
+                targetQty: Number(v.targetQty),
+                stockYardTotalQty: Number(v.stockYardTotalQty),
+                onSiteOpeningQty: Number(v.onSiteOpeningQty),
+                defaultKgPerUnit: Number(v.defaultKgPerUnit),
+                remarks: v.remarks,
+              }).then((ok) => {
+                if (ok) setMaterial(null);
+              });
+            }}
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end"
+          >
+            <Field label="Name" name="name" value={material?.name} />
+            <label className="block space-y-1">
+              <span className="block text-[11px] font-semibold text-slate-600">
+                Category
+              </span>
+              <select
+                name="category"
+                defaultValue={material?.category ?? 'shared'}
+                className={INPUT_CLASS}
+              >
+                <option value="foundation">Foundation</option>
+                <option value="vertical_mast">Vertical mast</option>
+                <option value="shared">Shared</option>
+              </select>
+            </label>
+            <Field label="Unit" name="unit" value={material?.unit ?? 'pcs'} />
+            <label className="block space-y-1">
+              <span className="block text-[11px] font-semibold text-slate-600">
+                Material type
+              </span>
+              <select
+                name="haulingMaterialKey"
+                defaultValue={material?.haulingMaterialKey ?? 'other'}
+                className={INPUT_CLASS}
+              >
+                {[
+                  'cement',
+                  'sand',
+                  'gravel',
+                  'main_bar_a',
+                  'chair_bar_a',
+                  'main_bar_b',
+                  'chair_bar_b',
+                  'main_bar_c',
+                  'chair_bar_c',
+                  'rebar_20mm',
+                  'anchor_rod',
+                  'phenolic_board',
+                  'tower_section',
+                  'tower_accessory',
+                  'other',
+                ].map((m) => (
+                  <option key={m}>{m}</option>
+                ))}
+              </select>
+            </label>
+            <Field
+              label="Target quantity"
+              name="targetQty"
+              type="number"
+              value={material?.targetQty ?? 0}
+            />
+            <Field
+              label="Yard stock received"
+              name="stockYardTotalQty"
+              type="number"
+              value={material?.stockYardTotalQty ?? 0}
+            />
+            <Field
+              label="Onsite opening quantity"
+              name="onSiteOpeningQty"
+              type="number"
+              value={material?.onSiteOpeningQty ?? 0}
+            />
+            <Field
+              label="Default kg per unit"
+              name="defaultKgPerUnit"
+              type="number"
+              value={material?.defaultKgPerUnit ?? 40}
+            />
+            <Field
+              label="Remarks"
+              name="remarks"
+              value={material?.remarks}
+              required={false}
+              className="sm:col-span-2 lg:col-span-4"
+            />
+            <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center gap-2 pt-1">
+              <button type="submit" className={BTN_PRIMARY_CLASS}>
+                Save material
+              </button>
+              {material && (
+                <button
+                  type="button"
+                  onClick={() => setMaterial(null)}
+                  className={BTN_SECONDARY_CLASS}
+                >
+                  Cancel edit
+                </button>
+              )}
+            </div>
+          </form>
         </div>
-        <h3>{trip ? 'Edit hauling entry' : 'Add hauling entry'}</h3>
-        <p>
-          Each entry records one material in a trip. Use the same trip number
-          for materials delivered together.
-        </p>
-        <form
-          key={trip?.id ?? 'new'}
-          onSubmit={(e) => {
-            const form = e.currentTarget,
-              v = values(e);
-            void submit('hauling.save', {
-              ...(trip
-                ? {
-                    id: trip.id,
-                    ...(trip.tripGroupId
-                      ? { tripGroupId: trip.tripGroupId }
-                      : {}),
-                  }
-                : {}),
-              date: v.date,
-              haulerName: v.haulerName,
-              materialId: v.materialId,
-              tripNumber: Number(v.tripNumber),
-              horsesUsed: Number(v.horsesUsed),
-              tripsCount: Number(v.tripsCount),
-              quantity: Number(v.quantity),
-              kgPerUnit: Number(v.kgPerUnit),
-              destinationFoundationId: v.destinationFoundationId,
-              weather: v.weather,
-              remarks: v.remarks,
-            }).then((ok) => {
-              if (ok) {
-                setTrip(null);
-                form.reset();
-              }
-            });
-          }}
-        >
-          <Field
-            label="Date"
-            name="date"
-            type="date"
-            value={trip?.date ?? todayLocalIso()}
-          />
-          <label>
-            Hauler
-            <select name="haulerName" defaultValue={trip?.haulerName}>
-              {w.haulerNames.map((n) => (
-                <option key={n}>{n}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Material
-            <select name="materialId" defaultValue={trip?.materialId}>
-              {materials.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name} ({m.unit})
-                </option>
-              ))}
-            </select>
-          </label>
-          <Field
-            label="Trip number"
-            name="tripNumber"
-            type="number"
-            value={trip?.tripNumber ?? 1}
-          />
-          <Field
-            label="Horses"
-            name="horsesUsed"
-            type="number"
-            value={trip?.horsesUsed ?? 1}
-          />
-          <Field
-            label="Trips"
-            name="tripsCount"
-            type="number"
-            value={trip?.tripsCount ?? 1}
-          />
-          <Field
-            label="Quantity"
-            name="quantity"
-            type="number"
-            value={trip?.quantity}
-          />
-          <Field
-            label="Weight per unit (kg)"
-            name="kgPerUnit"
-            type="number"
-            value={trip?.kgPerUnit ?? 40}
-          />
-          <label>
-            Destination
-            <select
-              name="destinationFoundationId"
-              defaultValue={trip?.destinationFoundationId ?? 'STOCKPILE'}
-            >
-              <option value="STOCKPILE">Stockpile</option>
-              {w.destinations.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Field
-            label="Weather"
-            name="weather"
-            value={trip?.weather}
-            required={false}
-          />
-          <Field
-            label="Remarks"
-            name="remarks"
-            value={trip?.remarks}
-            required={false}
-          />
-          <button type="submit">Save hauling entry</button>
-          {trip && (
-            <button type="button" onClick={() => setTrip(null)}>
-              Cancel edit
-            </button>
-          )}
-        </form>
       </Section>
-      <Section title="Material inventory">
-        <button
-          onClick={() =>
-            csv('inventory-report.csv', [
-              ['Project', w.context.projectName],
-              [
-                'Material',
-                'Unit',
-                'Yard stock',
-                'Hauled',
-                'Yard remaining',
-                'Used onsite',
-                'Onsite remaining',
-              ],
-              ...(w.inventorySummary ?? []).map((r) => [
-                r.item.name,
-                r.item.unit,
-                r.stockYardTotalQty,
-                r.hauledQty,
-                r.stockYardRemainingQty,
-                r.usedOnSiteQty,
-                r.onSiteRemainingQty,
-              ]),
-            ])
-          }
-        >
-          Export inventory CSV
-        </button>
-        <div className="access-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>Material</th>
-                <th>Yard stock</th>
-                <th>Hauled</th>
-                <th>Yard remaining</th>
-                <th>Used onsite</th>
-                <th>Onsite remaining</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {(w.inventorySummary ?? []).map((r) => (
-                <tr key={r.item.id}>
-                  <td>
-                    {r.item.name} ({r.item.unit})
-                  </td>
-                  <td>{r.stockYardTotalQty}</td>
-                  <td>{r.hauledQty}</td>
-                  <td>{r.stockYardRemainingQty}</td>
-                  <td>{r.usedOnSiteQty}</td>
-                  <td>{r.onSiteRemainingQty}</td>
-                  <td>
-                    <button onClick={() => setMaterial(r.item)}>Edit</button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void useFeedbackStore
-                          .getState()
-                          .requestConfirm({
-                            tone: 'danger',
-                            title: 'Delete Material Item?',
-                            message: `Remove "${r.item.name}" from Material Inventory?`,
-                            confirmLabel: 'Delete Material',
-                          })
-                          .then((ok) => {
-                            if (!ok) return;
-                            void submit('material.delete', {
-                              id: r.item.id,
-                            }).then((saved) => {
-                              if (saved && material?.id === r.item.id) {
-                                setMaterial(null);
-                              }
-                            });
-                          });
-                      }}
-                    >
-                      Delete
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <h3>{material ? 'Edit material' : 'Add material'}</h3>
-        <form
-          key={material?.id ?? 'new'}
-          onSubmit={(e) => {
-            const v = values(e);
-            void submit('material.save', {
-              ...(material ?? {}),
-              name: v.name,
-              category: v.category,
-              unit: v.unit,
-              haulingMaterialKey: v.haulingMaterialKey,
-              targetQty: Number(v.targetQty),
-              stockYardTotalQty: Number(v.stockYardTotalQty),
-              onSiteOpeningQty: Number(v.onSiteOpeningQty),
-              defaultKgPerUnit: Number(v.defaultKgPerUnit),
-              remarks: v.remarks,
-            }).then((ok) => {
-              if (ok) setMaterial(null);
-            });
-          }}
-        >
-          <Field label="Name" name="name" value={material?.name} />
-          <label>
-            Category
-            <select
-              name="category"
-              defaultValue={material?.category ?? 'shared'}
-            >
-              <option value="foundation">Foundation</option>
-              <option value="vertical_mast">Vertical mast</option>
-              <option value="shared">Shared</option>
-            </select>
-          </label>
-          <Field label="Unit" name="unit" value={material?.unit ?? 'pcs'} />
-          <label>
-            Material type
-            <select
-              name="haulingMaterialKey"
-              defaultValue={material?.haulingMaterialKey ?? 'other'}
-            >
-              {[
-                'cement',
-                'sand',
-                'gravel',
-                'main_bar_a',
-                'chair_bar_a',
-                'main_bar_b',
-                'chair_bar_b',
-                'main_bar_c',
-                'chair_bar_c',
-                'rebar_20mm',
-                'anchor_rod',
-                'phenolic_board',
-                'tower_section',
-                'tower_accessory',
-                'other',
-              ].map((m) => (
-                <option key={m}>{m}</option>
-              ))}
-            </select>
-          </label>
-          <Field
-            label="Target quantity"
-            name="targetQty"
-            type="number"
-            value={material?.targetQty ?? 0}
-          />
-          <Field
-            label="Yard stock received"
-            name="stockYardTotalQty"
-            type="number"
-            value={material?.stockYardTotalQty ?? 0}
-          />
-          <Field
-            label="Onsite opening quantity"
-            name="onSiteOpeningQty"
-            type="number"
-            value={material?.onSiteOpeningQty ?? 0}
-          />
-          <Field
-            label="Default kg per unit"
-            name="defaultKgPerUnit"
-            type="number"
-            value={material?.defaultKgPerUnit ?? 40}
-          />
-          <Field
-            label="Remarks"
-            name="remarks"
-            value={material?.remarks}
-            required={false}
-          />
-          <button type="submit">Save material</button>
-          {material && (
-            <button type="button" onClick={() => setMaterial(null)}>
-              Cancel edit
-            </button>
-          )}
-        </form>
-      </Section>
-      <Section title="Hauling rates">
+
+      {/* Hauling Rates */}
+      <Section
+        title="Hauling Rates"
+        subtitle="Configure completed weight block and rate per credit block for hauler payroll"
+      >
         <form
           key={JSON.stringify(w.haulingRateConfig)}
           onSubmit={(e) => {
@@ -1257,22 +1987,29 @@ function Hauling({
               ratePerBlockPhp: Number(v.ratePerBlockPhp),
             });
           }}
+          className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end max-w-2xl"
         >
           <Field
             label="Credit block (kg)"
             name="creditBlockKg"
             type="number"
+            min={0.01}
             value={w.haulingRateConfig.creditBlockKg}
           />
           <Field
             label="Rate per block (PHP)"
             name="ratePerBlockPhp"
             type="number"
+            min={0}
             value={w.haulingRateConfig.ratePerBlockPhp}
           />
-          <button type="submit">Save rates</button>
+          <div>
+            <button type="submit" className={BTN_PRIMARY_CLASS}>
+              Save rates
+            </button>
+          </div>
         </form>
       </Section>
-    </>
+    </div>
   );
 }

@@ -491,7 +491,8 @@ describe('Client Showcase Sanitized Projection', () => {
         clientSafe: true,
       })
     );
-    expect(foundationHtml).toContain('CUSTOM SITE PROGRESS DOSSIER');
+    expect(foundationHtml).toContain('OVERALL PROJECT STATUS REPORT');
+    expect(foundationHtml).not.toContain('CUSTOM SITE PROGRESS DOSSIER');
     expect(foundationHtml).toContain('Rev 03');
     expect(foundationHtml).toContain('Engr. Christian C. Avila');
     expect(foundationHtml).toContain('Engr. Marco Villanueva');
@@ -511,7 +512,8 @@ describe('Client Showcase Sanitized Projection', () => {
         clientSafe: true,
       })
     );
-    expect(mastHtml).toContain('CUSTOM SITE PROGRESS DOSSIER');
+    expect(mastHtml).toContain('OVERALL VERTICAL MAST ERECTION STATUS REPORT');
+    expect(mastHtml).not.toContain('CUSTOM SITE PROGRESS DOSSIER');
     expect(mastHtml).toContain('Rev 03');
     expect(mastHtml).toContain('14.5 kN');
     expect(mastHtml).toContain('data:image/png;base64,PREPSIG');
@@ -535,9 +537,11 @@ describe('Client Showcase Sanitized Projection', () => {
       })
     );
 
-    expect(clientDailyHtml).toContain('CUSTOM SITE PROGRESS DOSSIER');
+    expect(clientDailyHtml).toContain('DAILY CONSTRUCTION SITE LOG');
+    expect(clientDailyHtml).not.toContain('CUSTOM SITE PROGRESS DOSSIER');
     expect(clientDailyHtml).toContain('Day #5 · Weather: Sunny');
-    expect(adminDailyHtml).toContain('CUSTOM SITE PROGRESS DOSSIER');
+    expect(adminDailyHtml).toContain('DAILY CONSTRUCTION SITE LOG');
+    expect(adminDailyHtml).not.toContain('CUSTOM SITE PROGRESS DOSSIER');
     expect(clientDailyHtml).toContain('Manpower Attendance');
     expect(clientDailyHtml).toContain('Site Engineer');
     expect(clientDailyHtml).toContain('Mason');

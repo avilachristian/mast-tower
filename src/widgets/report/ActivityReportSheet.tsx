@@ -24,6 +24,7 @@ export function ActivityReportSheet({
       <ReportLetterhead
         details={reportDetails}
         defaultTitle="CURRENT FOUNDATION ACTIVITY REPORT"
+        allowDocumentTitleOverride
         fallbackProjectName={project.projectName}
         fallbackLocation={project.location}
         fallbackContractor={project.contractor}

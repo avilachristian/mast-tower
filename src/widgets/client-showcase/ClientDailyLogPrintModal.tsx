@@ -201,9 +201,7 @@ export function ClientDailyLogPrintModal({
 
   const projectName =
     renderProject.reportDetails?.projectName?.trim() || dto.projectName;
-  const docTitle =
-    renderProject.reportDetails?.documentTitle?.trim() ||
-    `Daily Construction Log - Day ${highlight.dayNumber} (${highlight.date}) - ${projectName}`;
+  const docTitle = `Daily Construction Log - Day ${highlight.dayNumber} (${highlight.date}) - ${projectName}`;
 
   const handleCopyText = async () => {
     try {

@@ -2,7 +2,9 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { createCleanBaselineProject } from '../src/entities/project/mast2Baseline';
+import { computeBatchDatePresetRange } from '../src/widgets/daily-logs/DailyLogBatchPrintModal';
 import { DailyLogPrintSheet } from '../src/widgets/daily-logs/DailyLogPrintSheet';
+import { ReportSignoffOverrideProvider } from '../src/widgets/report/ReportSignoffOverrideContext';
 import type { DailyActivityLogEntry } from '../src/entities/project/types';
 
 describe('DailyLogPrintSheet and Batch PDF Export Layout', () => {
@@ -233,6 +235,54 @@ describe('DailyLogPrintSheet and Batch PDF Export Layout', () => {
     );
     expect(nonMatchingHtml).toContain('Mark Santos');
     expect(nonMatchingHtml).not.toContain('src="data:image/png;base64,SOSIG"');
+  });
+
+  it('computes batch preset ranges in local calendar coordinates without UTC drift', () => {
+    const earlyMorningLocal = new Date(2026, 10, 18, 1, 15, 0); // 2026-11-18 01:15 local
+    expect(computeBatchDatePresetRange('last7', [mockLog1, mockLog2], earlyMorningLocal)).toEqual({
+      startDate: '2026-11-11',
+      endDate: '2026-11-18',
+    });
+    expect(computeBatchDatePresetRange('thisMonth', [mockLog1, mockLog2], earlyMorningLocal)).toEqual({
+      startDate: '2026-11-01',
+      endDate: '2026-11-18',
+    });
+    expect(computeBatchDatePresetRange('all', [mockLog1, mockLog2], earlyMorningLocal)).toEqual({
+      startDate: '2026-11-16',
+      endDate: '2026-11-17',
+    });
+  });
+
+  it('applies ReportSignoffOverrideProvider defaults cleanly to batch DailyLogPrintSheet instances', () => {
+    const overriddenProject = {
+      ...baseProject,
+      reportDetails: {
+        ...baseProject.reportDetails,
+        preparedBy: 'Engr. Batch Default',
+        preparedSignatureUrl: 'data:image/png;base64,BATCHPREP',
+        safetyOfficerBy: 'Flordeliza Manjares',
+        safetyOfficerSignatureUrl: 'data:image/png;base64,BATCHSO',
+      },
+    };
+    const html = renderToStaticMarkup(
+      createElement(ReportSignoffOverrideProvider, {
+        project: overriddenProject,
+        defaultIncludeSafetyOfficer: true,
+        children: createElement(DailyLogPrintSheet, {
+          project: overriddenProject,
+          log: {
+            ...mockLog1,
+            preparedBy: 'Engr. Batch Default',
+            safetyOfficer: 'Flordeliza Manjares',
+          },
+        }),
+      })
+    );
+
+    expect(html).toContain('Engr. Batch Default');
+    expect(html).toContain('src="data:image/png;base64,BATCHPREP"');
+    expect(html).toContain('Flordeliza Manjares');
+    expect(html).toContain('src="data:image/png;base64,BATCHSO"');
   });
 });
 

@@ -84,6 +84,7 @@ export function VerticalMastActivitySheet({
         defaultTitle={`TOWER SECTION ERECTION ACTIVITY REPORT — ${activeSection.id}${
           attachedGuyLayer ? ` (${attachedGuyLayer.id})` : ''
         }`}
+        allowDocumentTitleOverride
         subtitle={`${VERTICAL_MAST_DESIGN_SPECS.drawingNo} · ${activeSection.label} (+${activeSection.elevationFromM.toFixed(1)}–${activeSection.elevationToM.toFixed(1)} m)${
           attachedGuyLayer
             ? ` · ${attachedGuyLayer.id} @ +${attachedGuyLayer.elevationM.toFixed(1)} m (${attachedGuyLayer.anchorRingLabel})`

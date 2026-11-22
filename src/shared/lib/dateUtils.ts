@@ -16,6 +16,22 @@ export function formatLocalDateIso(date: Date): string {
   return todayLocalIso(date);
 }
 
+/**
+ * Adds `deltaDays` in local calendar coordinates to a YYYY-MM-DD date string,
+ * falling back to `todayLocalIso()` plus `deltaDays` if the input is invalid.
+ */
+export function addDaysIso(isoDate: string, deltaDays: number): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  const d = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + deltaDays)
+    : (() => {
+        const now = new Date();
+        now.setDate(now.getDate() + deltaDays);
+        return now;
+      })();
+  return todayLocalIso(d);
+}
+
 const WEEKDAY_NAMES = [
   'Sunday',
   'Monday',

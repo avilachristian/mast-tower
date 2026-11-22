@@ -98,9 +98,7 @@ function DailyLogPrintModalContent({
     };
   }, []);
 
-  const reportDocTitle =
-    project.reportDetails?.documentTitle?.trim() ||
-    `Daily Construction Log - Day ${log.dayNumber} (${log.date}) - ${projectName}`;
+  const reportDocTitle = `Daily Construction Log - Day ${log.dayNumber} (${log.date}) - ${projectName}`;
 
   const handleCopyText = async () => {
     try {

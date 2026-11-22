@@ -462,4 +462,46 @@ describe('Inspection Report Verified By Handling', () => {
     expect(includedHtml).toContain('Engr. Safety Reliever');
     expect(includedHtml).toContain('src="data:image/png;base64,RELSIG"');
   });
+
+  it('deduplicates Reference/Revision in ReportLetterhead, scopes documentTitle to Activity reports, and reads effectiveDetails in ReportSignoffFooter', () => {
+    const details = {
+      projectName: 'Site Alpha',
+      documentTitle: 'CUSTOM SUBMITTAL HEADING',
+      referenceNo: 'REF-2026-09',
+      revision: 'Rev 2',
+      reportDate: '2026-11-20',
+      notes: 'Approved for concrete pour.',
+      preparedBy: 'Engr. Base',
+    };
+
+    const specializedHtml = renderToStaticMarkup(
+      createElement(ReportLetterhead, {
+        details,
+        defaultTitle: 'MATERIALS INVENTORY REPORT',
+      })
+    );
+    expect(specializedHtml).toContain('MATERIALS INVENTORY REPORT');
+    expect(specializedHtml).not.toContain('CUSTOM SUBMITTAL HEADING');
+    expect(specializedHtml.match(/REF-2026-09/g)?.length).toBe(1);
+    expect(specializedHtml.match(/Rev 2/g)?.length).toBe(1);
+
+    const activityHtml = renderToStaticMarkup(
+      createElement(ReportLetterhead, {
+        details,
+        defaultTitle: 'CURRENT FOUNDATION ACTIVITY REPORT',
+        allowDocumentTitleOverride: true,
+      })
+    );
+    expect(activityHtml).toContain('CUSTOM SUBMITTAL HEADING');
+    expect(activityHtml).not.toContain('CURRENT FOUNDATION ACTIVITY REPORT');
+
+    const footerHtml = renderToStaticMarkup(
+      createElement(ReportSignoffFooter, {
+        details,
+        fallbackDate: '2026-11-10',
+      })
+    );
+    expect(footerHtml).toContain('Approved for concrete pour.');
+    expect(footerHtml).toContain('2026-11-20');
+  });
 });
