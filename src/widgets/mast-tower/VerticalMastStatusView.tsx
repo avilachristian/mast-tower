@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowUpRight,
+  CalendarRange,
   CheckCircle2,
   ClipboardEdit,
   Eye,
@@ -29,6 +30,7 @@ import { buildVerticalMastOverviewData } from '@/entities/project/verticalMastCa
 import { useProjectStore } from '@/shared/state/projectStore';
 import { useUiStore, type MastSelectionTarget } from '@/shared/state/uiStore';
 import { GroundAnchorPlan2D } from '@/widgets/layout-plan/GroundAnchorPlan2D';
+import { WeeklyProgressReportView } from '@/widgets/project-status/WeeklyProgressReportView';
 import { OverallVerticalMastStatusSheet } from './OverallVerticalMastStatusSheet';
 import { VerticalMastElevation2D } from './VerticalMastElevation2D';
 
@@ -46,8 +48,10 @@ export function VerticalMastStatusView() {
   const selectedMastTarget = useUiStore((s) => s.selectedMastTarget);
   const setSelectedMastTarget = useUiStore((s) => s.setSelectedMastTarget);
   const setOverallReportOpen = useUiStore((s) => s.setOverallReportOpen);
+  const projectStatusSubTab = useUiStore((s) => s.projectStatusSubTab);
+  const setProjectStatusSubTab = useUiStore((s) => s.setProjectStatusSubTab);
+  const weeklyReportCount = project.weeklyReports?.length ?? 0;
 
-  const [viewMode, setViewMode] = useState<'dashboard' | 'preview'>('dashboard');
   const [tableTab, setTableTab] = useState<'guy_layers' | 'sections'>('guy_layers');
 
   // Bulk section range updater
@@ -185,10 +189,10 @@ export function VerticalMastStatusView() {
           <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-medium">
             <button
               type="button"
-              onClick={() => setViewMode('dashboard')}
+              onClick={() => setProjectStatusSubTab('dashboard')}
               className={`inline-flex items-center gap-1.5 min-h-10 sm:min-h-0 px-3 sm:px-2.5 py-1.5 rounded-md transition cursor-pointer ${
-                viewMode === 'dashboard'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                projectStatusSubTab === 'dashboard'
+                  ? 'bg-white text-slate-900 shadow-xs font-semibold'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -198,32 +202,58 @@ export function VerticalMastStatusView() {
             </button>
             <button
               type="button"
-              onClick={() => setViewMode('preview')}
+              onClick={() => setProjectStatusSubTab('overall_report')}
               className={`inline-flex items-center gap-1.5 min-h-10 sm:min-h-0 px-3 sm:px-2.5 py-1.5 rounded-md transition cursor-pointer ${
-                viewMode === 'preview'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                projectStatusSubTab === 'overall_report'
+                  ? 'bg-white text-sky-700 shadow-xs font-semibold'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
               <Eye className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-              <span>Report Preview</span>
+              <span>Overall Report</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setProjectStatusSubTab('weekly_report')}
+              className={`inline-flex items-center gap-1.5 min-h-10 sm:min-h-0 px-3 sm:px-2.5 py-1.5 rounded-md transition cursor-pointer ${
+                projectStatusSubTab === 'weekly_report'
+                  ? 'bg-white text-sky-700 shadow-xs font-semibold'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <CalendarRange className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <span>Weekly Report</span>
+              {weeklyReportCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-sky-100 text-sky-800 text-[10px] font-bold tabular-nums">
+                  {weeklyReportCount}
+                </span>
+              )}
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setOverallReportOpen(true)}
-            title="Print / Save PDF"
-            aria-label="Print / Save PDF"
-            className="inline-flex items-center justify-center gap-1.5 min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-xs cursor-pointer"
-          >
-            <Printer className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-            <span className="hidden sm:inline">Print / PDF</span>
-          </button>
+          {projectStatusSubTab !== 'weekly_report' && (
+            <button
+              type="button"
+              onClick={() => setOverallReportOpen(true)}
+              title="Print / Save PDF"
+              aria-label="Print / Save PDF"
+              className="inline-flex items-center justify-center gap-1.5 min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-xs cursor-pointer"
+            >
+              <Printer className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <span className="hidden sm:inline">Print / PDF</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {viewMode === 'preview' ? (
+      {projectStatusSubTab === 'weekly_report' ? (
+        <div className="-mx-2.5 sm:-mx-4">
+          <WeeklyProgressReportView
+            project={project}
+            onSelectMastTarget={handleJumpToActivity}
+          />
+        </div>
+      ) : projectStatusSubTab === 'overall_report' ? (
         <div className="bg-white border border-slate-300 shadow-xs overflow-x-auto rounded-xl">
           <OverallVerticalMastStatusSheet
             project={project}

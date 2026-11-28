@@ -269,6 +269,7 @@ export function PhotoGalleryModal({
             >
               <option value="all">All Sources</option>
               <option value="daily_log">Daily Logs</option>
+              <option value="weekly_report">Weekly Reports</option>
               <option value="foundation_inspection">Foundations</option>
               <option value="vertical_mast_inspection">Vertical Mast</option>
             </select>

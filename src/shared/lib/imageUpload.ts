@@ -146,7 +146,7 @@ export function estimateInlineImagesUsage(
 export async function uploadOrStageProjectImage(params: {
   file: File;
   projectId: string;
-  category: 'inspection' | 'daily_log' | 'logo' | 'signature';
+  category: 'inspection' | 'daily_log' | 'weekly_report' | 'logo' | 'signature';
   maxDimension?: number;
   quality?: number;
 }): Promise<UploadedImageResult | null> {

@@ -23,7 +23,12 @@ export function chunkArray<T>(items: T[], size: number): T[][] {
   return chunks;
 }
 
-export type MediaCategory = 'inspection' | 'daily_log' | 'logo' | 'signature';
+export type MediaCategory =
+  | 'inspection'
+  | 'daily_log'
+  | 'weekly_report'
+  | 'logo'
+  | 'signature';
 
 const MIME_TO_EXT: Record<string, string> = {
   'image/jpeg': 'jpg',
@@ -146,6 +151,12 @@ export function extractMediaKeysFromProjectState(
 
   for (const log of state.dailyLogs ?? []) {
     for (const doc of log.documentationItems ?? []) {
+      collectUrl(doc.photoDataUrl);
+    }
+  }
+
+  for (const report of state.weeklyReports ?? []) {
+    for (const doc of report.documentationItems ?? []) {
       collectUrl(doc.photoDataUrl);
     }
   }

@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   BarChart3,
   Building2,
+  CalendarRange,
   Camera,
   ChevronDown,
   ClipboardCheck,
@@ -39,6 +40,10 @@ import {
   resolveManpowerRoster,
 } from '@/entities/project/manpowerPayroll';
 import { computeVerticalMastMetrics } from '@/entities/project/verticalMastCalculations';
+import {
+  createDefaultWeeklyReportDraft,
+  sortWeeklyReportsNewestFirst,
+} from '@/entities/project/weeklyReport';
 import { apiClient } from '@/shared/api/client';
 import { todayLocalIso } from '@/shared/lib/dateUtils';
 import { navigateTo } from '@/shared/lib/router';
@@ -131,6 +136,11 @@ const OverallVerticalMastStatusPrintModal = lazy(() =>
 const OverallProjectStatusPrintModal = lazy(() =>
   import('@/widgets/project-status/OverallProjectStatusPrintModal').then((m) => ({
     default: m.OverallProjectStatusPrintModal,
+  }))
+);
+const WeeklyProgressReportPrintModal = lazy(() =>
+  import('@/widgets/project-status/WeeklyProgressReportPrintModal').then((m) => ({
+    default: m.WeeklyProgressReportPrintModal,
   }))
 );
 const VerticalMastActivityPrintModal = lazy(() =>
@@ -335,6 +345,8 @@ export function AdminWorkspace() {
   const {
     activeAppTab,
     setActiveAppTab,
+    projectStatusSubTab,
+    setProjectStatusSubTab,
     projectBrowserOpen,
     setProjectBrowserOpen,
     reportOpen,
@@ -343,6 +355,8 @@ export function AdminWorkspace() {
     setInspectionReportOpen,
     overallReportOpen,
     setOverallReportOpen,
+    weeklyReportPrintId,
+    setWeeklyReportPrintId,
     materialsReportOpen,
     materialsReportPhaseScope,
     setMaterialsReportOpen,
@@ -361,6 +375,8 @@ export function AdminWorkspace() {
     useShallow((s) => ({
       activeAppTab: s.activeAppTab,
       setActiveAppTab: s.setActiveAppTab,
+      projectStatusSubTab: s.projectStatusSubTab,
+      setProjectStatusSubTab: s.setProjectStatusSubTab,
       projectBrowserOpen: s.projectBrowserOpen,
       setProjectBrowserOpen: s.setProjectBrowserOpen,
       reportOpen: s.reportOpen,
@@ -369,6 +385,8 @@ export function AdminWorkspace() {
       setInspectionReportOpen: s.setInspectionReportOpen,
       overallReportOpen: s.overallReportOpen,
       setOverallReportOpen: s.setOverallReportOpen,
+      weeklyReportPrintId: s.weeklyReportPrintId,
+      setWeeklyReportPrintId: s.setWeeklyReportPrintId,
       materialsReportOpen: s.materialsReportOpen,
       materialsReportPhaseScope: s.materialsReportPhaseScope,
       setMaterialsReportOpen: s.setMaterialsReportOpen,
@@ -426,6 +444,23 @@ export function AdminWorkspace() {
         : null,
     [dailyLogPrintId, project.dailyLogs]
   );
+
+  const activePrintWeeklyReport = useMemo(() => {
+    if (!weeklyReportPrintId) return null;
+    const sorted = sortWeeklyReportsNewestFirst(project.weeklyReports);
+    if (weeklyReportPrintId !== '__latest__') {
+      const match = sorted.find((r) => r.id === weeklyReportPrintId);
+      if (match) return match;
+    }
+    if (sorted[0]) return sorted[0];
+    const draft = createDefaultWeeklyReportDraft(project);
+    return {
+      id: 'draft-preview',
+      ...draft,
+      createdAt: '',
+      updatedAt: '',
+    };
+  }, [weeklyReportPrintId, project]);
 
   const manpowerRoster = useMemo(() => resolveManpowerRoster(project), [project]);
 
@@ -517,6 +552,7 @@ export function AdminWorkspace() {
     reportOpen ||
     inspectionReportOpen ||
     overallReportOpen ||
+    Boolean(activePrintWeeklyReport) ||
     materialsReportOpen ||
     Boolean(activePrintDailyLog) ||
     Boolean(activePayrollPrintData);
@@ -602,7 +638,11 @@ export function AdminWorkspace() {
 
   const handleOpenReport = () => {
     if (activeAppTab === 'project_status') {
-      setOverallReportOpen(true);
+      if (projectStatusSubTab === 'weekly_report') {
+        setWeeklyReportPrintId('__latest__');
+      } else {
+        setOverallReportOpen(true);
+      }
     } else if (activeAppTab === 'hauling_inventory') {
       setMaterialsReportOpen(true, 'active');
     } else if (activeAppTab === 'daily_logs' && project.dailyLogs[0]) {
@@ -656,6 +696,7 @@ export function AdminWorkspace() {
     setReportOpen(false);
     setInspectionReportOpen(false);
     setOverallReportOpen(false);
+    setWeeklyReportPrintId(null);
     setMaterialsReportOpen(false);
   };
 
@@ -1178,6 +1219,25 @@ export function AdminWorkspace() {
 
                       <button
                         type="button"
+                        onClick={() => {
+                          setActiveAppTab('project_status');
+                          setProjectStatusSubTab('weekly_report');
+                        }}
+                        className="w-full py-1.5 px-2.5 border border-stone-300 bg-white text-neutral-800 hover:border-neutral-950 text-[11px] font-mono uppercase tracking-wider inline-flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <CalendarRange className="w-3.5 h-3.5 shrink-0" />
+                          <span>Weekly Report</span>
+                        </span>
+                        {(project.weeklyReports?.length ?? 0) > 0 && (
+                          <span className="text-[10px] opacity-75 tabular-nums">
+                            {project.weeklyReports?.length}
+                          </span>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => setMaterialsReportOpen(true, 'active')}
                         className="w-full py-1.5 px-2.5 border border-stone-300 bg-white text-neutral-800 hover:border-neutral-950 text-[11px] font-mono uppercase tracking-wider inline-flex items-center justify-between gap-2 cursor-pointer transition-colors"
                       >
@@ -1428,6 +1488,18 @@ export function AdminWorkspace() {
                           >
                             <BarChart3 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                             <span>Overall Project Status Report</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setReportsMenuOpen(false);
+                              setWeeklyReportPrintId('__latest__');
+                            }}
+                            className="w-full px-3 py-1.5 text-left text-slate-700 hover:bg-sky-50 hover:text-sky-800 flex items-center gap-2 font-semibold cursor-pointer"
+                          >
+                            <CalendarRange className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                            <span>Weekly Progress Report</span>
                           </button>
                           <button
                             type="button"
@@ -1946,6 +2018,19 @@ export function AdminWorkspace() {
                       type="button"
                       onClick={() => {
                         setMobileMenuOpen(false);
+                        setActiveAppTab('project_status');
+                        setProjectStatusSubTab('weekly_report');
+                      }}
+                      className="w-full py-2 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <CalendarRange className="w-4 h-4 text-sky-600" />
+                      <span>Weekly Progress Report</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
                         setMaterialsReportOpen(true, 'active');
                       }}
                       className="w-full py-2 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-2 cursor-pointer"
@@ -2038,6 +2123,19 @@ export function AdminWorkspace() {
               project={project}
             />
           )}
+        </Suspense>
+      )}
+
+      {/* Printable Weekly Progress Report Modal */}
+      {activePrintWeeklyReport && (
+        <Suspense fallback={null}>
+          <WeeklyProgressReportPrintModal
+            open={Boolean(activePrintWeeklyReport)}
+            onClose={() => setWeeklyReportPrintId(null)}
+            project={project}
+            report={activePrintWeeklyReport}
+            onSelectReport={(id) => setWeeklyReportPrintId(id)}
+          />
         </Suspense>
       )}
 

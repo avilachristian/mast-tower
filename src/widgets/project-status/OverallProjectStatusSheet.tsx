@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import {
   buildOverallProjectStatusReportData,
   formatDateWithWeekday,
@@ -15,32 +15,56 @@ export function OverallProjectStatusSheet({
   project,
   onSelectFoundation,
   clientSafe = false,
+  titleOverride,
+  subtitleOverride,
+  reportDateOverride,
+  preparedByOverride,
+  topBanner,
+  additionalSections,
 }: {
   project: MastProjectState;
   onSelectFoundation?: (id: string) => void;
   clientSafe?: boolean;
+  titleOverride?: string;
+  subtitleOverride?: string;
+  reportDateOverride?: string;
+  preparedByOverride?: string;
+  topBanner?: ReactNode;
+  additionalSections?: ReactNode;
 }) {
   const overview = useMemo(
     () => buildOverallProjectStatusReportData(project),
     [project]
   );
   const { metrics, stageCounts, sectorSummaries, foundationRows } = overview;
-  const reportDetails = useMemo(() => resolveReportDetails(project), [project]);
+  const reportDetails = useMemo(
+    () =>
+      resolveReportDetails(project, {
+        ...(reportDateOverride ? { reportDate: reportDateOverride } : {}),
+        ...(preparedByOverride ? { preparedBy: preparedByOverride } : {}),
+      }),
+    [project, reportDateOverride, preparedByOverride]
+  );
+
+  const effectiveSubtitle =
+    subtitleOverride ??
+    `Overall Progress: ${metrics.overallProgressPct}% · ${metrics.completedCount}/${metrics.totalFoundations} Completed · ${metrics.pouredConcreteCuM.toFixed(2)}/${metrics.totalConcreteCuM.toFixed(2)} m³ Poured`;
 
   return (
     <div className="bg-white text-slate-900 p-4 sm:p-6 pdf-desktop:p-6 print:p-2">
       <ReportLetterhead
         details={reportDetails}
-        defaultTitle="OVERALL PROJECT STATUS REPORT"
-        subtitle={`Overall Progress: ${metrics.overallProgressPct}% · ${metrics.completedCount}/${metrics.totalFoundations} Completed · ${metrics.pouredConcreteCuM.toFixed(2)}/${metrics.totalConcreteCuM.toFixed(2)} m³ Poured`}
+        defaultTitle={titleOverride || 'OVERALL PROJECT STATUS REPORT'}
+        subtitle={effectiveSubtitle}
         fallbackProjectName={project.projectName}
         fallbackLocation={project.location}
         fallbackContractor={project.contractor}
-        fallbackDate={project.lastUpdated}
+        fallbackDate={reportDateOverride || project.lastUpdated}
       />
 
       {/* Framed Overall Layout + Summary Grid */}
       <div className="border-2 border-slate-900 bg-white text-xs">
+        {topBanner}
         <div className="grid grid-cols-12 border-b-2 border-slate-900">
           {/* Left: Overall 2D Color-Coded Foundation Layout */}
           <div className="col-span-12 md:col-span-7 pdf-desktop:col-span-7 print:col-span-7 border-b-2 md:border-b-0 md:border-r-2 pdf-desktop:border-b-0 pdf-desktop:border-r-2 print:border-b-0 print:border-r-2 border-slate-900 flex flex-col p-1.5">
@@ -262,12 +286,14 @@ export function OverallProjectStatusSheet({
             </tbody>
           </table>
         </div>
+
+        {additionalSections}
       </div>
 
       <ReportSignoffFooter
         details={reportDetails}
-        fallbackPreparedBy={project.preparedBy}
-        fallbackDate={project.lastUpdated}
+        fallbackPreparedBy={preparedByOverride || project.preparedBy}
+        fallbackDate={reportDateOverride || project.lastUpdated}
       />
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">

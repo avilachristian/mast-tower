@@ -595,6 +595,41 @@ export interface AnchorGuyNodeState {
   summaryLabel: string;
 }
 
+export type WeeklyReportActivityStatus = DailyLogActivityStatus;
+
+export interface WeeklyReportActivityItem {
+  id: string;
+  location?: string;
+  description: string;
+  status: WeeklyReportActivityStatus;
+  remarks?: string;
+}
+
+export interface WeeklyReportDocumentationItem {
+  id: string;
+  photoDataUrl?: string;
+  photoName?: string;
+  date?: string; // YYYY-MM-DD
+  location?: string;
+  description: string;
+  remarks?: string;
+}
+
+export interface WeeklyProgressReportEntry {
+  id: string;
+  weekNumber: number;
+  title?: string;
+  weekStartDate: string; // YYYY-MM-DD
+  weekEndDate: string; // YYYY-MM-DD
+  preparedBy?: string;
+  summaryNotes?: string;
+  nextWeekPlan?: string;
+  activities: WeeklyReportActivityItem[];
+  documentationItems: WeeklyReportDocumentationItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface MastProjectState {
   projectType?: ProjectType;
   projectName: string;
@@ -616,6 +651,7 @@ export interface MastProjectState {
   civilPayrollHistory?: CivilWorksPayrollSnapshot[];
   haulerPayrollHistory?: HaulerPayrollSnapshot[];
   dailyLogs: DailyActivityLogEntry[];
+  weeklyReports?: WeeklyProgressReportEntry[];
   inventory: SiteEquipmentItem[];
 }
 

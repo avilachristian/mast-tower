@@ -92,7 +92,9 @@ import type {
   TowerSectionRecord,
   TowerSectionStatus,
   VerticalMastState,
+  WeeklyProgressReportEntry,
 } from '@/entities/project/types';
+import { sortWeeklyReportsNewestFirst } from '@/entities/project/weeklyReport';
 
 const LEGACY_BOILERPLATE_NOTES = new Set([
   'Excavation completed by previous contractor.',
@@ -837,6 +839,14 @@ interface ProjectStore {
   addDailyLog: (entry: Omit<DailyActivityLogEntry, 'id' | 'totalWorkers' | 'totalManHours'>) => void;
   updateDailyLog: (id: string, patch: Partial<Omit<DailyActivityLogEntry, 'id'>>) => void;
   deleteDailyLog: (id: string) => void;
+  addWeeklyReport: (
+    entry: Omit<WeeklyProgressReportEntry, 'id' | 'createdAt' | 'updatedAt'>
+  ) => string;
+  updateWeeklyReport: (
+    id: string,
+    patch: Partial<Omit<WeeklyProgressReportEntry, 'id' | 'createdAt'>>
+  ) => void;
+  deleteWeeklyReport: (id: string) => void;
   updateProjectMeta: (
     patch: Partial<Pick<MastProjectState, 'projectName' | 'location' | 'preparedBy' | 'contractor'>>
   ) => void;
@@ -1050,6 +1060,15 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
               loaded.projects[0];
             set({
               projects: loaded.projects,
+              activeProjectId: active.id,
+              project: active.state,
+              selectedFoundationId: active.state.foundations[0]?.id ?? 'PF-0',
+            });
+          } else if (get().projects.length === 0 || !get().activeProjectId) {
+            const fallback = createFallbackWorkspace();
+            const active = fallback.projects[0];
+            set({
+              projects: fallback.projects,
               activeProjectId: active.id,
               project: active.state,
               selectedFoundationId: active.state.foundations[0]?.id ?? 'PF-0',
@@ -2123,6 +2142,97 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           ...s.project,
           lastUpdated: todayLocalIso(),
           dailyLogs,
+        };
+        return commitActiveProject(s, next);
+      }),
+
+    addWeeklyReport: (entry) => {
+      const id = `wk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const now = new Date().toISOString();
+      const record: WeeklyProgressReportEntry = {
+        ...entry,
+        id,
+        activities: (entry.activities ?? []).map((a) => ({
+          ...a,
+          location: a.location?.trim() || undefined,
+          description: a.description.trim(),
+          remarks: a.remarks?.trim() || undefined,
+        })),
+        documentationItems: (entry.documentationItems ?? []).map((d) => ({
+          ...d,
+          date: d.date?.trim() || undefined,
+          location: d.location?.trim() || undefined,
+          description: d.description.trim(),
+          remarks: d.remarks?.trim() || undefined,
+        })),
+        createdAt: now,
+        updatedAt: now,
+      };
+      set((s) => {
+        const weeklyReports = sortWeeklyReportsNewestFirst([
+          ...(s.project.weeklyReports ?? []),
+          record,
+        ]);
+        const next: MastProjectState = {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          weeklyReports,
+        };
+        return commitActiveProject(s, next);
+      });
+      return id;
+    },
+
+    updateWeeklyReport: (id, patch) =>
+      set((s) => {
+        const now = new Date().toISOString();
+        const existing = s.project.weeklyReports ?? [];
+        const weeklyReports = sortWeeklyReportsNewestFirst(
+          existing.map((report) => {
+            if (report.id !== id) return report;
+            return {
+              ...report,
+              ...patch,
+              ...(patch.activities !== undefined
+                ? {
+                    activities: patch.activities.map((a) => ({
+                      ...a,
+                      location: a.location?.trim() || undefined,
+                      description: a.description.trim(),
+                      remarks: a.remarks?.trim() || undefined,
+                    })),
+                  }
+                : {}),
+              ...(patch.documentationItems !== undefined
+                ? {
+                    documentationItems: patch.documentationItems.map((d) => ({
+                      ...d,
+                      date: d.date?.trim() || undefined,
+                      location: d.location?.trim() || undefined,
+                      description: d.description.trim(),
+                      remarks: d.remarks?.trim() || undefined,
+                    })),
+                  }
+                : {}),
+              updatedAt: now,
+            };
+          })
+        );
+        const next: MastProjectState = {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          weeklyReports,
+        };
+        return commitActiveProject(s, next);
+      }),
+
+    deleteWeeklyReport: (id) =>
+      set((s) => {
+        const weeklyReports = (s.project.weeklyReports ?? []).filter((r) => r.id !== id);
+        const next: MastProjectState = {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          weeklyReports,
         };
         return commitActiveProject(s, next);
       }),

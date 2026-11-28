@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { formatDateWithWeekday } from '@/entities/project/calculations';
 import type { MastProjectState } from '@/entities/project/types';
 import {
@@ -20,10 +20,22 @@ export function OverallVerticalMastStatusSheet({
   project,
   onSelectTarget,
   clientSafe = false,
+  titleOverride,
+  subtitleOverride,
+  reportDateOverride,
+  preparedByOverride,
+  topBanner,
+  additionalSections,
 }: {
   project: MastProjectState;
   onSelectTarget?: (target: MastSelectionTarget) => void;
   clientSafe?: boolean;
+  titleOverride?: string;
+  subtitleOverride?: string;
+  reportDateOverride?: string;
+  preparedByOverride?: string;
+  topBanner?: ReactNode;
+  additionalSections?: ReactNode;
 }) {
   const {
     vm,
@@ -35,7 +47,14 @@ export function OverallVerticalMastStatusSheet({
     anchorGuyStates,
   } = useMemo(() => buildVerticalMastOverviewData(project), [project]);
 
-  const reportDetails = useMemo(() => resolveReportDetails(project), [project]);
+  const reportDetails = useMemo(
+    () =>
+      resolveReportDetails(project, {
+        ...(reportDateOverride ? { reportDate: reportDateOverride } : {}),
+        ...(preparedByOverride ? { preparedBy: preparedByOverride } : {}),
+      }),
+    [project, reportDateOverride, preparedByOverride]
+  );
   const mappedFoundations = useMemo(
     () =>
       project.foundations.map((f) => ({
@@ -45,19 +64,24 @@ export function OverallVerticalMastStatusSheet({
     [project.foundations, projectedAnchorStatuses]
   );
 
+  const effectiveSubtitle =
+    subtitleOverride ??
+    `Overall Progress: ${metrics.overallProgressPct}% · ${metrics.erectedSections}/${metrics.totalSections} Sections Erected (${metrics.erectedHeightM}/${metrics.totalHeightM} m) · ${metrics.tensionedStrands}/${metrics.totalStrands} Guy Strands Tensioned`;
+
   return (
     <div className="bg-white text-slate-900 p-4 sm:p-6 pdf-desktop:p-6 print:p-2">
       <ReportLetterhead
         details={reportDetails}
-        defaultTitle="OVERALL VERTICAL MAST ERECTION STATUS REPORT"
-        subtitle={`Overall Progress: ${metrics.overallProgressPct}% · ${metrics.erectedSections}/${metrics.totalSections} Sections Erected (${metrics.erectedHeightM}/${metrics.totalHeightM} m) · ${metrics.tensionedStrands}/${metrics.totalStrands} Guy Strands Tensioned`}
+        defaultTitle={titleOverride || 'OVERALL VERTICAL MAST ERECTION STATUS REPORT'}
+        subtitle={effectiveSubtitle}
         fallbackProjectName={project.projectName}
         fallbackLocation={project.location}
         fallbackContractor={project.contractor}
-        fallbackDate={project.lastUpdated}
+        fallbackDate={reportDateOverride || project.lastUpdated}
       />
 
       <div className="border-2 border-slate-900 bg-white text-xs">
+        {topBanner}
         {/* Top Full-Width Band: Large Dual 2D Engineering Diagrams */}
         <div className="grid grid-cols-1 sm:grid-cols-12 pdf-desktop:grid-cols-12 print:grid-cols-12 border-b-2 border-slate-900 divide-y sm:divide-y-0 sm:divide-x-2 pdf-desktop:divide-y-0 pdf-desktop:divide-x-2 print:divide-y-0 print:divide-x-2 divide-slate-900">
           <div className="sm:col-span-7 pdf-desktop:col-span-7 print:col-span-7 flex flex-col p-2">
@@ -363,12 +387,14 @@ export function OverallVerticalMastStatusSheet({
             ))}
           </div>
         </div>
+
+        {additionalSections}
       </div>
 
       <ReportSignoffFooter
         details={reportDetails}
-        fallbackPreparedBy={project.preparedBy}
-        fallbackDate={project.lastUpdated}
+        fallbackPreparedBy={preparedByOverride || project.preparedBy}
+        fallbackDate={reportDateOverride || project.lastUpdated}
       />
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-500">

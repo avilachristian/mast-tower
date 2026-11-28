@@ -1,0 +1,1426 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  CalendarRange,
+  Camera,
+  CheckCircle2,
+  ClipboardList,
+  Copy,
+  Eye,
+  FileDown,
+  ImagePlus,
+  Loader2,
+  Pencil,
+  Plus,
+  Printer,
+  Save,
+  Trash2,
+} from 'lucide-react';
+import { formatDateWithWeekday } from '@/entities/project/calculations';
+import type {
+  MastProjectState,
+  WeeklyProgressReportEntry,
+  WeeklyReportActivityItem,
+  WeeklyReportActivityStatus,
+  WeeklyReportDocumentationItem,
+} from '@/entities/project/types';
+import { buildVerticalMastOverviewData } from '@/entities/project/verticalMastCalculations';
+import {
+  WEEKLY_ACTIVITY_STATUS_OPTIONS,
+  collectWeeklyEntriesFromDailyLogs,
+  computeWeeklyActivityStats,
+  createDefaultWeeklyReportDraft,
+  createEmptyWeeklyActivity,
+  createEmptyWeeklyDocumentation,
+  formatWeekRangeLabel,
+  getNextWeeklyReportNumber,
+  sortWeeklyReportsNewestFirst,
+  validateWeeklyReportDraft,
+} from '@/entities/project/weeklyReport';
+import { uploadOrStageProjectImage } from '@/shared/lib/imageUpload';
+import { useFeedbackStore } from '@/shared/state/feedbackStore';
+import { useProjectStore } from '@/shared/state/projectStore';
+import { useUiStore, type MastSelectionTarget } from '@/shared/state/uiStore';
+import { WeeklyProgressReportSheet } from './WeeklyProgressReportSheet';
+
+type WeeklyReportDraft = Omit<
+  WeeklyProgressReportEntry,
+  'id' | 'createdAt' | 'updatedAt'
+>;
+
+const ACTIVITY_STATUS_BADGE: Record<WeeklyReportActivityStatus, string> = {
+  Completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  Ongoing: 'bg-sky-50 text-sky-700 border-sky-200',
+  Pending: 'bg-slate-100 text-slate-700 border-slate-200',
+  Delayed: 'bg-amber-50 text-amber-800 border-amber-200',
+};
+
+function toDraft(entry: WeeklyProgressReportEntry): WeeklyReportDraft {
+  return {
+    weekNumber: entry.weekNumber,
+    title: entry.title ?? '',
+    weekStartDate: entry.weekStartDate,
+    weekEndDate: entry.weekEndDate,
+    preparedBy: entry.preparedBy ?? '',
+    summaryNotes: entry.summaryNotes ?? '',
+    nextWeekPlan: entry.nextWeekPlan ?? '',
+    activities:
+      entry.activities.length > 0
+        ? entry.activities.map((a) => ({ ...a }))
+        : [createEmptyWeeklyActivity()],
+    documentationItems: entry.documentationItems.map((d) => ({ ...d })),
+  };
+}
+
+export function WeeklyProgressReportView({
+  project,
+  onSelectFoundation,
+  onSelectMastTarget,
+}: {
+  project: MastProjectState;
+  onSelectFoundation?: (id: string) => void;
+  onSelectMastTarget?: (target: MastSelectionTarget) => void;
+}) {
+  const activeProjectId = useProjectStore((s) => s.activeProjectId);
+  const addWeeklyReport = useProjectStore((s) => s.addWeeklyReport);
+  const updateWeeklyReport = useProjectStore((s) => s.updateWeeklyReport);
+  const deleteWeeklyReport = useProjectStore((s) => s.deleteWeeklyReport);
+  const setWeeklyReportPrintId = useUiStore((s) => s.setWeeklyReportPrintId);
+  const pushToast = useFeedbackStore((s) => s.pushToast);
+  const requestConfirm = useFeedbackStore((s) => s.requestConfirm);
+
+  const isVerticalMast = project.projectType === 'vertical_mast';
+  const verticalMastOverview = useMemo(
+    () => (isVerticalMast ? buildVerticalMastOverviewData(project) : null),
+    [isVerticalMast, project]
+  );
+
+  const sortedReports = useMemo(
+    () => sortWeeklyReportsNewestFirst(project.weeklyReports),
+    [project.weeklyReports]
+  );
+
+  const [selectedReportId, setSelectedReportId] = useState<string | null>(
+    () => sortedReports[0]?.id ?? null
+  );
+  const [explicitNewDraft, setExplicitNewDraft] = useState(false);
+  const [draft, setDraft] = useState<WeeklyReportDraft>(() =>
+    sortedReports[0]
+      ? toDraft(sortedReports[0])
+      : createDefaultWeeklyReportDraft(project)
+  );
+  const [isDirty, setIsDirty] = useState(false);
+  const [mode, setMode] = useState<'edit' | 'preview'>('edit');
+  const [uploadingDocIdx, setUploadingDocIdx] = useState<number | null>(null);
+
+  // Reset editor selection cleanly when switching active projects
+  useEffect(() => {
+    const latest = sortWeeklyReportsNewestFirst(project.weeklyReports)[0] ?? null;
+    setSelectedReportId(latest?.id ?? null);
+    setExplicitNewDraft(false);
+    setDraft(latest ? toDraft(latest) : createDefaultWeeklyReportDraft(project));
+    setIsDirty(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeProjectId]);
+
+  // When project state finishes hydrating from IndexedDB / Cloud Sync after initial mount,
+  // automatically load the newest saved weekly report if the user hasn't started editing a new draft.
+  useEffect(() => {
+    if (selectedReportId || isDirty || explicitNewDraft) return;
+    const latest = sortedReports[0];
+    if (!latest) return;
+    setSelectedReportId(latest.id);
+    setDraft(toDraft(latest));
+  }, [sortedReports, selectedReportId, isDirty, explicitNewDraft]);
+
+  // If the selected report was deleted externally, recover cleanly
+  useEffect(() => {
+    if (!selectedReportId) return;
+    const stillExists = sortedReports.some((r) => r.id === selectedReportId);
+    if (!stillExists) {
+      const fallback = sortedReports[0] ?? null;
+      setSelectedReportId(fallback?.id ?? null);
+      setExplicitNewDraft(false);
+      setDraft(
+        fallback ? toDraft(fallback) : createDefaultWeeklyReportDraft(project)
+      );
+      setIsDirty(false);
+    }
+  }, [selectedReportId, sortedReports, project]);
+
+  const selectedSavedReport = useMemo(
+    () => sortedReports.find((r) => r.id === selectedReportId) ?? null,
+    [sortedReports, selectedReportId]
+  );
+
+  const validation = useMemo(
+    () =>
+      validateWeeklyReportDraft({
+        weekNumber: draft.weekNumber,
+        weekStartDate: draft.weekStartDate,
+        weekEndDate: draft.weekEndDate,
+      }),
+    [draft.weekNumber, draft.weekStartDate, draft.weekEndDate]
+  );
+
+  const stats = useMemo(
+    () => computeWeeklyActivityStats(draft.activities),
+    [draft.activities]
+  );
+
+  const matchingDailyLogCount = useMemo(() => {
+    if (!draft.weekStartDate || !draft.weekEndDate || draft.weekStartDate > draft.weekEndDate) {
+      return 0;
+    }
+    return project.dailyLogs.filter(
+      (l) => l.date >= draft.weekStartDate && l.date <= draft.weekEndDate
+    ).length;
+  }, [project.dailyLogs, draft.weekStartDate, draft.weekEndDate]);
+
+  const locationOptions = useMemo(() => {
+    const known = new Set<string>();
+    if (isVerticalMast && verticalMastOverview) {
+      verticalMastOverview.vm.guyLayers.forEach((g) => known.add(g.id));
+      verticalMastOverview.vm.sections.forEach((s) => known.add(s.id));
+    }
+    project.foundations.forEach((f) => known.add(f.id));
+    return known;
+  }, [isVerticalMast, verticalMastOverview, project.foundations]);
+
+  const livePreviewEntry = useMemo<WeeklyProgressReportEntry>(
+    () => ({
+      id: selectedReportId ?? 'draft-preview',
+      ...draft,
+      createdAt: selectedSavedReport?.createdAt ?? new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    }),
+    [selectedReportId, draft, selectedSavedReport]
+  );
+
+  const patchDraft = (patch: Partial<WeeklyReportDraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    setIsDirty(true);
+  };
+
+  const handleSelectSavedReport = (id: string) => {
+    if (id === '__new__') {
+      setSelectedReportId(null);
+      setExplicitNewDraft(true);
+      setDraft(createDefaultWeeklyReportDraft(project));
+      setIsDirty(false);
+      return;
+    }
+    const found = sortedReports.find((r) => r.id === id);
+    if (!found) return;
+    setSelectedReportId(found.id);
+    setExplicitNewDraft(false);
+    setDraft(toDraft(found));
+    setIsDirty(false);
+  };
+
+  const handleStartNewWeek = () => {
+    setSelectedReportId(null);
+    setExplicitNewDraft(true);
+    setDraft(createDefaultWeeklyReportDraft(project));
+    setIsDirty(false);
+    setMode('edit');
+  };
+
+  const handleDuplicateCurrent = () => {
+    const nextWeekNo = getNextWeeklyReportNumber(project.weeklyReports);
+    setSelectedReportId(null);
+    setExplicitNewDraft(true);
+    setDraft((prev) => ({
+      ...prev,
+      weekNumber: nextWeekNo,
+      title: `Week ${nextWeekNo} Progress Report`,
+      activities: prev.activities.map((a, idx) => ({
+        ...a,
+        id: `wact-dup-${Date.now().toString(36)}-${idx}`,
+      })),
+      documentationItems: prev.documentationItems.map((d, idx) => ({
+        ...d,
+        id: `wdoc-dup-${Date.now().toString(36)}-${idx}`,
+      })),
+    }));
+    setIsDirty(true);
+    setMode('edit');
+    pushToast({
+      tone: 'info',
+      message: `Duplicated as Week #${nextWeekNo} draft. Update the period dates and save.`,
+    });
+  };
+
+  const persistCurrentDraft = (showToastMessage = true): string | null => {
+    if (!validation.valid) {
+      pushToast({
+        tone: 'warning',
+        message: validation.errors[0] || 'Please fix the highlighted fields before saving.',
+      });
+      return null;
+    }
+
+    const cleanedPayload: WeeklyReportDraft = {
+      ...draft,
+      title: draft.title?.trim() || `Week ${draft.weekNumber} Progress Report`,
+      preparedBy: draft.preparedBy?.trim() || '',
+      summaryNotes: draft.summaryNotes?.trim() || '',
+      nextWeekPlan: draft.nextWeekPlan?.trim() || '',
+      activities: draft.activities.filter(
+        (a) => a.description.trim().length > 0 || (a.remarks ?? '').trim().length > 0
+      ),
+      documentationItems: draft.documentationItems.filter(
+        (d) =>
+          Boolean(d.photoDataUrl) ||
+          d.description.trim().length > 0 ||
+          (d.remarks ?? '').trim().length > 0
+      ),
+    };
+
+    let savedId: string;
+    if (selectedReportId && selectedSavedReport) {
+      updateWeeklyReport(selectedReportId, cleanedPayload);
+      savedId = selectedReportId;
+    } else {
+      savedId = addWeeklyReport(cleanedPayload);
+      setSelectedReportId(savedId);
+      setExplicitNewDraft(false);
+    }
+
+    setDraft({
+      ...cleanedPayload,
+      activities:
+        cleanedPayload.activities.length > 0
+          ? cleanedPayload.activities
+          : [createEmptyWeeklyActivity()],
+    });
+    setIsDirty(false);
+
+    if (showToastMessage) {
+      pushToast({
+        tone: 'success',
+        message: `Saved Week #${cleanedPayload.weekNumber} Progress Report.`,
+      });
+    }
+    return savedId;
+  };
+
+  const handleOpenPrintModal = () => {
+    if (!selectedReportId || isDirty) {
+      const savedId = persistCurrentDraft(false);
+      if (!savedId) return;
+      setWeeklyReportPrintId(savedId);
+      return;
+    }
+    setWeeklyReportPrintId(selectedReportId);
+  };
+
+  const handleDeleteCurrent = async () => {
+    if (!selectedReportId || !selectedSavedReport) return;
+    const confirmed = await requestConfirm({
+      tone: 'danger',
+      title: `Delete Week #${selectedSavedReport.weekNumber} Report?`,
+      message:
+        'This will permanently remove this weekly progress report and its weekly activity entries from the project.',
+      confirmLabel: 'Delete Report',
+    });
+    if (!confirmed) return;
+
+    deleteWeeklyReport(selectedReportId);
+    pushToast({
+      tone: 'info',
+      message: `Deleted Week #${selectedSavedReport.weekNumber} Progress Report.`,
+    });
+  };
+
+  const handleImportFromDailyLogs = () => {
+    if (!draft.weekStartDate || !draft.weekEndDate || draft.weekStartDate > draft.weekEndDate) {
+      pushToast({
+        tone: 'warning',
+        message: 'Set a valid Week Start Date and Week End Date first.',
+      });
+      return;
+    }
+
+    const imported = collectWeeklyEntriesFromDailyLogs(
+      project.dailyLogs,
+      draft.weekStartDate,
+      draft.weekEndDate
+    );
+
+    if (imported.matchedLogCount === 0) {
+      pushToast({
+        tone: 'info',
+        message: `No daily logs found between ${draft.weekStartDate} and ${draft.weekEndDate}.`,
+      });
+      return;
+    }
+
+    const existingActivities = draft.activities.filter(
+      (a) => a.description.trim().length > 0
+    );
+    const existingActKeys = new Set(
+      existingActivities.map(
+        (a) => `${(a.location ?? '').trim().toLowerCase()}::${a.description.trim().toLowerCase()}`
+      )
+    );
+    const newActivities = imported.activities.filter((a) => {
+      const key = `${(a.location ?? '').trim().toLowerCase()}::${a.description.trim().toLowerCase()}`;
+      if (existingActKeys.has(key)) return false;
+      existingActKeys.add(key);
+      return true;
+    });
+
+    const existingDocKeys = new Set(
+      draft.documentationItems.map(
+        (d) => `${d.photoDataUrl ?? ''}::${d.description.trim().toLowerCase()}`
+      )
+    );
+    const newDocs = imported.documentationItems.filter((d) => {
+      const key = `${d.photoDataUrl ?? ''}::${d.description.trim().toLowerCase()}`;
+      if (existingDocKeys.has(key)) return false;
+      existingDocKeys.add(key);
+      return true;
+    });
+
+    if (newActivities.length === 0 && newDocs.length === 0) {
+      pushToast({
+        tone: 'info',
+        message: `All entries from the ${imported.matchedLogCount} matching daily log${imported.matchedLogCount === 1 ? '' : 's'} are already in this weekly report.`,
+      });
+      return;
+    }
+
+    const mergedActivities = [...existingActivities, ...newActivities];
+    patchDraft({
+      activities:
+        mergedActivities.length > 0
+          ? mergedActivities
+          : [createEmptyWeeklyActivity()],
+      documentationItems: [...draft.documentationItems, ...newDocs],
+    });
+
+    pushToast({
+      tone: 'success',
+      message: `Imported ${newActivities.length} activit${newActivities.length === 1 ? 'y' : 'ies'} and ${newDocs.length} photo${newDocs.length === 1 ? '' : 's'} from ${imported.matchedLogCount} daily log${imported.matchedLogCount === 1 ? '' : 's'}.`,
+    });
+  };
+
+  // Activity row handlers
+  const handleAddActivityRow = () => {
+    patchDraft({
+      activities: [...draft.activities, createEmptyWeeklyActivity()],
+    });
+  };
+
+  const handleUpdateActivityRow = (
+    idx: number,
+    patch: Partial<WeeklyReportActivityItem>
+  ) => {
+    patchDraft({
+      activities: draft.activities.map((row, i) =>
+        i === idx ? { ...row, ...patch } : row
+      ),
+    });
+  };
+
+  const handleRemoveActivityRow = (idx: number) => {
+    const remaining = draft.activities.filter((_, i) => i !== idx);
+    patchDraft({
+      activities:
+        remaining.length > 0 ? remaining : [createEmptyWeeklyActivity()],
+    });
+  };
+
+  // Documentation row handlers
+  const handleAddDocRow = () => {
+    patchDraft({
+      documentationItems: [
+        ...draft.documentationItems,
+        createEmptyWeeklyDocumentation(draft.weekEndDate || draft.weekStartDate),
+      ],
+    });
+  };
+
+  const handleUpdateDocRow = (
+    idx: number,
+    patch: Partial<WeeklyReportDocumentationItem>
+  ) => {
+    patchDraft({
+      documentationItems: draft.documentationItems.map((row, i) =>
+        i === idx ? { ...row, ...patch } : row
+      ),
+    });
+  };
+
+  const handleRemoveDocRow = (idx: number) => {
+    patchDraft({
+      documentationItems: draft.documentationItems.filter((_, i) => i !== idx),
+    });
+  };
+
+  const handleUploadDocPhoto = async (
+    idx: number,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingDocIdx(idx);
+    try {
+      const uploaded = await uploadOrStageProjectImage({
+        file,
+        projectId: activeProjectId,
+        category: 'weekly_report',
+      });
+      if (!uploaded) return;
+      handleUpdateDocRow(idx, {
+        photoDataUrl: uploaded.url,
+        photoName: uploaded.name,
+      });
+    } catch (err) {
+      pushToast({
+        tone: 'error',
+        message:
+          err instanceof Error
+            ? err.message
+            : 'Failed to process photo upload.',
+      });
+    } finally {
+      setUploadingDocIdx(null);
+      e.target.value = '';
+    }
+  };
+
+  const validDocCount = draft.documentationItems.filter(
+    (d) => Boolean(d.photoDataUrl) || d.description.trim().length > 0
+  ).length;
+
+  return (
+    <div className="p-2.5 sm:p-4 max-w-7xl w-full mx-auto space-y-4">
+      {/* Weekly Report Toolbar & Saved Week Selector */}
+      <div className="rounded-xl border border-slate-200 bg-white p-3 sm:p-4 shadow-2xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800">
+              <CalendarRange className="w-4 h-4 text-sky-600 shrink-0" />
+              <span>Weekly Progress Reports</span>
+              <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold tabular-nums">
+                {sortedReports.length}
+              </span>
+            </div>
+
+            <select
+              aria-label="Select saved weekly progress report"
+              value={selectedReportId ?? '__new__'}
+              onChange={(e) => handleSelectSavedReport(e.target.value)}
+              className="h-9 rounded-lg border border-slate-300 bg-slate-50 hover:bg-white px-2.5 text-xs font-semibold text-slate-800 focus:border-sky-500 focus:outline-none cursor-pointer max-w-[260px]"
+            >
+              {!selectedReportId && (
+                <option value="__new__">
+                  Week #{draft.weekNumber} (Unsaved Draft)
+                </option>
+              )}
+              {sortedReports.map((item) => (
+                <option key={item.id} value={item.id}>
+                  Week #{item.weekNumber} · {item.weekStartDate} to {item.weekEndDate}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={handleStartNewWeek}
+              className="inline-flex items-center gap-1 h-9 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-sky-50 hover:border-sky-300 text-xs font-semibold text-slate-700 hover:text-sky-700 transition cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>New Week</span>
+            </button>
+
+            {selectedSavedReport && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleDuplicateCurrent}
+                  title="Duplicate as next week's draft"
+                  className="inline-flex items-center gap-1 h-9 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5 text-slate-500" />
+                  <span className="hidden sm:inline">Duplicate</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDeleteCurrent()}
+                  title="Delete this weekly report"
+                  aria-label="Delete weekly report"
+                  className="inline-flex items-center gap-1 h-9 px-2.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-xs font-medium text-rose-600 transition cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Delete</span>
+                </button>
+              </>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setMode('edit')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-medium transition cursor-pointer ${
+                  mode === 'edit'
+                    ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Edit Inputs</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('preview')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md font-medium transition cursor-pointer ${
+                  mode === 'preview'
+                    ? 'bg-white text-sky-700 shadow-xs font-semibold'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>Report Preview</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => persistCurrentDraft(true)}
+              disabled={!validation.valid}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{selectedSavedReport ? 'Save Changes' : 'Save Week'}</span>
+              {isDirty && (
+                <span
+                  aria-hidden="true"
+                  className="w-1.5 h-1.5 rounded-full bg-amber-300"
+                />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleOpenPrintModal}
+              disabled={!validation.valid}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Print / PDF</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Period & Activity KPI Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-xs">
+          <div className="text-slate-600">
+            <span className="font-bold text-slate-900">
+              Week #{draft.weekNumber}
+            </span>{' '}
+            · {formatWeekRangeLabel(draft.weekStartDate, draft.weekEndDate)}
+            {selectedSavedReport ? (
+              <span className="ml-2 text-[11px] text-emerald-700 font-medium">
+                {isDirty ? '· Unsaved edits' : '· Saved'}
+              </span>
+            ) : (
+              <span className="ml-2 text-[11px] text-amber-700 font-medium">
+                · New Draft
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-[11px] tabular-nums">
+            <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 font-semibold text-emerald-700">
+              {stats.completed} Completed
+            </span>
+            <span className="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 font-semibold text-sky-700">
+              {stats.ongoing} Ongoing
+            </span>
+            {stats.pending > 0 && (
+              <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 font-semibold text-slate-700">
+                {stats.pending} Pending
+              </span>
+            )}
+            {stats.delayed > 0 && (
+              <span className="px-2 py-0.5 rounded bg-amber-50 border border-amber-200 font-semibold text-amber-800">
+                {stats.delayed} Delayed
+              </span>
+            )}
+            <span className="px-2 py-0.5 rounded bg-slate-50 border border-slate-200 font-semibold text-slate-700">
+              {validDocCount} Doc {validDocCount === 1 ? 'Photo' : 'Photos'}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Validation Errors */}
+      {!validation.valid && (
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 flex items-start gap-2"
+        >
+          <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+          <div className="space-y-0.5">
+            {validation.errors.map((err) => (
+              <div key={err} className="font-medium">
+                {err}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {mode === 'preview' ? (
+        <div className="max-w-6xl mx-auto bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+          <WeeklyProgressReportSheet
+            project={project}
+            report={livePreviewEntry}
+            onSelectFoundation={onSelectFoundation}
+            onSelectMastTarget={onSelectMastTarget}
+          />
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {/* Section 1: Reporting Week Details */}
+          <section className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                  1. Reporting Week Details
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Inherits the full {isVerticalMast ? 'Overall Vertical Mast Status' : 'Overall Project Status'} map and breakdown when printed
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleImportFromDailyLogs}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-xs font-semibold text-sky-800 transition cursor-pointer"
+                title="Pull activities and photo documentation from Daily Logs within this week's date range"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                <span>
+                  Import from Daily Logs ({matchingDailyLogCount})
+                </span>
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+                <label className="lg:col-span-2 block space-y-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                    Week #
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    value={Number.isFinite(draft.weekNumber) ? draft.weekNumber : ''}
+                    onChange={(e) => {
+                      const val = Number.parseInt(e.target.value, 10);
+                      patchDraft({
+                        weekNumber: Number.isFinite(val) ? val : 0,
+                      });
+                    }}
+                    className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-xs font-semibold text-slate-900 tabular-nums focus:border-sky-500 focus:outline-none"
+                  />
+                </label>
+
+                <label className="lg:col-span-4 block space-y-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                    Report Title
+                  </span>
+                  <input
+                    type="text"
+                    value={draft.title ?? ''}
+                    onChange={(e) => patchDraft({ title: e.target.value })}
+                    placeholder={`Week ${draft.weekNumber || 1} Progress Report`}
+                    className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
+                  />
+                </label>
+
+                <label className="lg:col-span-2 block space-y-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                    Week Start Date
+                  </span>
+                  <input
+                    type="date"
+                    value={draft.weekStartDate}
+                    onChange={(e) =>
+                      patchDraft({ weekStartDate: e.target.value })
+                    }
+                    className="w-full h-9 rounded-lg border border-slate-300 px-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
+                  />
+                </label>
+
+                <label className="lg:col-span-2 block space-y-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                    Week End Date
+                  </span>
+                  <input
+                    type="date"
+                    value={draft.weekEndDate}
+                    onChange={(e) =>
+                      patchDraft({ weekEndDate: e.target.value })
+                    }
+                    className="w-full h-9 rounded-lg border border-slate-300 px-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
+                  />
+                </label>
+
+                <label className="lg:col-span-2 block space-y-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                    Prepared By
+                  </span>
+                  <input
+                    type="text"
+                    value={draft.preparedBy ?? ''}
+                    onChange={(e) => patchDraft({ preparedBy: e.target.value })}
+                    placeholder="Site Engineer"
+                    className="w-full h-9 rounded-lg border border-slate-300 px-2.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                    Weekly Executive Summary (optional)
+                  </span>
+                  <textarea
+                    rows={2}
+                    value={draft.summaryNotes ?? ''}
+                    onChange={(e) =>
+                      patchDraft({ summaryNotes: e.target.value })
+                    }
+                    placeholder="Key accomplishments, weather impact, concrete pours, or erection milestones for the week..."
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                    Next Week Plan / Lookahead (optional)
+                  </span>
+                  <textarea
+                    rows={2}
+                    value={draft.nextWeekPlan ?? ''}
+                    onChange={(e) =>
+                      patchDraft({ nextWeekPlan: e.target.value })
+                    }
+                    placeholder="Planned works, upcoming inspections, material deliveries, or rigging targets..."
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
+                  />
+                </label>
+              </div>
+            </div>
+          </section>
+
+          {/* Section 2: Activities for the Week & Status */}
+          <section className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ClipboardList className="w-4 h-4 text-sky-600" />
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                    2. Activities for the Week &amp; Status
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    List each activity carried out this week with its current status and field remarks
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleAddActivityRow}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-2xs transition cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Activity</span>
+              </button>
+            </div>
+
+            <div className="p-3 sm:p-4">
+              {/* Mobile Stacked Activity Cards */}
+              <div className="md:hidden space-y-2.5">
+                {draft.activities.map((act, idx) => (
+                  <div
+                    key={act.id}
+                    className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-slate-500">
+                        Activity #{idx + 1}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveActivityRow(idx)}
+                        aria-label={`Remove weekly activity ${idx + 1}`}
+                        className="p-1.5 rounded-md text-rose-500 hover:bg-rose-50 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <select
+                        aria-label={`Location for activity ${idx + 1}`}
+                        value={act.location ?? ''}
+                        onChange={(e) =>
+                          handleUpdateActivityRow(idx, {
+                            location: e.target.value,
+                          })
+                        }
+                        className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-800"
+                      >
+                        <option value="">Site Wide</option>
+                        {act.location &&
+                          !locationOptions.has(act.location) && (
+                            <option value={act.location}>{act.location}</option>
+                          )}
+                        {isVerticalMast && verticalMastOverview ? (
+                          <>
+                            <optgroup label="Guy Layers">
+                              {verticalMastOverview.vm.guyLayers.map((g) => (
+                                <option key={g.id} value={g.id}>
+                                  {g.id} (+{g.elevationM}m)
+                                </option>
+                              ))}
+                            </optgroup>
+                            <optgroup label="Tower Sections">
+                              {verticalMastOverview.vm.sections.map((s) => (
+                                <option key={s.id} value={s.id}>
+                                  {s.id} ({s.elevationFromM}–{s.elevationToM}m)
+                                </option>
+                              ))}
+                            </optgroup>
+                            <optgroup label="Ground Anchors">
+                              {project.foundations.map((f) => (
+                                <option key={f.id} value={f.id}>
+                                  {f.id}
+                                </option>
+                              ))}
+                            </optgroup>
+                          </>
+                        ) : (
+                          project.foundations.map((f) => (
+                            <option key={f.id} value={f.id}>
+                              {f.id}
+                            </option>
+                          ))
+                        )}
+                      </select>
+
+                      <select
+                        aria-label={`Status for activity ${idx + 1}`}
+                        value={act.status}
+                        onChange={(e) =>
+                          handleUpdateActivityRow(idx, {
+                            status: e.target.value as WeeklyReportActivityStatus,
+                          })
+                        }
+                        className={`h-9 rounded-lg border px-2 text-xs font-bold ${
+                          ACTIVITY_STATUS_BADGE[act.status]
+                        }`}
+                      >
+                        {WEEKLY_ACTIVITY_STATUS_OPTIONS.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <input
+                      type="text"
+                      aria-label={`Description for activity ${idx + 1}`}
+                      value={act.description}
+                      onChange={(e) =>
+                        handleUpdateActivityRow(idx, {
+                          description: e.target.value,
+                        })
+                      }
+                      placeholder="Describe activity accomplished or in progress..."
+                      className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
+                    />
+                    <input
+                      type="text"
+                      aria-label={`Remarks for activity ${idx + 1}`}
+                      value={act.remarks ?? ''}
+                      onChange={(e) =>
+                        handleUpdateActivityRow(idx, {
+                          remarks: e.target.value,
+                        })
+                      }
+                      placeholder="Remarks / notes (optional)"
+                      className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 focus:border-sky-500 focus:outline-none"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Table */}
+              <div className="hidden md:block rounded-lg border border-slate-200 overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-[11px] text-slate-600 border-b border-slate-200">
+                    <tr>
+                      <th className="px-2.5 py-2 font-semibold w-10 text-center">
+                        #
+                      </th>
+                      <th className="px-2.5 py-2 font-semibold w-36">
+                        Location
+                      </th>
+                      <th className="px-2.5 py-2 font-semibold">
+                        Activity Description
+                      </th>
+                      <th className="px-2.5 py-2 font-semibold w-32">Status</th>
+                      <th className="px-2.5 py-2 font-semibold w-56">
+                        Remarks
+                      </th>
+                      <th className="w-9" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {draft.activities.map((act, idx) => (
+                      <tr key={act.id} className="hover:bg-slate-50/60">
+                        <td className="px-2.5 py-1.5 text-center font-bold text-slate-500 tabular-nums">
+                          {idx + 1}
+                        </td>
+                        <td className="px-1.5 py-1.5">
+                          <select
+                            aria-label={`Location for activity ${idx + 1}`}
+                            value={act.location ?? ''}
+                            onChange={(e) =>
+                              handleUpdateActivityRow(idx, {
+                                location: e.target.value,
+                              })
+                            }
+                            className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-800 focus:border-sky-500 focus:outline-none"
+                          >
+                            <option value="">Site Wide</option>
+                            {act.location &&
+                              !locationOptions.has(act.location) && (
+                                <option value={act.location}>
+                                  {act.location}
+                                </option>
+                              )}
+                            {isVerticalMast && verticalMastOverview ? (
+                              <>
+                                <optgroup label="Guy Layers">
+                                  {verticalMastOverview.vm.guyLayers.map(
+                                    (g) => (
+                                      <option key={g.id} value={g.id}>
+                                        {g.id} (+{g.elevationM}m)
+                                      </option>
+                                    )
+                                  )}
+                                </optgroup>
+                                <optgroup label="Tower Sections">
+                                  {verticalMastOverview.vm.sections.map((s) => (
+                                    <option key={s.id} value={s.id}>
+                                      {s.id} ({s.elevationFromM}–
+                                      {s.elevationToM}m)
+                                    </option>
+                                  ))}
+                                </optgroup>
+                                <optgroup label="Ground Anchors">
+                                  {project.foundations.map((f) => (
+                                    <option key={f.id} value={f.id}>
+                                      {f.id}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              </>
+                            ) : (
+                              project.foundations.map((f) => (
+                                <option key={f.id} value={f.id}>
+                                  {f.id}
+                                </option>
+                              ))
+                            )}
+                          </select>
+                        </td>
+                        <td className="px-1.5 py-1.5">
+                          <input
+                            type="text"
+                            aria-label={`Description for activity ${idx + 1}`}
+                            value={act.description}
+                            onChange={(e) =>
+                              handleUpdateActivityRow(idx, {
+                                description: e.target.value,
+                              })
+                            }
+                            placeholder="e.g. Completed excavation, lean concrete & rebar cage placement"
+                            className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
+                          />
+                        </td>
+                        <td className="px-1.5 py-1.5">
+                          <select
+                            aria-label={`Status for activity ${idx + 1}`}
+                            value={act.status}
+                            onChange={(e) =>
+                              handleUpdateActivityRow(idx, {
+                                status: e.target
+                                  .value as WeeklyReportActivityStatus,
+                              })
+                            }
+                            className={`w-full rounded-md border px-2 py-1.5 text-[11px] font-bold cursor-pointer ${
+                              ACTIVITY_STATUS_BADGE[act.status]
+                            }`}
+                          >
+                            {WEEKLY_ACTIVITY_STATUS_OPTIONS.map((st) => (
+                              <option key={st} value={st}>
+                                {st}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-1.5 py-1.5">
+                          <input
+                            type="text"
+                            aria-label={`Remarks for activity ${idx + 1}`}
+                            value={act.remarks ?? ''}
+                            onChange={(e) =>
+                              handleUpdateActivityRow(idx, {
+                                remarks: e.target.value,
+                              })
+                            }
+                            placeholder="Remarks / inspection note"
+                            className="w-full rounded-md border border-slate-200 px-2.5 py-1.5 text-[11px] text-slate-700 focus:border-sky-500 focus:outline-none"
+                          />
+                        </td>
+                        <td className="pr-2 py-1.5 text-center">
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveActivityRow(idx)}
+                            aria-label={`Remove weekly activity ${idx + 1}`}
+                            title="Remove activity"
+                            className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          {/* Section 3: Weekly Documentation & Photos */}
+          <section className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Camera className="w-4 h-4 text-sky-600" />
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                    3. Weekly Site Documentation
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Attach site progress photos with captions, dates, and locations — printed directly on the weekly report
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleAddDocRow}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-2xs transition cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Documentation</span>
+              </button>
+            </div>
+
+            <div className="p-3 sm:p-4">
+              <datalist id="weekly-doc-location-options">
+                {project.foundations.map((f) => (
+                  <option key={f.id} value={f.id} />
+                ))}
+                {isVerticalMast &&
+                  verticalMastOverview &&
+                  verticalMastOverview.vm.guyLayers.map((g) => (
+                    <option key={g.id} value={g.id} />
+                  ))}
+                {isVerticalMast &&
+                  verticalMastOverview &&
+                  verticalMastOverview.vm.sections.map((s) => (
+                    <option key={s.id} value={s.id} />
+                  ))}
+              </datalist>
+
+              {draft.documentationItems.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-6 text-center space-y-2">
+                  <Camera className="w-6 h-6 text-slate-400 mx-auto" />
+                  <div className="text-xs font-semibold text-slate-700">
+                    No weekly documentation added yet
+                  </div>
+                  <p className="text-[11px] text-slate-500 max-w-md mx-auto">
+                    Upload site photos directly or use &ldquo;Import from Daily Logs&rdquo; above to pull photos from this week&apos;s daily logs.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleAddDocRow}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sky-300 bg-white hover:bg-sky-50 text-xs font-semibold text-sky-700 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add First Documentation Photo</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                  {draft.documentationItems.map((doc, idx) => {
+                    const isUploading = uploadingDocIdx === idx;
+                    return (
+                      <div
+                        key={doc.id}
+                        className="rounded-xl border border-slate-200 bg-slate-50/40 p-3 flex flex-col gap-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                            Documentation #{idx + 1}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDocRow(idx)}
+                            aria-label={`Remove documentation item ${idx + 1}`}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Remove</span>
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
+                          {/* Photo Column */}
+                          <div className="sm:col-span-5 space-y-1.5">
+                            {doc.photoDataUrl ? (
+                              <div className="space-y-1.5">
+                                <div className="h-36 rounded-lg border border-slate-200 bg-white flex items-center justify-center p-1 overflow-hidden">
+                                  <img
+                                    src={doc.photoDataUrl}
+                                    alt={
+                                      doc.description ||
+                                      doc.photoName ||
+                                      `Weekly photo ${idx + 1}`
+                                    }
+                                    className="max-h-full max-w-full object-contain"
+                                  />
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <label className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-300 bg-white hover:bg-slate-50 text-[10.5px] font-semibold text-slate-700 cursor-pointer">
+                                    <ImagePlus className="w-3 h-3 text-sky-600" />
+                                    <span>Replace</span>
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      onChange={(e) =>
+                                        void handleUploadDocPhoto(idx, e)
+                                      }
+                                      className="hidden"
+                                    />
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateDocRow(idx, {
+                                        photoDataUrl: undefined,
+                                        photoName: undefined,
+                                      })
+                                    }
+                                    className="px-2 py-1 rounded border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[10.5px] font-semibold text-rose-700 cursor-pointer"
+                                  >
+                                    Clear Photo
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <label className="h-36 flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-300 bg-white hover:bg-sky-50/60 hover:border-sky-300 p-3 text-center cursor-pointer transition">
+                                {isUploading ? (
+                                  <>
+                                    <Loader2 className="w-5 h-5 text-sky-600 animate-spin" />
+                                    <span className="text-[11px] font-semibold text-slate-600">
+                                      Processing...
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <ImagePlus className="w-5 h-5 text-sky-600" />
+                                    <span className="text-[11px] font-semibold text-sky-700">
+                                      Upload Site Photo
+                                    </span>
+                                    <span className="text-[10px] text-slate-400">
+                                      JPG / PNG auto-resized
+                                    </span>
+                                  </>
+                                )}
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  aria-label={`Upload photo for documentation ${idx + 1}`}
+                                  onChange={(e) =>
+                                    void handleUploadDocPhoto(idx, e)
+                                  }
+                                  className="hidden"
+                                />
+                              </label>
+                            )}
+                          </div>
+
+                          {/* Metadata & Caption Column */}
+                          <div className="sm:col-span-7 space-y-2 text-xs">
+                            <div className="grid grid-cols-2 gap-2">
+                              <label className="block space-y-0.5">
+                                <span className="text-[10px] font-bold uppercase text-slate-500">
+                                  Date
+                                </span>
+                                <input
+                                  type="date"
+                                  value={doc.date ?? ''}
+                                  onChange={(e) =>
+                                    handleUpdateDocRow(idx, {
+                                      date: e.target.value,
+                                    })
+                                  }
+                                  className="w-full h-8 rounded-md border border-slate-300 bg-white px-2 text-[11px] text-slate-900 focus:border-sky-500 focus:outline-none"
+                                />
+                              </label>
+
+                              <label className="block space-y-0.5">
+                                <span className="text-[10px] font-bold uppercase text-slate-500">
+                                  Location
+                                </span>
+                                <input
+                                  type="text"
+                                  list="weekly-doc-location-options"
+                                  value={doc.location ?? ''}
+                                  onChange={(e) =>
+                                    handleUpdateDocRow(idx, {
+                                      location: e.target.value,
+                                    })
+                                  }
+                                  placeholder="e.g. I-A1, PF-0"
+                                  className="w-full h-8 rounded-md border border-slate-300 bg-white px-2 text-[11px] text-slate-900 focus:border-sky-500 focus:outline-none"
+                                />
+                              </label>
+                            </div>
+
+                            <label className="block space-y-0.5">
+                              <span className="text-[10px] font-bold uppercase text-slate-500">
+                                Caption / Description
+                              </span>
+                              <textarea
+                                rows={2}
+                                value={doc.description}
+                                onChange={(e) =>
+                                  handleUpdateDocRow(idx, {
+                                    description: e.target.value,
+                                  })
+                                }
+                                placeholder="Describe what is shown in the documentation..."
+                                className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
+                              />
+                            </label>
+
+                            <label className="block space-y-0.5">
+                              <span className="text-[10px] font-bold uppercase text-slate-500">
+                                Remarks (optional)
+                              </span>
+                              <input
+                                type="text"
+                                value={doc.remarks ?? ''}
+                                onChange={(e) =>
+                                  handleUpdateDocRow(idx, {
+                                    remarks: e.target.value,
+                                  })
+                                }
+                                placeholder="QA/QC note, slump result, or witness remark"
+                                className="w-full h-8 rounded-md border border-slate-200 bg-white px-2 text-[11px] text-slate-700 focus:border-sky-500 focus:outline-none"
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Saved Weekly Reports History List */}
+          {sortedReports.length > 0 && (
+            <section className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+              <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between gap-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                  Saved Weekly Progress Reports ({sortedReports.length})
+                </h3>
+                <span className="text-[11px] text-slate-500">
+                  Click any week to load or print
+                </span>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {sortedReports.map((item) => {
+                  const itemStats = computeWeeklyActivityStats(item.activities);
+                  const active = item.id === selectedReportId;
+                  return (
+                    <div
+                      key={item.id}
+                      className={`px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs transition ${
+                        active ? 'bg-sky-50/70' : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSelectSavedReport(item.id)}
+                        className="flex-1 min-w-0 text-left cursor-pointer"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-slate-900">
+                            Week #{item.weekNumber}
+                          </span>
+                          <span className="font-medium text-slate-700 truncate">
+                            {item.title?.trim() ||
+                              `Week ${item.weekNumber} Progress Report`}
+                          </span>
+                          {active && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[10px] font-bold">
+                              <CheckCircle2 className="w-3 h-3" />
+                              Editing
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+                          {formatDateWithWeekday(item.weekStartDate)} –{' '}
+                          {formatDateWithWeekday(item.weekEndDate)} ·{' '}
+                          {itemStats.completed}/{itemStats.total} activities
+                          completed · {item.documentationItems.length} photo
+                          {item.documentationItems.length === 1 ? '' : 's'}
+                        </div>
+                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleSelectSavedReport(item.id);
+                            setWeeklyReportPrintId(item.id);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:bg-sky-50 hover:border-sky-300 text-[11px] font-semibold text-slate-700 hover:text-sky-700 cursor-pointer"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                          <span>Print</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

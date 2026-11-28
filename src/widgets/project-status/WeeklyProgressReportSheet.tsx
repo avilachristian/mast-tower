@@ -1,0 +1,339 @@
+import { useMemo } from 'react';
+import {
+  buildOverallProjectStatusReportData,
+  formatDateWithWeekday,
+} from '@/entities/project/calculations';
+import type {
+  MastProjectState,
+  WeeklyProgressReportEntry,
+  WeeklyReportActivityStatus,
+} from '@/entities/project/types';
+import { computeVerticalMastMetrics } from '@/entities/project/verticalMastCalculations';
+import {
+  computeWeeklyActivityStats,
+  formatWeekRangeLabel,
+} from '@/entities/project/weeklyReport';
+import type { MastSelectionTarget } from '@/shared/state/uiStore';
+import { OverallVerticalMastStatusSheet } from '@/widgets/mast-tower/OverallVerticalMastStatusSheet';
+import { OverallProjectStatusSheet } from './OverallProjectStatusSheet';
+
+const STATUS_STYLE: Record<
+  WeeklyReportActivityStatus,
+  { dot: string; badge: string }
+> = {
+  Completed: {
+    dot: '#059669',
+    badge: 'bg-emerald-50 text-emerald-800 border-emerald-300',
+  },
+  Ongoing: {
+    dot: '#0284c7',
+    badge: 'bg-sky-50 text-sky-800 border-sky-300',
+  },
+  Pending: {
+    dot: '#64748b',
+    badge: 'bg-slate-100 text-slate-700 border-slate-300',
+  },
+  Delayed: {
+    dot: '#d97706',
+    badge: 'bg-amber-50 text-amber-800 border-amber-300',
+  },
+};
+
+export function WeeklyProgressReportSheet({
+  project,
+  report,
+  onSelectFoundation,
+  onSelectMastTarget,
+  clientSafe = false,
+}: {
+  project: MastProjectState;
+  report: WeeklyProgressReportEntry;
+  onSelectFoundation?: (id: string) => void;
+  onSelectMastTarget?: (target: MastSelectionTarget) => void;
+  clientSafe?: boolean;
+}) {
+  const isVerticalMast = project.projectType === 'vertical_mast';
+
+  const overallProgressPct = useMemo(() => {
+    if (isVerticalMast) {
+      return computeVerticalMastMetrics(project).overallProgressPct;
+    }
+    return buildOverallProjectStatusReportData(project).metrics.overallProgressPct;
+  }, [isVerticalMast, project]);
+
+  const validActivities = useMemo(
+    () => (report.activities ?? []).filter((a) => a.description.trim().length > 0),
+    [report.activities]
+  );
+
+  const validDocs = useMemo(
+    () =>
+      (report.documentationItems ?? []).filter(
+        (d) => Boolean(d.photoDataUrl) || d.description.trim().length > 0
+      ),
+    [report.documentationItems]
+  );
+
+  const stats = useMemo(
+    () => computeWeeklyActivityStats(report.activities),
+    [report.activities]
+  );
+
+  const periodLabel = formatWeekRangeLabel(
+    report.weekStartDate,
+    report.weekEndDate
+  );
+
+  const defaultHeading = isVerticalMast
+    ? 'WEEKLY VERTICAL MAST PROGRESS REPORT'
+    : 'WEEKLY PROGRESS REPORT';
+  const titleOverride = report.title?.trim()
+    ? report.title.trim().toUpperCase()
+    : defaultHeading;
+
+  const subtitleOverride = `Week #${report.weekNumber} (${periodLabel}) · Overall Progress: ${overallProgressPct}% · Weekly Activities: ${stats.completed}/${stats.total} Completed`;
+
+  const topBanner = (
+    <div className="border-b-2 border-slate-900 bg-slate-50 grid grid-cols-12 divide-y sm:divide-y-0 sm:divide-x pdf-desktop:divide-y-0 pdf-desktop:divide-x print:divide-y-0 print:divide-x divide-slate-900 text-[11px]">
+      <div className="col-span-6 sm:col-span-2 pdf-desktop:col-span-2 print:col-span-2 px-2.5 py-1.5">
+        <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+          Report Week
+        </div>
+        <div className="font-bold text-slate-900 tabular-nums mt-0.5">
+          Week #{report.weekNumber}
+        </div>
+      </div>
+
+      <div className="col-span-6 sm:col-span-4 pdf-desktop:col-span-4 print:col-span-4 px-2.5 py-1.5">
+        <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+          Reporting Period
+        </div>
+        <div className="font-semibold text-slate-900 mt-0.5">{periodLabel}</div>
+      </div>
+
+      <div className="col-span-8 sm:col-span-4 pdf-desktop:col-span-4 print:col-span-4 px-2.5 py-1.5">
+        <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+          Weekly Activity Status
+        </div>
+        <div className="font-semibold text-slate-900 tabular-nums mt-0.5">
+          {stats.total} Total ·{' '}
+          <span className="text-emerald-700">{stats.completed} Done</span> ·{' '}
+          <span className="text-sky-700">{stats.ongoing} Ongoing</span>
+          {stats.pending > 0 && (
+            <span className="text-slate-600"> · {stats.pending} Pending</span>
+          )}
+          {stats.delayed > 0 && (
+            <span className="text-amber-700"> · {stats.delayed} Delayed</span>
+          )}
+        </div>
+      </div>
+
+      <div className="col-span-4 sm:col-span-2 pdf-desktop:col-span-2 print:col-span-2 px-2.5 py-1.5">
+        <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+          Documentation
+        </div>
+        <div className="font-bold text-slate-900 tabular-nums mt-0.5">
+          {validDocs.length} {validDocs.length === 1 ? 'Entry' : 'Entries'}
+        </div>
+      </div>
+    </div>
+  );
+
+  const additionalSections = (
+    <>
+      {/* Weekly Activities & Status Table */}
+      <div className="border-t-2 border-slate-900">
+        <div className="px-3 py-1.5 bg-slate-100 border-b border-slate-900 font-bold uppercase text-xs flex flex-wrap items-center justify-between gap-2">
+          <span>Activities for the Week — Week #{report.weekNumber}</span>
+          <span className="text-[11px] font-semibold text-slate-600 normal-case tabular-nums">
+            {stats.completed}/{stats.total} Completed ({stats.completionPct}%)
+          </span>
+        </div>
+
+        {report.summaryNotes?.trim() && (
+          <div className="px-3 py-2 bg-slate-50/70 border-b border-slate-900 text-[11px] leading-relaxed">
+            <span className="font-bold uppercase text-[10px] tracking-wider text-slate-600 mr-2">
+              Weekly Summary:
+            </span>
+            <span className="text-slate-800 whitespace-pre-line">
+              {report.summaryNotes.trim()}
+            </span>
+          </div>
+        )}
+
+        <table className="w-full text-left border-collapse">
+          <thead>
+            <tr className="border-b border-slate-900 bg-slate-50 text-[10.5px] font-bold uppercase text-slate-800">
+              <th className="px-2 py-1.5 border-r border-slate-900 text-center w-10">
+                #
+              </th>
+              <th className="px-2 py-1.5 border-r border-slate-900 w-28">
+                Location
+              </th>
+              <th className="px-2 py-1.5 border-r border-slate-900">
+                Activity Description
+              </th>
+              <th className="px-2 py-1.5 border-r border-slate-900 text-center w-28">
+                Status
+              </th>
+              <th className="px-2 py-1.5 w-52">Remarks</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-300 text-[11px]">
+            {validActivities.length === 0 ? (
+              <tr>
+                <td
+                  colSpan={5}
+                  className="px-3 py-4 text-center text-slate-500 italic"
+                >
+                  No weekly activities recorded for this reporting period.
+                </td>
+              </tr>
+            ) : (
+              validActivities.map((act, idx) => {
+                const style = STATUS_STYLE[act.status] ?? STATUS_STYLE.Ongoing;
+                return (
+                  <tr key={act.id} className="break-inside-avoid">
+                    <td className="px-2 py-1.5 border-r border-slate-900 text-center font-bold text-slate-700 tabular-nums">
+                      {idx + 1}
+                    </td>
+                    <td className="px-2 py-1.5 border-r border-slate-900 font-semibold text-slate-900 whitespace-nowrap">
+                      {act.location?.trim() || 'Site Wide'}
+                    </td>
+                    <td className="px-2 py-1.5 border-r border-slate-900 text-slate-900">
+                      {act.description.trim()}
+                    </td>
+                    <td className="px-2 py-1.5 border-r border-slate-900 text-center whitespace-nowrap">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] font-bold ${style.badge}`}
+                      >
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: style.dot }}
+                        />
+                        {act.status}
+                      </span>
+                    </td>
+                    <td className="px-2 py-1.5 text-[10.5px] text-slate-700">
+                      {act.remarks?.trim() || '—'}
+                    </td>
+                  </tr>
+                );
+              })
+            )}
+          </tbody>
+        </table>
+
+        {report.nextWeekPlan?.trim() && (
+          <div className="px-3 py-2 bg-slate-50/70 border-t border-slate-900 text-[11px] leading-relaxed">
+            <span className="font-bold uppercase text-[10px] tracking-wider text-slate-600 mr-2">
+              Next Week Plan / Lookahead:
+            </span>
+            <span className="text-slate-800 whitespace-pre-line">
+              {report.nextWeekPlan.trim()}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* Weekly Documentation Photo Grid */}
+      <div className="border-t-2 border-slate-900">
+        <div className="px-3 py-1.5 bg-slate-100 border-b border-slate-900 font-bold uppercase text-xs flex flex-wrap items-center justify-between gap-2">
+          <span>Weekly Site Documentation — Week #{report.weekNumber}</span>
+          <span className="text-[11px] font-semibold text-slate-600 normal-case tabular-nums">
+            {validDocs.length}{' '}
+            {validDocs.length === 1 ? 'Documentation Item' : 'Documentation Items'}
+          </span>
+        </div>
+
+        {validDocs.length === 0 ? (
+          <div className="px-3 py-4 text-center text-[11px] text-slate-500 italic">
+            No weekly photo documentation attached for this period.
+          </div>
+        ) : (
+          <div className="p-2.5 grid grid-cols-1 sm:grid-cols-2 pdf-desktop:grid-cols-2 print:grid-cols-2 gap-2.5">
+            {validDocs.map((doc, idx) => (
+              <div
+                key={doc.id}
+                className="border border-slate-900 bg-white flex flex-col break-inside-avoid"
+              >
+                <div className="px-2.5 py-1 bg-slate-50 border-b border-slate-900 flex items-center justify-between gap-2 text-[10px]">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-bold text-slate-900 tabular-nums">
+                      Photo #{idx + 1}
+                    </span>
+                    {doc.location?.trim() && (
+                      <span className="px-1.5 py-0.2 rounded bg-white border border-slate-300 font-semibold text-slate-700 truncate">
+                        {doc.location.trim()}
+                      </span>
+                    )}
+                  </div>
+                  {doc.date?.trim() && (
+                    <span className="text-slate-600 font-medium shrink-0">
+                      {formatDateWithWeekday(doc.date)}
+                    </span>
+                  )}
+                </div>
+
+                {doc.photoDataUrl ? (
+                  <div className="h-48 bg-slate-50 border-b border-slate-300 flex items-center justify-center p-1.5">
+                    <img
+                      src={doc.photoDataUrl}
+                      alt={doc.description || doc.photoName || `Weekly Photo ${idx + 1}`}
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  </div>
+                ) : (
+                  <div className="h-24 bg-slate-50 border-b border-slate-300 flex items-center justify-center text-[10.5px] text-slate-400 italic">
+                    No photo attached
+                  </div>
+                )}
+
+                <div className="px-2.5 py-2 space-y-0.5 text-[11px]">
+                  <div className="font-semibold text-slate-900 leading-snug">
+                    {doc.description.trim() || 'Site documentation'}
+                  </div>
+                  {doc.remarks?.trim() && (
+                    <div className="text-[10.5px] text-slate-600 leading-snug">
+                      Remarks: {doc.remarks.trim()}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </>
+  );
+
+  if (isVerticalMast) {
+    return (
+      <OverallVerticalMastStatusSheet
+        project={project}
+        onSelectTarget={onSelectMastTarget}
+        clientSafe={clientSafe}
+        titleOverride={titleOverride}
+        subtitleOverride={subtitleOverride}
+        reportDateOverride={report.weekEndDate || project.lastUpdated}
+        preparedByOverride={report.preparedBy?.trim() || undefined}
+        topBanner={topBanner}
+        additionalSections={additionalSections}
+      />
+    );
+  }
+
+  return (
+    <OverallProjectStatusSheet
+      project={project}
+      onSelectFoundation={onSelectFoundation}
+      clientSafe={clientSafe}
+      titleOverride={titleOverride}
+      subtitleOverride={subtitleOverride}
+      reportDateOverride={report.weekEndDate || project.lastUpdated}
+      preparedByOverride={report.preparedBy?.trim() || undefined}
+      topBanner={topBanner}
+      additionalSections={additionalSections}
+    />
+  );
+}

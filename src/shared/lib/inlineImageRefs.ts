@@ -36,6 +36,9 @@ export interface InlineImageCapableState {
   dailyLogs: Array<{
     documentationItems?: Array<{ photoDataUrl?: string; photoName?: string }>;
   }>;
+  weeklyReports?: Array<{
+    documentationItems?: Array<{ photoDataUrl?: string; photoName?: string }>;
+  }>;
   reportDetails?: {
     preparedSignatureUrl?: string;
     checkedSignatureUrl?: string;
@@ -50,7 +53,7 @@ export interface InlineImageCapableState {
 }
 
 export interface InlineImageRef {
-  category: 'inspection' | 'daily_log' | 'logo' | 'signature';
+  category: 'inspection' | 'daily_log' | 'weekly_report' | 'logo' | 'signature';
   nameHint: string;
   getValue: () => string | undefined;
   setValue: (next: string) => void;
@@ -115,6 +118,21 @@ export function collectInlineImageRefs(
         refs.push({
           category: 'daily_log',
           nameHint: doc.photoName || 'daily-doc.jpg',
+          getValue: () => doc.photoDataUrl,
+          setValue: (next) => {
+            doc.photoDataUrl = next;
+          },
+        });
+      }
+    }
+  }
+
+  for (const report of state.weeklyReports ?? []) {
+    for (const doc of report.documentationItems ?? []) {
+      if (doc.photoDataUrl && doc.photoDataUrl.startsWith('data:image/')) {
+        refs.push({
+          category: 'weekly_report',
+          nameHint: doc.photoName || 'weekly-doc.jpg',
           getValue: () => doc.photoDataUrl,
           setValue: (next) => {
             doc.photoDataUrl = next;

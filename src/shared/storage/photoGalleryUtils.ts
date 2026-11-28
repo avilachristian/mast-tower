@@ -2,6 +2,7 @@ import type { MastProjectState } from '@/entities/project/types';
 
 export type PhotoSourceKind =
   | 'daily_log'
+  | 'weekly_report'
   | 'foundation_inspection'
   | 'vertical_mast_inspection';
 
@@ -156,6 +157,34 @@ export function collectAllProjectPhotos(project: MastProjectState): GalleryPhoto
           sizeFormatted: formatBytes(bytes),
         });
       }
+    }
+  }
+
+  // 4. Weekly Progress Report Documentation Photos
+  for (const report of project.weeklyReports ?? []) {
+    for (let i = 0; i < (report.documentationItems ?? []).length; i++) {
+      const doc = report.documentationItems[i];
+      if (!doc.photoDataUrl) continue;
+
+      const isCloud = isPhotoCloudUploaded(doc.photoDataUrl);
+      const isStaged = isPhotoStagedOffline(doc.photoDataUrl);
+      const bytes = estimatePhotoSizeBytes(doc.photoDataUrl);
+
+      photos.push({
+        id: doc.id || `weekly-${report.id}-doc-${i}`,
+        source: 'weekly_report',
+        sourceLabel: `Week ${report.weekNumber} (${report.weekStartDate} – ${report.weekEndDate})`,
+        photoDataUrl: doc.photoDataUrl,
+        photoName: doc.photoName,
+        description: doc.description || `Weekly documentation for Week ${report.weekNumber}`,
+        remarks: doc.remarks,
+        date: doc.date || report.weekEndDate,
+        foundationId: doc.location || undefined,
+        isCloudUploaded: isCloud,
+        isStagedOffline: isStaged,
+        sizeBytes: bytes,
+        sizeFormatted: formatBytes(bytes),
+      });
     }
   }
 

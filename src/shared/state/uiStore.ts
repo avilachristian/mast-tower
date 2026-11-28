@@ -19,6 +19,7 @@ export type ActiveAppTab =
   | 'manpower'
   | 'project_details';
 
+export type ProjectStatusSubTab = 'dashboard' | 'overall_report' | 'weekly_report';
 export type ManpowerSubTab = 'roster' | 'payment';
 export type ManpowerPaymentMode = 'civil_works' | 'hauler';
 
@@ -148,11 +149,13 @@ export function shouldOpenLauncherOnStartup(
 
 interface UiState {
   activeAppTab: ActiveAppTab;
+  projectStatusSubTab: ProjectStatusSubTab;
   manpowerSubTab: ManpowerSubTab;
   manpowerPaymentMode: ManpowerPaymentMode;
   payrollPrintTarget: PayrollPrintTarget | null;
   projectBrowserOpen: boolean;
   dailyLogPrintId: string | null;
+  weeklyReportPrintId: string | null;
   reportOpen: boolean;
   inspectionReportOpen: boolean;
   overallReportOpen: boolean;
@@ -167,12 +170,14 @@ interface UiState {
   payrollShowStatus: boolean;
 
   setActiveAppTab: (tab: ActiveAppTab) => void;
+  setProjectStatusSubTab: (subTab: ProjectStatusSubTab) => void;
   setManpowerSubTab: (subTab: ManpowerSubTab) => void;
   setManpowerPaymentMode: (mode: ManpowerPaymentMode) => void;
   setPayrollPrintTarget: (target: PayrollPrintTarget | null) => void;
   hydrateUiStorage: () => Promise<void>;
   setProjectBrowserOpen: (open: boolean) => void;
   setDailyLogPrintId: (id: string | null) => void;
+  setWeeklyReportPrintId: (id: string | null) => void;
   setReportOpen: (open: boolean) => void;
   setInspectionReportOpen: (open: boolean) => void;
   setOverallReportOpen: (open: boolean) => void;
@@ -194,6 +199,7 @@ interface UiState {
 
 export const useUiStore = create<UiState>((set) => ({
   activeAppTab: 'activity',
+  projectStatusSubTab: 'dashboard',
   manpowerSubTab: 'roster',
   manpowerPaymentMode: 'civil_works',
   payrollPrintTarget: null,
@@ -201,6 +207,7 @@ export const useUiStore = create<UiState>((set) => ({
     typeof window !== 'undefined' ? window.localStorage : null
   ),
   dailyLogPrintId: null,
+  weeklyReportPrintId: null,
   reportOpen: false,
   inspectionReportOpen: false,
   overallReportOpen: false,
@@ -223,6 +230,7 @@ export const useUiStore = create<UiState>((set) => ({
   ),
 
   setActiveAppTab: (tab) => set({ activeAppTab: tab }),
+  setProjectStatusSubTab: (projectStatusSubTab) => set({ projectStatusSubTab }),
   setManpowerSubTab: (manpowerSubTab) => set({ manpowerSubTab }),
   setManpowerPaymentMode: (manpowerPaymentMode) => set({ manpowerPaymentMode }),
   setPayrollPrintTarget: (payrollPrintTarget) => set({ payrollPrintTarget }),
@@ -282,6 +290,7 @@ export const useUiStore = create<UiState>((set) => ({
     set({ projectBrowserOpen: open });
   },
   setDailyLogPrintId: (id) => set({ dailyLogPrintId: id }),
+  setWeeklyReportPrintId: (id) => set({ weeklyReportPrintId: id }),
   setReportOpen: (open) => set({ reportOpen: open }),
   setInspectionReportOpen: (open) => set({ inspectionReportOpen: open }),
   setOverallReportOpen: (open) => set({ overallReportOpen: open }),

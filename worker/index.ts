@@ -1526,6 +1526,7 @@ export function createWorkerApp(options?: WorkerAppOptions) {
       const category: MediaCategory =
         categoryRaw === 'inspection' ||
         categoryRaw === 'daily_log' ||
+        categoryRaw === 'weekly_report' ||
         categoryRaw === 'logo' ||
         categoryRaw === 'signature'
           ? categoryRaw

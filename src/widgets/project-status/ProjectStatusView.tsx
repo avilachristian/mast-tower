@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  CalendarRange,
   CheckCircle2,
   ClipboardCheck,
   Edit3,
@@ -23,9 +24,9 @@ import { useProjectStore } from '@/shared/state/projectStore';
 import { useUiStore } from '@/shared/state/uiStore';
 import { GroundAnchorPlan2D } from '@/widgets/layout-plan/GroundAnchorPlan2D';
 import { OverallProjectStatusSheet } from './OverallProjectStatusSheet';
+import { WeeklyProgressReportView } from './WeeklyProgressReportView';
 
 export function ProjectStatusView({ project }: { project: MastProjectState }) {
-  const [viewMode, setViewMode] = useState<'overview' | 'report'>('overview');
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
   const [draftStatus, setDraftStatus] = useState<FoundationStatus>('not_started');
   const [draftPourDate, setDraftPourDate] = useState('');
@@ -43,6 +44,9 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
   const updateFoundationBatch = useProjectStore((s) => s.updateFoundationBatch);
   const setActiveAppTab = useUiStore((s) => s.setActiveAppTab);
   const setOverallReportOpen = useUiStore((s) => s.setOverallReportOpen);
+  const projectStatusSubTab = useUiStore((s) => s.projectStatusSubTab);
+  const setProjectStatusSubTab = useUiStore((s) => s.setProjectStatusSubTab);
+  const weeklyReportCount = project.weeklyReports?.length ?? 0;
 
   const overview = useMemo(
     () => buildOverallProjectStatusReportData(project),
@@ -176,10 +180,10 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
           <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
             <button
               type="button"
-              onClick={() => setViewMode('overview')}
+              onClick={() => setProjectStatusSubTab('dashboard')}
               className={`min-h-10 sm:min-h-0 px-3 sm:px-2.5 py-1.5 rounded-md font-medium transition cursor-pointer ${
-                viewMode === 'overview'
-                  ? 'bg-white text-slate-900 shadow-xs'
+                projectStatusSubTab === 'dashboard'
+                  ? 'bg-white text-slate-900 shadow-xs font-semibold'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -187,31 +191,55 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
             </button>
             <button
               type="button"
-              onClick={() => setViewMode('report')}
+              onClick={() => setProjectStatusSubTab('overall_report')}
               className={`min-h-10 sm:min-h-0 px-3 sm:px-2.5 py-1.5 rounded-md font-medium transition cursor-pointer ${
-                viewMode === 'report'
+                projectStatusSubTab === 'overall_report'
                   ? 'bg-white text-sky-700 shadow-xs font-semibold'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Report Preview
+              Overall Report
+            </button>
+            <button
+              type="button"
+              onClick={() => setProjectStatusSubTab('weekly_report')}
+              className={`inline-flex items-center gap-1.5 min-h-10 sm:min-h-0 px-3 sm:px-2.5 py-1.5 rounded-md font-medium transition cursor-pointer ${
+                projectStatusSubTab === 'weekly_report'
+                  ? 'bg-white text-sky-700 shadow-xs font-semibold'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <CalendarRange className="w-3.5 h-3.5" />
+              <span>Weekly Report</span>
+              {weeklyReportCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-sky-100 text-sky-800 text-[10px] font-bold tabular-nums">
+                  {weeklyReportCount}
+                </span>
+              )}
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setOverallReportOpen(true)}
-            title="Print / Save PDF"
-            aria-label="Print / Save PDF"
-            className="inline-flex items-center justify-center gap-1.5 min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition cursor-pointer shadow-xs"
-          >
-            <Printer className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-            <span className="hidden sm:inline">Print / PDF</span>
-          </button>
+          {projectStatusSubTab !== 'weekly_report' && (
+            <button
+              type="button"
+              onClick={() => setOverallReportOpen(true)}
+              title="Print / Save PDF"
+              aria-label="Print / Save PDF"
+              className="inline-flex items-center justify-center gap-1.5 min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition cursor-pointer shadow-xs"
+            >
+              <Printer className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <span className="hidden sm:inline">Print / PDF</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {viewMode === 'report' ? (
+      {projectStatusSubTab === 'weekly_report' ? (
+        <WeeklyProgressReportView
+          project={project}
+          onSelectFoundation={(id) => openFoundationTab(id, 'activity')}
+        />
+      ) : projectStatusSubTab === 'overall_report' ? (
         <div className="p-2 sm:p-5">
           <div className="max-w-6xl mx-auto bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
             <OverallProjectStatusSheet

@@ -227,7 +227,7 @@ export const apiClient = {
     blob: Blob;
     filename: string;
     projectId: string;
-    category: 'inspection' | 'daily_log' | 'logo' | 'signature';
+    category: 'inspection' | 'daily_log' | 'weekly_report' | 'logo' | 'signature';
   }) => {
     const formData = new FormData();
     formData.append('file', params.blob, params.filename);
