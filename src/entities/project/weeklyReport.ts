@@ -1,4 +1,5 @@
 import { formatDateWithWeekday, todayLocalIso } from '../../shared/lib/dateUtils';
+import { computeCentralMaterialStatuses } from './haulingInventory';
 import type {
   DailyActivityLogEntry,
   MastProjectState,
@@ -6,6 +7,7 @@ import type {
   WeeklyReportActivityItem,
   WeeklyReportActivityStatus,
   WeeklyReportDocumentationItem,
+  WeeklyReportMaterialDeliveryItem,
 } from './types';
 
 export const WEEKLY_ACTIVITY_STATUS_OPTIONS: readonly WeeklyReportActivityStatus[] = [
@@ -41,22 +43,51 @@ function parseIsoDateLocal(iso: string): Date | null {
 }
 
 /**
- * Computes Monday-to-Sunday bounds for the week containing `referenceDateIso`.
+ * Computes Monday-to-Saturday bounds (or Monday-to-Sunday when `extendToSunday` is true)
+ * for the work week containing `referenceDateIso`.
+ * If `referenceDateIso` is a Sunday and `extendToSunday` is false, returns the Mon–Sat week that just ended.
  */
 export function getDefaultWeekBounds(
-  referenceDateIso: string = todayLocalIso()
+  referenceDateIso: string = todayLocalIso(),
+  extendToSunday = false
 ): { weekStartDate: string; weekEndDate: string } {
   const base = parseIsoDateLocal(referenceDateIso) ?? new Date();
   const dayOfWeek = base.getDay(); // 0 = Sun, 1 = Mon, ..., 6 = Sat
   const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
 
   const monday = new Date(base.getFullYear(), base.getMonth(), base.getDate() + diffToMonday);
-  const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+  const endOffsetDays = extendToSunday ? 6 : 5;
+  const endDate = new Date(
+    monday.getFullYear(),
+    monday.getMonth(),
+    monday.getDate() + endOffsetDays
+  );
 
   return {
     weekStartDate: formatLocalIsoDate(monday),
-    weekEndDate: formatLocalIsoDate(sunday),
+    weekEndDate: formatLocalIsoDate(endDate),
   };
+}
+
+/**
+ * Returns the maximum end date (Saturday by default, or Sunday when `extendToSunday` is true)
+ * for the reporting week containing `dateIso`. Returns null if `dateIso` is invalid.
+ */
+export function getWeekMaxEndDate(
+  dateIso: string,
+  extendToSunday = false
+): string | null {
+  const parsed = parseIsoDateLocal(dateIso);
+  if (!parsed) return null;
+  return getDefaultWeekBounds(dateIso, extendToSunday).weekEndDate;
+}
+
+/**
+ * Returns the Saturday (ISO YYYY-MM-DD) ending the Monday-to-Saturday work week
+ * for a given ISO date string. Returns null if `dateIso` is invalid.
+ */
+export function getSaturdayOfWeek(dateIso: string): string | null {
+  return getWeekMaxEndDate(dateIso, false);
 }
 
 /**
@@ -161,13 +192,124 @@ export function createEmptyWeeklyDocumentation(
   };
 }
 
+export function createEmptyWeeklyMaterialDelivery(
+  materialName = '',
+  unit = 'bags'
+): WeeklyReportMaterialDeliveryItem {
+  return {
+    id: `wmat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    materialName,
+    unit,
+    estimatedRequiredQty: 0,
+    stockyardQty: 0,
+    siteQty: 0,
+    remarks: '',
+  };
+}
+
+/**
+ * Computes delivery progress percentage from Estimated Required Qty and Site Qty.
+ * Rounded to 1 decimal place; returns 0 when required quantity is <= 0.
+ */
+export function computeMaterialDeliveryPct(
+  estimatedRequiredQty: number,
+  siteQty: number
+): number {
+  const req = Number(estimatedRequiredQty);
+  const site = Number(siteQty);
+  if (!Number.isFinite(req) || req <= 0 || !Number.isFinite(site) || site <= 0) {
+    return 0;
+  }
+  return Math.round((site / req) * 1000) / 10;
+}
+
+export function formatMaterialDeliveryPct(pct: number): string {
+  const safe = Number.isFinite(pct) ? Math.max(0, pct) : 0;
+  return Number.isInteger(safe) ? `${safe}%` : `${safe.toFixed(1)}%`;
+}
+
+export interface WeeklyMaterialDeliverySummary {
+  itemCount: number;
+  totalEstimatedRequired: number;
+  totalStockyardQty: number;
+  totalSiteQty: number;
+  overallDeliveryPct: number;
+}
+
+export function computeWeeklyMaterialDeliverySummary(
+  items: readonly WeeklyReportMaterialDeliveryItem[] | undefined
+): WeeklyMaterialDeliverySummary {
+  const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+  const valid = (items ?? []).filter(
+    (m) =>
+      m.materialName.trim().length > 0 ||
+      (Number(m.estimatedRequiredQty) || 0) > 0 ||
+      (Number(m.stockyardQty) || 0) > 0 ||
+      (Number(m.siteQty) || 0) > 0
+  );
+
+  let totalEstimatedRequired = 0;
+  let totalStockyardQty = 0;
+  let totalSiteQty = 0;
+
+  for (const item of valid) {
+    totalEstimatedRequired += Math.max(0, Number(item.estimatedRequiredQty) || 0);
+    totalStockyardQty += Math.max(0, Number(item.stockyardQty) || 0);
+    totalSiteQty += Math.max(0, Number(item.siteQty) || 0);
+  }
+
+  totalEstimatedRequired = round2(totalEstimatedRequired);
+  totalStockyardQty = round2(totalStockyardQty);
+  totalSiteQty = round2(totalSiteQty);
+
+  return {
+    itemCount: valid.length,
+    totalEstimatedRequired,
+    totalStockyardQty,
+    totalSiteQty,
+    overallDeliveryPct: computeMaterialDeliveryPct(
+      totalEstimatedRequired,
+      totalSiteQty
+    ),
+  };
+}
+
+/**
+ * Builds WeeklyReportMaterialDeliveryItem rows from the project's live Hauling & Inventory
+ * central material balances (Target Qty -> Estimated Required, Stockyard Remaining -> Stockyard Qty,
+ * Total Delivered to Site -> Site Qty).
+ */
+export function buildMaterialDeliveryItemsFromProject(
+  project: Pick<MastProjectState, 'projectType' | 'centralMaterials' | 'haulingLogs' | 'dailyLogs'>
+): WeeklyReportMaterialDeliveryItem[] {
+  const statuses = computeCentralMaterialStatuses(project);
+  const preferredCategory =
+    project.projectType === 'vertical_mast' ? 'vertical_mast' : 'foundation';
+  const phaseFiltered = statuses.filter(
+    (s) => s.item.category === preferredCategory || s.item.category === 'shared'
+  );
+  const source = phaseFiltered.length > 0 ? phaseFiltered : statuses;
+  const stamp = Date.now().toString(36);
+
+  return source.map((row, idx) => ({
+    id: `wmat-inv-${row.item.id}-${stamp}-${idx}`,
+    materialName: row.item.name,
+    unit: row.item.unit,
+    estimatedRequiredQty: Math.max(0, Number(row.item.targetQty) || 0),
+    stockyardQty: Math.max(0, Number(row.stockYardRemainingQty) || 0),
+    siteQty: Math.max(0, Number(row.totalDeliveredToSiteQty) || 0),
+    remarks: row.item.remarks ?? '',
+  }));
+}
+
 export function createDefaultWeeklyReportDraft(
   project: Pick<MastProjectState, 'preparedBy' | 'reportDetails' | 'weeklyReports' | 'lastUpdated'>,
   referenceDateIso?: string
 ): Omit<WeeklyProgressReportEntry, 'id' | 'createdAt' | 'updatedAt'> {
   const weekNumber = getNextWeeklyReportNumber(project.weeklyReports);
   const { weekStartDate, weekEndDate } = getDefaultWeekBounds(
-    referenceDateIso || todayLocalIso()
+    referenceDateIso || todayLocalIso(),
+    false
   );
   const preparedBy =
     project.reportDetails?.preparedBy?.trim() || project.preparedBy?.trim() || '';
@@ -177,10 +319,13 @@ export function createDefaultWeeklyReportDraft(
     title: `Week ${weekNumber} Progress Report`,
     weekStartDate,
     weekEndDate,
+    extendToSunday: false,
     preparedBy,
     summaryNotes: '',
     nextWeekPlan: '',
     activities: [createEmptyWeeklyActivity()],
+    materialDeliveryItems: [],
+    showMaterialDeliveryOnPrint: true,
     documentationItems: [],
   };
 }
@@ -198,7 +343,8 @@ export interface ImportedDailyLogsWeeklyBundle {
 export function collectWeeklyEntriesFromDailyLogs(
   dailyLogs: readonly DailyActivityLogEntry[] | undefined,
   weekStartDate: string,
-  weekEndDate: string
+  weekEndDate: string,
+  options?: { extendToSunday?: boolean }
 ): ImportedDailyLogsWeeklyBundle {
   const start = weekStartDate.trim();
   const end = weekEndDate.trim();
@@ -206,8 +352,14 @@ export function collectWeeklyEntriesFromDailyLogs(
     return { matchedLogCount: 0, activities: [], documentationItems: [] };
   }
 
+  const allowSunday = Boolean(options?.extendToSunday);
   const matched = [...dailyLogs]
-    .filter((log) => log.date >= start && log.date <= end)
+    .filter((log) => {
+      if (log.date < start || log.date > end) return false;
+      if (allowSunday) return true;
+      const parsed = parseIsoDateLocal(log.date);
+      return !parsed || parsed.getDay() !== 0;
+    })
     .sort((a, b) => a.date.localeCompare(b.date) || a.dayNumber - b.dayNumber);
 
   const activities: WeeklyReportActivityItem[] = [];
@@ -268,24 +420,42 @@ export function validateWeeklyReportDraft(draft: {
   weekNumber: number;
   weekStartDate: string;
   weekEndDate: string;
+  extendToSunday?: boolean;
 }): WeeklyReportValidationResult {
   const errors: string[] = [];
+  const parsedStart = parseIsoDateLocal(draft.weekStartDate);
+  const parsedEnd = parseIsoDateLocal(draft.weekEndDate);
+  const extendToSunday = Boolean(draft.extendToSunday);
 
   if (!Number.isInteger(draft.weekNumber) || draft.weekNumber < 1) {
     errors.push('Week number must be a whole number of at least 1.');
   }
-  if (!parseIsoDateLocal(draft.weekStartDate)) {
+  if (!parsedStart) {
     errors.push('Please select a valid week start date.');
+  } else if (!extendToSunday && parsedStart.getDay() === 0) {
+    errors.push(
+      'Week start date must be between Monday and Saturday (enable "Extend to Sunday" to include Sunday).'
+    );
   }
-  if (!parseIsoDateLocal(draft.weekEndDate)) {
+  if (!parsedEnd) {
     errors.push('Please select a valid week end date.');
+  } else if (!extendToSunday && parsedEnd.getDay() === 0) {
+    errors.push(
+      'Week end date can only be up to Saturday (enable "Extend to Sunday" to extend through Sunday).'
+    );
   }
-  if (
-    parseIsoDateLocal(draft.weekStartDate) &&
-    parseIsoDateLocal(draft.weekEndDate) &&
-    draft.weekStartDate > draft.weekEndDate
-  ) {
+  if (parsedStart && parsedEnd && draft.weekStartDate > draft.weekEndDate) {
     errors.push('Week start date cannot be after week end date.');
+  } else if (parsedStart && parsedEnd) {
+    const startAllowed = extendToSunday || parsedStart.getDay() !== 0;
+    const endAllowed = extendToSunday || parsedEnd.getDay() !== 0;
+    if (startAllowed && endAllowed) {
+      const maxEnd = getWeekMaxEndDate(draft.weekStartDate, extendToSunday);
+      if (maxEnd && draft.weekEndDate > maxEnd) {
+        const cutoffDay = extendToSunday ? 'Sunday' : 'Saturday';
+        errors.push(`Weekly report period can only run up to ${cutoffDay} (${maxEnd}).`);
+      }
+    }
   }
 
   return {

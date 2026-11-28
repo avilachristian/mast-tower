@@ -2152,11 +2152,22 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       const record: WeeklyProgressReportEntry = {
         ...entry,
         id,
+        extendToSunday: Boolean(entry.extendToSunday),
+        showMaterialDeliveryOnPrint: entry.showMaterialDeliveryOnPrint !== false,
         activities: (entry.activities ?? []).map((a) => ({
           ...a,
           location: a.location?.trim() || undefined,
           description: a.description.trim(),
           remarks: a.remarks?.trim() || undefined,
+        })),
+        materialDeliveryItems: (entry.materialDeliveryItems ?? []).map((m) => ({
+          ...m,
+          materialName: m.materialName.trim(),
+          unit: m.unit?.trim() || undefined,
+          estimatedRequiredQty: Math.max(0, Number(m.estimatedRequiredQty) || 0),
+          stockyardQty: Math.max(0, Number(m.stockyardQty) || 0),
+          siteQty: Math.max(0, Number(m.siteQty) || 0),
+          remarks: m.remarks?.trim() || undefined,
         })),
         documentationItems: (entry.documentationItems ?? []).map((d) => ({
           ...d,
@@ -2200,6 +2211,19 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
                       location: a.location?.trim() || undefined,
                       description: a.description.trim(),
                       remarks: a.remarks?.trim() || undefined,
+                    })),
+                  }
+                : {}),
+              ...(patch.materialDeliveryItems !== undefined
+                ? {
+                    materialDeliveryItems: patch.materialDeliveryItems.map((m) => ({
+                      ...m,
+                      materialName: m.materialName.trim(),
+                      unit: m.unit?.trim() || undefined,
+                      estimatedRequiredQty: Math.max(0, Number(m.estimatedRequiredQty) || 0),
+                      stockyardQty: Math.max(0, Number(m.stockyardQty) || 0),
+                      siteQty: Math.max(0, Number(m.siteQty) || 0),
+                      remarks: m.remarks?.trim() || undefined,
                     })),
                   }
                 : {}),

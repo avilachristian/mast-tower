@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Package } from 'lucide-react';
 import type {
   MastProjectState,
   WeeklyProgressReportEntry,
@@ -32,6 +33,13 @@ export function WeeklyProgressReportPrintModal({
 }) {
   const { dialogMaxWidthClass, sheetWidthPx } = usePrintPageSetup(open);
   const sheetRef = useRef<HTMLDivElement>(null);
+  const [showMaterialDelivery, setShowMaterialDelivery] = useState<boolean>(
+    () => report.showMaterialDeliveryOnPrint !== false
+  );
+
+  useEffect(() => {
+    setShowMaterialDelivery(report.showMaterialDeliveryOnPrint !== false);
+  }, [report.id, report.showMaterialDeliveryOnPrint, open]);
 
   const sortedReports = useMemo(
     () => sortWeeklyReportsNewestFirst(project.weeklyReports),
@@ -58,21 +66,34 @@ export function WeeklyProgressReportPrintModal({
   const docTitle = `${projectTitle} - Week ${report.weekNumber} Progress Report`;
   const isVerticalMast = project.projectType === 'vertical_mast';
 
-  const weekSwitcher =
-    onSelectReport && sortedReports.length > 1 ? (
-      <select
-        aria-label="Select weekly progress report"
-        value={report.id}
-        onChange={(e) => onSelectReport(e.target.value)}
-        className="w-full sm:w-auto max-w-xs h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800 focus:border-sky-500 focus:outline-none cursor-pointer"
-      >
-        {sortedReports.map((item) => (
-          <option key={item.id} value={item.id}>
-            Week #{item.weekNumber} · {item.weekStartDate} to {item.weekEndDate}
-          </option>
-        ))}
-      </select>
-    ) : null;
+  const headerControls = (
+    <div className="flex flex-wrap items-center gap-2">
+      {onSelectReport && sortedReports.length > 1 && (
+        <select
+          aria-label="Select weekly progress report"
+          value={report.id}
+          onChange={(e) => onSelectReport(e.target.value)}
+          className="w-full sm:w-auto max-w-xs h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800 focus:border-sky-500 focus:outline-none cursor-pointer"
+        >
+          {sortedReports.map((item) => (
+            <option key={item.id} value={item.id}>
+              Week #{item.weekNumber} · {item.weekStartDate} to {item.weekEndDate}
+            </option>
+          ))}
+        </select>
+      )}
+      <label className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+        <input
+          type="checkbox"
+          checked={showMaterialDelivery}
+          onChange={(e) => setShowMaterialDelivery(e.target.checked)}
+          className="w-3.5 h-3.5 rounded border-slate-300 text-sky-600 focus:ring-sky-500 cursor-pointer"
+        />
+        <Package className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+        <span>Material Delivery</span>
+      </label>
+    </div>
+  );
 
   return createPortal(
     <div
@@ -86,8 +107,8 @@ export function WeeklyProgressReportPrintModal({
         <ReportSignoffOverrideProvider project={project} enabled={!clientSafe}>
           <PrintModalHeader
             title={`Weekly Progress Report (Week #${report.weekNumber}) — Print / Save PDF`}
-            subtitle={`${formatWeekRangeLabel(report.weekStartDate, report.weekEndDate)} · Includes full ${isVerticalMast ? 'vertical mast erection' : 'overall foundation'} status, weekly activities, and documentation`}
-            titleExtra={weekSwitcher}
+            subtitle={`${formatWeekRangeLabel(report.weekStartDate, report.weekEndDate)} · Includes full ${isVerticalMast ? 'vertical mast erection' : 'overall foundation'} status, weekly activities${showMaterialDelivery ? ', material delivery progress' : ''}, and documentation`}
+            titleExtra={headerControls}
             targetRef={sheetRef}
             documentTitle={docTitle}
             onClose={onClose}
@@ -103,6 +124,7 @@ export function WeeklyProgressReportPrintModal({
                 project={project}
                 report={report}
                 clientSafe={clientSafe}
+                showMaterialDelivery={showMaterialDelivery}
               />
             </div>
           </div>

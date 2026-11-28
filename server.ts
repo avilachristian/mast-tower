@@ -38,8 +38,9 @@ function loadEnvFile(filePath: string): void {
   }
 }
 
-function createSqliteD1(dbPath: string, migrationsDir: string): D1Database {
+function createSqliteD1(dbPath: string, migrationsDir: string): { db: D1Database; close: () => void } {
   const sqlite = new DatabaseSync(dbPath);
+  sqlite.exec('PRAGMA busy_timeout = 5000');
   sqlite.exec('PRAGMA journal_mode = WAL');
   sqlite.exec('PRAGMA foreign_keys = ON');
   sqlite.exec(`
@@ -120,7 +121,7 @@ function createSqliteD1(dbPath: string, migrationsDir: string): D1Database {
     };
   };
 
-  return {
+  const db: D1Database = {
     prepare: (query: string) => makeStatement(query),
     batch: async <T = unknown>(statements: D1PreparedStatement[]) => {
       sqlite.exec('BEGIN');
@@ -133,6 +134,17 @@ function createSqliteD1(dbPath: string, migrationsDir: string): D1Database {
       } catch (err) {
         sqlite.exec('ROLLBACK');
         throw err;
+      }
+    },
+  };
+
+  return {
+    db,
+    close: () => {
+      try {
+        sqlite.close();
+      } catch {
+        // ignore already closed
       }
     },
   };
@@ -337,7 +349,7 @@ async function startServer(): Promise<void> {
   const dataDir = path.join(rootDir, '.data');
   fs.mkdirSync(dataDir, { recursive: true });
 
-  const db = createSqliteD1(
+  const { db, close: closeDb } = createSqliteD1(
     path.join(dataDir, 'mast-tower.db'),
     path.join(rootDir, 'migrations')
   );
@@ -413,27 +425,49 @@ async function startServer(): Promise<void> {
   });
 
   const isProd = process.env.NODE_ENV === 'production';
+  let viteServer: Awaited<ReturnType<typeof createViteServer>> | null = null;
   if (!isProd) {
-    const vite = await createViteServer({
+    viteServer = await createViteServer({
       server: {
         middlewareMode: true,
         allowedHosts: true,
+        hmr: false,
       },
       appType: 'spa',
     });
-    app.use(vite.middlewares);
+    app.use(viteServer.middlewares);
   } else {
     const distDir = path.join(rootDir, 'dist');
     app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    app.use((_req, res) => {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 
   const port = isProd ? Number(process.env.PORT) || 3000 : 3000;
-  app.listen(port, '0.0.0.0', () => {
+  const httpServer = app.listen(port, '0.0.0.0', () => {
     console.log(`Mast Tower server listening on http://0.0.0.0:${port}`);
   });
+
+  let shuttingDown = false;
+  const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    httpServer.close();
+    try {
+      await viteServer?.close();
+    } catch {
+      // ignore vite close errors
+    }
+    closeDb();
+    process.exit(0);
+  };
+
+  process.once('SIGTERM', () => void shutdown());
+  process.once('SIGINT', () => void shutdown());
 }
 
-void startServer();
+startServer().catch((err) => {
+  console.error('Failed to start Mast Tower server:', err);
+  process.exit(1);
+});

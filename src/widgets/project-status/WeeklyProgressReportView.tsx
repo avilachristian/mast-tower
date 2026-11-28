@@ -10,6 +10,7 @@ import {
   FileDown,
   ImagePlus,
   Loader2,
+  Package,
   Pencil,
   Plus,
   Printer,
@@ -23,17 +24,24 @@ import type {
   WeeklyReportActivityItem,
   WeeklyReportActivityStatus,
   WeeklyReportDocumentationItem,
+  WeeklyReportMaterialDeliveryItem,
 } from '@/entities/project/types';
 import { buildVerticalMastOverviewData } from '@/entities/project/verticalMastCalculations';
 import {
   WEEKLY_ACTIVITY_STATUS_OPTIONS,
+  buildMaterialDeliveryItemsFromProject,
   collectWeeklyEntriesFromDailyLogs,
+  computeMaterialDeliveryPct,
   computeWeeklyActivityStats,
+  computeWeeklyMaterialDeliverySummary,
   createDefaultWeeklyReportDraft,
   createEmptyWeeklyActivity,
   createEmptyWeeklyDocumentation,
+  createEmptyWeeklyMaterialDelivery,
+  formatMaterialDeliveryPct,
   formatWeekRangeLabel,
   getNextWeeklyReportNumber,
+  getWeekMaxEndDate,
   sortWeeklyReportsNewestFirst,
   validateWeeklyReportDraft,
 } from '@/entities/project/weeklyReport';
@@ -61,6 +69,7 @@ function toDraft(entry: WeeklyProgressReportEntry): WeeklyReportDraft {
     title: entry.title ?? '',
     weekStartDate: entry.weekStartDate,
     weekEndDate: entry.weekEndDate,
+    extendToSunday: Boolean(entry.extendToSunday),
     preparedBy: entry.preparedBy ?? '',
     summaryNotes: entry.summaryNotes ?? '',
     nextWeekPlan: entry.nextWeekPlan ?? '',
@@ -68,6 +77,10 @@ function toDraft(entry: WeeklyProgressReportEntry): WeeklyReportDraft {
       entry.activities.length > 0
         ? entry.activities.map((a) => ({ ...a }))
         : [createEmptyWeeklyActivity()],
+    materialDeliveryItems: (entry.materialDeliveryItems ?? []).map((m) => ({
+      ...m,
+    })),
+    showMaterialDeliveryOnPrint: entry.showMaterialDeliveryOnPrint !== false,
     documentationItems: entry.documentationItems.map((d) => ({ ...d })),
   };
 }
@@ -159,8 +172,9 @@ export function WeeklyProgressReportView({
         weekNumber: draft.weekNumber,
         weekStartDate: draft.weekStartDate,
         weekEndDate: draft.weekEndDate,
+        extendToSunday: Boolean(draft.extendToSunday),
       }),
-    [draft.weekNumber, draft.weekStartDate, draft.weekEndDate]
+    [draft.weekNumber, draft.weekStartDate, draft.weekEndDate, draft.extendToSunday]
   );
 
   const stats = useMemo(
@@ -168,14 +182,33 @@ export function WeeklyProgressReportView({
     [draft.activities]
   );
 
-  const matchingDailyLogCount = useMemo(() => {
-    if (!draft.weekStartDate || !draft.weekEndDate || draft.weekStartDate > draft.weekEndDate) {
-      return 0;
-    }
-    return project.dailyLogs.filter(
-      (l) => l.date >= draft.weekStartDate && l.date <= draft.weekEndDate
-    ).length;
-  }, [project.dailyLogs, draft.weekStartDate, draft.weekEndDate]);
+  const materialSummary = useMemo(
+    () => computeWeeklyMaterialDeliverySummary(draft.materialDeliveryItems),
+    [draft.materialDeliveryItems]
+  );
+
+  const maxWeekEndDate = useMemo(
+    () =>
+      getWeekMaxEndDate(draft.weekStartDate, Boolean(draft.extendToSunday)) ??
+      undefined,
+    [draft.weekStartDate, draft.extendToSunday]
+  );
+
+  const matchingDailyLogCount = useMemo(
+    () =>
+      collectWeeklyEntriesFromDailyLogs(
+        project.dailyLogs,
+        draft.weekStartDate,
+        draft.weekEndDate,
+        { extendToSunday: Boolean(draft.extendToSunday) }
+      ).matchedLogCount,
+    [
+      project.dailyLogs,
+      draft.weekStartDate,
+      draft.weekEndDate,
+      draft.extendToSunday,
+    ]
+  );
 
   const locationOptions = useMemo(() => {
     const known = new Set<string>();
@@ -238,6 +271,10 @@ export function WeeklyProgressReportView({
         ...a,
         id: `wact-dup-${Date.now().toString(36)}-${idx}`,
       })),
+      materialDeliveryItems: (prev.materialDeliveryItems ?? []).map((m, idx) => ({
+        ...m,
+        id: `wmat-dup-${Date.now().toString(36)}-${idx}`,
+      })),
       documentationItems: prev.documentationItems.map((d, idx) => ({
         ...d,
         id: `wdoc-dup-${Date.now().toString(36)}-${idx}`,
@@ -262,12 +299,21 @@ export function WeeklyProgressReportView({
 
     const cleanedPayload: WeeklyReportDraft = {
       ...draft,
+      extendToSunday: Boolean(draft.extendToSunday),
+      showMaterialDeliveryOnPrint: draft.showMaterialDeliveryOnPrint !== false,
       title: draft.title?.trim() || `Week ${draft.weekNumber} Progress Report`,
       preparedBy: draft.preparedBy?.trim() || '',
       summaryNotes: draft.summaryNotes?.trim() || '',
       nextWeekPlan: draft.nextWeekPlan?.trim() || '',
       activities: draft.activities.filter(
         (a) => a.description.trim().length > 0 || (a.remarks ?? '').trim().length > 0
+      ),
+      materialDeliveryItems: (draft.materialDeliveryItems ?? []).filter(
+        (m) =>
+          m.materialName.trim().length > 0 ||
+          (Number(m.estimatedRequiredQty) || 0) > 0 ||
+          (Number(m.stockyardQty) || 0) > 0 ||
+          (Number(m.siteQty) || 0) > 0
       ),
       documentationItems: draft.documentationItems.filter(
         (d) =>
@@ -345,7 +391,8 @@ export function WeeklyProgressReportView({
     const imported = collectWeeklyEntriesFromDailyLogs(
       project.dailyLogs,
       draft.weekStartDate,
-      draft.weekEndDate
+      draft.weekEndDate,
+      { extendToSunday: Boolean(draft.extendToSunday) }
     );
 
     if (imported.matchedLogCount === 0) {
@@ -429,6 +476,91 @@ export function WeeklyProgressReportView({
     patchDraft({
       activities:
         remaining.length > 0 ? remaining : [createEmptyWeeklyActivity()],
+    });
+  };
+
+  const handleToggleExtendToSunday = (checked: boolean) => {
+    const nextMax = getWeekMaxEndDate(draft.weekStartDate, checked);
+    if (checked) {
+      patchDraft({
+        extendToSunday: true,
+        ...(nextMax ? { weekEndDate: nextMax } : {}),
+      });
+    } else {
+      const clampedEnd =
+        nextMax && draft.weekEndDate > nextMax ? nextMax : draft.weekEndDate;
+      patchDraft({
+        extendToSunday: false,
+        weekEndDate: clampedEnd,
+      });
+    }
+  };
+
+  // Material delivery row handlers
+  const handleAddMaterialRow = () => {
+    patchDraft({
+      materialDeliveryItems: [
+        ...(draft.materialDeliveryItems ?? []),
+        createEmptyWeeklyMaterialDelivery(),
+      ],
+    });
+  };
+
+  const handleUpdateMaterialRow = (
+    idx: number,
+    patch: Partial<WeeklyReportMaterialDeliveryItem>
+  ) => {
+    patchDraft({
+      materialDeliveryItems: (draft.materialDeliveryItems ?? []).map((row, i) =>
+        i === idx ? { ...row, ...patch } : row
+      ),
+    });
+  };
+
+  const handleRemoveMaterialRow = (idx: number) => {
+    patchDraft({
+      materialDeliveryItems: (draft.materialDeliveryItems ?? []).filter(
+        (_, i) => i !== idx
+      ),
+    });
+  };
+
+  const handleImportProjectMaterials = () => {
+    const imported = buildMaterialDeliveryItemsFromProject(project);
+    if (imported.length === 0) {
+      pushToast({
+        tone: 'info',
+        message: 'No project materials configured in Hauling & Inventory yet.',
+      });
+      return;
+    }
+    const existing = (draft.materialDeliveryItems ?? []).filter(
+      (m) =>
+        m.materialName.trim().length > 0 ||
+        (Number(m.estimatedRequiredQty) || 0) > 0 ||
+        (Number(m.stockyardQty) || 0) > 0 ||
+        (Number(m.siteQty) || 0) > 0
+    );
+    const existingNames = new Set(
+      existing.map((m) => m.materialName.trim().toLowerCase())
+    );
+    const toAppend = imported.filter(
+      (m) => !existingNames.has(m.materialName.trim().toLowerCase())
+    );
+    if (toAppend.length === 0) {
+      patchDraft({ materialDeliveryItems: imported });
+      pushToast({
+        tone: 'success',
+        message: `Refreshed ${imported.length} material rows from Hauling & Inventory.`,
+      });
+      return;
+    }
+    patchDraft({
+      materialDeliveryItems: [...existing, ...toAppend],
+    });
+    pushToast({
+      tone: 'success',
+      message: `Imported ${toAppend.length} material ${toAppend.length === 1 ? 'item' : 'items'} from Hauling & Inventory.`,
     });
   };
 
@@ -651,6 +783,12 @@ export function WeeklyProgressReportView({
                 {stats.delayed} Delayed
               </span>
             )}
+            {materialSummary.itemCount > 0 && (
+              <span className="px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 font-semibold text-indigo-700">
+                Materials {formatMaterialDeliveryPct(materialSummary.overallDeliveryPct)}
+                {draft.showMaterialDeliveryOnPrint === false ? ' (Hidden on PDF)' : ''}
+              </span>
+            )}
             <span className="px-2 py-0.5 rounded bg-slate-50 border border-slate-200 font-semibold text-slate-700">
               {validDocCount} Doc {validDocCount === 1 ? 'Photo' : 'Photos'}
             </span>
@@ -758,19 +896,32 @@ export function WeeklyProgressReportView({
                   />
                 </label>
 
-                <label className="lg:col-span-2 block space-y-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
-                    Week End Date
-                  </span>
-                  <input
-                    type="date"
-                    value={draft.weekEndDate}
-                    onChange={(e) =>
-                      patchDraft({ weekEndDate: e.target.value })
-                    }
-                    className="w-full h-9 rounded-lg border border-slate-300 px-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
-                  />
-                </label>
+                <div className="lg:col-span-2 space-y-1">
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                      Week End Date ({draft.extendToSunday ? 'up to Sun' : 'up to Sat'})
+                    </span>
+                    <input
+                      type="date"
+                      min={draft.weekStartDate || undefined}
+                      max={maxWeekEndDate}
+                      value={draft.weekEndDate}
+                      onChange={(e) =>
+                        patchDraft({ weekEndDate: e.target.value })
+                      }
+                      className="w-full h-9 rounded-lg border border-slate-300 px-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
+                    />
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-600 cursor-pointer select-none pt-0.5">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(draft.extendToSunday)}
+                      onChange={(e) => handleToggleExtendToSunday(e.target.checked)}
+                      className="w-3.5 h-3.5 rounded border-slate-300 text-sky-600 focus:ring-sky-500 cursor-pointer"
+                    />
+                    <span>Extend to Sunday</span>
+                  </label>
+                </div>
 
                 <label className="lg:col-span-2 block space-y-1">
                   <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
@@ -1110,14 +1261,444 @@ export function WeeklyProgressReportView({
             </div>
           </section>
 
-          {/* Section 3: Weekly Documentation & Photos */}
+          {/* Section 3: Material Delivery Progress */}
+          <section className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2">
+                <Package className="w-4 h-4 text-sky-600" />
+                <div>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                    3. Material Delivery Progress
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Enter estimated required, stockyard, and site quantities — delivery % auto-computes from required and site quantities
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={draft.showMaterialDeliveryOnPrint !== false}
+                    onChange={(e) =>
+                      patchDraft({ showMaterialDeliveryOnPrint: e.target.checked })
+                    }
+                    className="w-3.5 h-3.5 rounded border-slate-300 text-sky-600 focus:ring-sky-500 cursor-pointer"
+                  />
+                  <span>Show on PDF Print</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={handleImportProjectMaterials}
+                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-xs font-semibold text-sky-800 transition cursor-pointer"
+                  title="Load live quantities from Hauling & Inventory"
+                >
+                  <FileDown className="w-3.5 h-3.5" />
+                  <span>Import from Inventory</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddMaterialRow}
+                  className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-2xs transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Material</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="p-3 sm:p-4">
+              {(draft.materialDeliveryItems ?? []).length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-5 text-center space-y-2.5">
+                  <Package className="w-6 h-6 text-slate-400 mx-auto" />
+                  <div className="text-xs font-semibold text-slate-700">
+                    No material delivery rows added yet
+                  </div>
+                  <p className="text-[11px] text-slate-500 max-w-md mx-auto">
+                    Add materials manually or import live targets, stockyard balances, and site deliveries from Hauling &amp; Inventory.
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleAddMaterialRow}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add First Material</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleImportProjectMaterials}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sky-200 bg-white hover:bg-sky-50 text-sky-800 text-xs font-semibold cursor-pointer"
+                    >
+                      <FileDown className="w-3.5 h-3.5" />
+                      <span>Import from Inventory</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  {/* Mobile Stacked Material Cards */}
+                  <div className="md:hidden space-y-2.5">
+                    {(draft.materialDeliveryItems ?? []).map((mat, idx) => {
+                      const pct = computeMaterialDeliveryPct(
+                        mat.estimatedRequiredQty,
+                        mat.siteQty
+                      );
+                      return (
+                        <div
+                          key={mat.id}
+                          className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-slate-500">
+                              Material #{idx + 1}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <span className="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-[11px] font-bold text-sky-800 tabular-nums">
+                                {formatMaterialDeliveryPct(pct)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveMaterialRow(idx)}
+                                aria-label={`Remove material ${idx + 1}`}
+                                className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-3 gap-2">
+                            <input
+                              type="text"
+                              value={mat.materialName}
+                              onChange={(e) =>
+                                handleUpdateMaterialRow(idx, {
+                                  materialName: e.target.value,
+                                })
+                              }
+                              placeholder="Material (e.g. Cement)"
+                              className="col-span-2 h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
+                            />
+                            <input
+                              type="text"
+                              value={mat.unit ?? ''}
+                              onChange={(e) =>
+                                handleUpdateMaterialRow(idx, {
+                                  unit: e.target.value,
+                                })
+                              }
+                              placeholder="Unit"
+                              className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-sky-500 focus:outline-none"
+                            />
+                          </div>
+                          <div className="grid grid-cols-3 gap-2">
+                            <label className="block space-y-0.5">
+                              <span className="text-[10px] font-bold uppercase text-slate-500">
+                                Est. Req
+                              </span>
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                value={mat.estimatedRequiredQty}
+                                onChange={(e) =>
+                                  handleUpdateMaterialRow(idx, {
+                                    estimatedRequiredQty: Math.max(
+                                      0,
+                                      Number(e.target.value) || 0
+                                    ),
+                                  })
+                                }
+                                className="w-full h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 tabular-nums"
+                              />
+                            </label>
+                            <label className="block space-y-0.5">
+                              <span className="text-[10px] font-bold uppercase text-slate-500">
+                                Stockyard
+                              </span>
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                value={mat.stockyardQty}
+                                onChange={(e) =>
+                                  handleUpdateMaterialRow(idx, {
+                                    stockyardQty: Math.max(
+                                      0,
+                                      Number(e.target.value) || 0
+                                    ),
+                                  })
+                                }
+                                className="w-full h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 tabular-nums"
+                              />
+                            </label>
+                            <label className="block space-y-0.5">
+                              <span className="text-[10px] font-bold uppercase text-slate-500">
+                                Site Qty
+                              </span>
+                              <input
+                                type="number"
+                                min={0}
+                                step="any"
+                                value={mat.siteQty}
+                                onChange={(e) =>
+                                  handleUpdateMaterialRow(idx, {
+                                    siteQty: Math.max(
+                                      0,
+                                      Number(e.target.value) || 0
+                                    ),
+                                  })
+                                }
+                                className="w-full h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold text-sky-900 tabular-nums"
+                              />
+                            </label>
+                          </div>
+                          <input
+                            type="text"
+                            value={mat.remarks ?? ''}
+                            onChange={(e) =>
+                              handleUpdateMaterialRow(idx, {
+                                remarks: e.target.value,
+                              })
+                            }
+                            placeholder="Remarks (optional)"
+                            className="w-full h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] text-slate-700"
+                          />
+                        </div>
+                      );
+                    })}
+                    <div className="rounded-lg border border-slate-300 bg-slate-100 p-2.5 flex items-center justify-between text-xs font-bold text-slate-900 tabular-nums">
+                      <span>
+                        Total: Req {materialSummary.totalEstimatedRequired.toLocaleString()} · Yard{' '}
+                        {materialSummary.totalStockyardQty.toLocaleString()} · Site{' '}
+                        {materialSummary.totalSiteQty.toLocaleString()}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-[11px]">
+                        {formatMaterialDeliveryPct(materialSummary.overallDeliveryPct)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Desktop Material Delivery Table */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-slate-200 text-[10.5px] font-bold uppercase text-slate-500">
+                          <th className="py-2 pl-2 pr-1 w-8 text-center">#</th>
+                          <th className="py-2 px-1.5">Material</th>
+                          <th className="py-2 px-1.5 w-20">Unit</th>
+                          <th className="py-2 px-1.5 w-28 text-right">
+                            Est. Required Qty
+                          </th>
+                          <th className="py-2 px-1.5 w-28 text-right">
+                            Stockyard Qty
+                          </th>
+                          <th className="py-2 px-1.5 w-28 text-right">
+                            Site Qty
+                          </th>
+                          <th className="py-2 px-1.5 w-32 text-center">
+                            Delivery %
+                          </th>
+                          <th className="py-2 px-1.5 w-44">Remarks</th>
+                          <th className="py-2 pr-2 w-10 text-center" />
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {(draft.materialDeliveryItems ?? []).map((mat, idx) => {
+                          const pct = computeMaterialDeliveryPct(
+                            mat.estimatedRequiredQty,
+                            mat.siteQty
+                          );
+                          const barWidth = Math.min(100, Math.max(0, pct));
+                          const barColor =
+                            pct >= 100
+                              ? 'bg-emerald-600'
+                              : pct >= 50
+                                ? 'bg-sky-600'
+                                : 'bg-amber-500';
+                          return (
+                            <tr key={mat.id} className="hover:bg-slate-50/70">
+                              <td className="py-1.5 pl-2 pr-1 text-center font-bold text-slate-400 tabular-nums">
+                                {idx + 1}
+                              </td>
+                              <td className="px-1.5 py-1.5">
+                                <input
+                                  type="text"
+                                  aria-label={`Material name ${idx + 1}`}
+                                  value={mat.materialName}
+                                  onChange={(e) =>
+                                    handleUpdateMaterialRow(idx, {
+                                      materialName: e.target.value,
+                                    })
+                                  }
+                                  placeholder="e.g. Portland Cement, Washed Sand"
+                                  className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
+                                />
+                              </td>
+                              <td className="px-1.5 py-1.5">
+                                <input
+                                  type="text"
+                                  aria-label={`Unit for material ${idx + 1}`}
+                                  value={mat.unit ?? ''}
+                                  onChange={(e) =>
+                                    handleUpdateMaterialRow(idx, {
+                                      unit: e.target.value,
+                                    })
+                                  }
+                                  placeholder="bags"
+                                  className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-slate-700 text-center focus:border-sky-500 focus:outline-none"
+                                />
+                              </td>
+                              <td className="px-1.5 py-1.5">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="any"
+                                  aria-label={`Estimated required quantity for material ${idx + 1}`}
+                                  value={mat.estimatedRequiredQty}
+                                  onChange={(e) =>
+                                    handleUpdateMaterialRow(idx, {
+                                      estimatedRequiredQty: Math.max(
+                                        0,
+                                        Number(e.target.value) || 0
+                                      ),
+                                    })
+                                  }
+                                  className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-right font-semibold text-slate-900 tabular-nums focus:border-sky-500 focus:outline-none"
+                                />
+                              </td>
+                              <td className="px-1.5 py-1.5">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="any"
+                                  aria-label={`Stockyard quantity for material ${idx + 1}`}
+                                  value={mat.stockyardQty}
+                                  onChange={(e) =>
+                                    handleUpdateMaterialRow(idx, {
+                                      stockyardQty: Math.max(
+                                        0,
+                                        Number(e.target.value) || 0
+                                      ),
+                                    })
+                                  }
+                                  className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-right text-slate-800 tabular-nums focus:border-sky-500 focus:outline-none"
+                                />
+                              </td>
+                              <td className="px-1.5 py-1.5">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="any"
+                                  aria-label={`Site quantity for material ${idx + 1}`}
+                                  value={mat.siteQty}
+                                  onChange={(e) =>
+                                    handleUpdateMaterialRow(idx, {
+                                      siteQty: Math.max(
+                                        0,
+                                        Number(e.target.value) || 0
+                                      ),
+                                    })
+                                  }
+                                  className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-right font-semibold text-sky-800 tabular-nums focus:border-sky-500 focus:outline-none"
+                                />
+                              </td>
+                              <td className="px-1.5 py-1.5">
+                                <div className="flex items-center gap-1.5">
+                                  <div className="flex-1 h-2 bg-slate-200 rounded-full overflow-hidden">
+                                    <div
+                                      className={`h-full transition-all ${barColor}`}
+                                      style={{ width: `${barWidth}%` }}
+                                    />
+                                  </div>
+                                  <span
+                                    data-testid={`material-pct-${idx}`}
+                                    className="font-bold text-[11px] text-slate-900 tabular-nums w-11 text-right"
+                                  >
+                                    {formatMaterialDeliveryPct(pct)}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="px-1.5 py-1.5">
+                                <input
+                                  type="text"
+                                  aria-label={`Remarks for material ${idx + 1}`}
+                                  value={mat.remarks ?? ''}
+                                  onChange={(e) =>
+                                    handleUpdateMaterialRow(idx, {
+                                      remarks: e.target.value,
+                                    })
+                                  }
+                                  placeholder="Delivery batch / note"
+                                  className="w-full rounded-md border border-slate-200 px-2.5 py-1.5 text-[11px] text-slate-700 focus:border-sky-500 focus:outline-none"
+                                />
+                              </td>
+                              <td className="pr-2 py-1.5 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveMaterialRow(idx)}
+                                  aria-label={`Remove material ${idx + 1}`}
+                                  title="Remove material"
+                                  className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                      <tfoot>
+                        <tr className="border-t-2 border-slate-300 bg-slate-50 font-bold text-slate-900">
+                          <td
+                            colSpan={3}
+                            className="py-2 pl-2 pr-1.5 text-[11px] uppercase tracking-wider text-slate-700"
+                          >
+                            Total / Overall Delivery Progress
+                          </td>
+                          <td className="py-2 px-1.5 text-right tabular-nums">
+                            {materialSummary.totalEstimatedRequired.toLocaleString()}
+                          </td>
+                          <td className="py-2 px-1.5 text-right tabular-nums">
+                            {materialSummary.totalStockyardQty.toLocaleString()}
+                          </td>
+                          <td className="py-2 px-1.5 text-right text-sky-900 tabular-nums">
+                            {materialSummary.totalSiteQty.toLocaleString()}
+                          </td>
+                          <td className="py-2 px-1.5 text-center">
+                            <span
+                              data-testid="material-overall-pct"
+                              className="inline-flex items-center px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-bold tabular-nums"
+                            >
+                              {formatMaterialDeliveryPct(
+                                materialSummary.overallDeliveryPct
+                              )}
+                            </span>
+                          </td>
+                          <td
+                            colSpan={2}
+                            className="py-2 px-1.5 text-[10.5px] font-medium text-slate-500"
+                          >
+                            Auto: Site Qty ÷ Total Required
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          </section>
+
+          {/* Section 4: Weekly Documentation & Photos */}
           <section className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
             <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Camera className="w-4 h-4 text-sky-600" />
                 <div>
                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                    3. Weekly Site Documentation
+                    4. Weekly Site Documentation
                   </h3>
                   <p className="text-[11px] text-slate-500">
                     Attach site progress photos with captions, dates, and locations — printed directly on the weekly report

@@ -615,16 +615,31 @@ export interface WeeklyReportDocumentationItem {
   remarks?: string;
 }
 
+export interface WeeklyReportMaterialDeliveryItem {
+  id: string;
+  materialName: string;
+  unit?: string;
+  estimatedRequiredQty: number;
+  stockyardQty: number;
+  siteQty: number;
+  remarks?: string;
+}
+
 export interface WeeklyProgressReportEntry {
   id: string;
   weekNumber: number;
   title?: string;
   weekStartDate: string; // YYYY-MM-DD
   weekEndDate: string; // YYYY-MM-DD
+  /** When true, allows extending the Mon–Sat work week through Sunday. */
+  extendToSunday?: boolean;
   preparedBy?: string;
   summaryNotes?: string;
   nextWeekPlan?: string;
   activities: WeeklyReportActivityItem[];
+  materialDeliveryItems?: WeeklyReportMaterialDeliveryItem[];
+  /** Controls whether Material Delivery Progress is included in PDF / Print output (defaults to true). */
+  showMaterialDeliveryOnPrint?: boolean;
   documentationItems: WeeklyReportDocumentationItem[];
   createdAt: string;
   updatedAt: string;
