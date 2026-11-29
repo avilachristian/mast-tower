@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  adjustWeekDatesOnEndChange,
+  adjustWeekDatesOnStartChange,
   collectWeeklyEntriesFromDailyLogs,
   computeMaterialDeliveryPct,
   computeWeeklyActivityStats,
@@ -309,3 +311,51 @@ test('formatWeekRangeLabel formats both start and end dates with weekdays', () =
   assert.ok(label.includes('Saturday'));
   assert.ok(label.includes('–'));
 });
+
+test('adjustWeekDatesOnStartChange and adjustWeekDatesOnEndChange keep week ranges valid and saveable', () => {
+  // Moving start date to an earlier week auto-updates end date to that week's Saturday
+  const earlier = adjustWeekDatesOnStartChange('2026-11-16', '2026-11-28', false);
+  assert.deepEqual(earlier, {
+    weekStartDate: '2026-11-16',
+    weekEndDate: '2026-11-21',
+    extendToSunday: false,
+  });
+  assert.equal(validateWeeklyReportDraft({ weekNumber: 1, ...earlier }).valid, true);
+
+  // Moving start date to a later week with extendToSunday=true auto-updates end date to Sunday
+  const laterSun = adjustWeekDatesOnStartChange('2026-11-30', '2026-11-28', true);
+  assert.deepEqual(laterSun, {
+    weekStartDate: '2026-11-30',
+    weekEndDate: '2026-12-06',
+    extendToSunday: true,
+  });
+  assert.equal(validateWeeklyReportDraft({ weekNumber: 2, ...laterSun }).valid, true);
+
+  // Picking Sunday as start date automatically enables extendToSunday and keeps draft valid
+  const startSunday = adjustWeekDatesOnStartChange('2026-11-29', '2026-11-28', false);
+  assert.deepEqual(startSunday, {
+    weekStartDate: '2026-11-29',
+    weekEndDate: '2026-11-29',
+    extendToSunday: true,
+  });
+  assert.equal(validateWeeklyReportDraft({ weekNumber: 1, ...startSunday }).valid, true);
+
+  // Picking Sunday as end date within the same week auto-enables extendToSunday
+  const endSunday = adjustWeekDatesOnEndChange('2026-11-23', '2026-11-29', false);
+  assert.deepEqual(endSunday, {
+    weekStartDate: '2026-11-23',
+    weekEndDate: '2026-11-29',
+    extendToSunday: true,
+  });
+  assert.equal(validateWeeklyReportDraft({ weekNumber: 1, ...endSunday }).valid, true);
+
+  // Picking an end date in a different week aligns start date to that week's Monday
+  const endOtherWeek = adjustWeekDatesOnEndChange('2026-11-23', '2026-11-14', false);
+  assert.deepEqual(endOtherWeek, {
+    weekStartDate: '2026-11-09',
+    weekEndDate: '2026-11-14',
+    extendToSunday: false,
+  });
+  assert.equal(validateWeeklyReportDraft({ weekNumber: 1, ...endOtherWeek }).valid, true);
+});
+

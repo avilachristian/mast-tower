@@ -91,6 +91,93 @@ export function getSaturdayOfWeek(dateIso: string): string | null {
 }
 
 /**
+ * Keeps weekStartDate, weekEndDate, and extendToSunday consistent when the user changes
+ * Week Start Date so switching to an earlier or later week never leaves the report invalid.
+ */
+export function adjustWeekDatesOnStartChange(
+  newStartDate: string,
+  currentEndDate: string,
+  extendToSunday: boolean
+): { weekStartDate: string; weekEndDate: string; extendToSunday: boolean } {
+  const parsedStart = parseIsoDateLocal(newStartDate);
+  if (!parsedStart) {
+    return {
+      weekStartDate: newStartDate,
+      weekEndDate: currentEndDate,
+      extendToSunday,
+    };
+  }
+
+  const nextExtendToSunday = parsedStart.getDay() === 0 ? true : extendToSunday;
+  const maxEnd = getWeekMaxEndDate(newStartDate, nextExtendToSunday);
+  const parsedEnd = parseIsoDateLocal(currentEndDate);
+
+  const endOutOfRange =
+    !parsedEnd ||
+    currentEndDate < newStartDate ||
+    (maxEnd !== null && currentEndDate > maxEnd) ||
+    (!nextExtendToSunday && parsedEnd.getDay() === 0);
+
+  return {
+    weekStartDate: newStartDate,
+    weekEndDate: endOutOfRange && maxEnd ? maxEnd : currentEndDate,
+    extendToSunday: nextExtendToSunday,
+  };
+}
+
+/**
+ * Keeps weekStartDate, weekEndDate, and extendToSunday consistent when the user changes
+ * Week End Date (e.g., selecting Sunday automatically enables Extend to Sunday, and
+ * jumping to a different week aligns Week Start Date to that week's Monday).
+ */
+export function adjustWeekDatesOnEndChange(
+  currentStartDate: string,
+  newEndDate: string,
+  extendToSunday: boolean
+): { weekStartDate: string; weekEndDate: string; extendToSunday: boolean } {
+  const parsedEnd = parseIsoDateLocal(newEndDate);
+  if (!parsedEnd) {
+    return {
+      weekStartDate: currentStartDate,
+      weekEndDate: newEndDate,
+      extendToSunday,
+    };
+  }
+
+  const isSundayEnd = parsedEnd.getDay() === 0;
+  const nextExtendToSunday = isSundayEnd ? true : extendToSunday;
+  const parsedStart = parseIsoDateLocal(currentStartDate);
+
+  if (!parsedStart) {
+    const bounds = getDefaultWeekBounds(newEndDate, nextExtendToSunday);
+    return {
+      weekStartDate: bounds.weekStartDate,
+      weekEndDate: newEndDate,
+      extendToSunday: nextExtendToSunday,
+    };
+  }
+
+  const maxEndForStart = getWeekMaxEndDate(currentStartDate, nextExtendToSunday);
+  if (
+    newEndDate < currentStartDate ||
+    (maxEndForStart !== null && newEndDate > maxEndForStart)
+  ) {
+    const bounds = getDefaultWeekBounds(newEndDate, nextExtendToSunday);
+    return {
+      weekStartDate: bounds.weekStartDate,
+      weekEndDate: newEndDate,
+      extendToSunday: nextExtendToSunday,
+    };
+  }
+
+  return {
+    weekStartDate: currentStartDate,
+    weekEndDate: newEndDate,
+    extendToSunday: nextExtendToSunday,
+  };
+}
+
+/**
  * Returns the next sequential week number for a project's weekly reports.
  */
 export function getNextWeeklyReportNumber(

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   CalendarRange,
@@ -29,6 +29,8 @@ import type {
 import { buildVerticalMastOverviewData } from '@/entities/project/verticalMastCalculations';
 import {
   WEEKLY_ACTIVITY_STATUS_OPTIONS,
+  adjustWeekDatesOnEndChange,
+  adjustWeekDatesOnStartChange,
   buildMaterialDeliveryItemsFromProject,
   collectWeeklyEntriesFromDailyLogs,
   computeMaterialDeliveryPct,
@@ -46,9 +48,11 @@ import {
   validateWeeklyReportDraft,
 } from '@/entities/project/weeklyReport';
 import { uploadOrStageProjectImage } from '@/shared/lib/imageUpload';
+import { useAuthStore } from '@/shared/state/authStore';
 import { useFeedbackStore } from '@/shared/state/feedbackStore';
 import { useProjectStore } from '@/shared/state/projectStore';
 import { useUiStore, type MastSelectionTarget } from '@/shared/state/uiStore';
+import { syncSingleProjectToCloud } from '@/shared/storage/cloudSync';
 import { WeeklyProgressReportSheet } from './WeeklyProgressReportSheet';
 
 type WeeklyReportDraft = Omit<
@@ -123,8 +127,10 @@ export function WeeklyProgressReportView({
       : createDefaultWeeklyReportDraft(project)
   );
   const [isDirty, setIsDirty] = useState(false);
+  const [isSyncingSave, setIsSyncingSave] = useState(false);
   const [mode, setMode] = useState<'edit' | 'preview'>('edit');
   const [uploadingDocIdx, setUploadingDocIdx] = useState<number | null>(null);
+  const validationBannerRef = useRef<HTMLDivElement>(null);
 
   // Reset editor selection cleanly when switching active projects
   useEffect(() => {
@@ -294,6 +300,10 @@ export function WeeklyProgressReportView({
         tone: 'warning',
         message: validation.errors[0] || 'Please fix the highlighted fields before saving.',
       });
+      validationBannerRef.current?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
       return null;
     }
 
@@ -348,6 +358,22 @@ export function WeeklyProgressReportView({
         message: `Saved Week #${cleanedPayload.weekNumber} Progress Report.`,
       });
     }
+
+    // Also push the saved weekly report to cloud immediately when online & signed in as super_admin
+    const auth = useAuthStore.getState();
+    const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+    if (
+      activeProjectId &&
+      isOnline &&
+      auth.status === 'authenticated' &&
+      auth.user?.role === 'super_admin'
+    ) {
+      setIsSyncingSave(true);
+      void syncSingleProjectToCloud(activeProjectId).finally(() => {
+        setIsSyncingSave(false);
+      });
+    }
+
     return savedId;
   };
 
@@ -724,12 +750,26 @@ export function WeeklyProgressReportView({
             <button
               type="button"
               onClick={() => persistCurrentDraft(true)}
-              disabled={!validation.valid}
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+              aria-invalid={!validation.valid || undefined}
+              className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-white text-xs font-semibold shadow-xs transition cursor-pointer ${
+                validation.valid
+                  ? 'bg-emerald-600 hover:bg-emerald-700'
+                  : 'bg-amber-600 hover:bg-amber-700'
+              }`}
             >
-              <Save className="w-3.5 h-3.5" />
-              <span>{selectedSavedReport ? 'Save Changes' : 'Save Week'}</span>
-              {isDirty && (
+              {isSyncingSave ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Save className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {isSyncingSave
+                  ? 'Saving...'
+                  : selectedSavedReport
+                    ? 'Save Changes'
+                    : 'Save Week'}
+              </span>
+              {isDirty && !isSyncingSave && (
                 <span
                   aria-hidden="true"
                   className="w-1.5 h-1.5 rounded-full bg-amber-300"
@@ -740,8 +780,7 @@ export function WeeklyProgressReportView({
             <button
               type="button"
               onClick={handleOpenPrintModal}
-              disabled={!validation.valid}
-              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
               <span>Print / PDF</span>
@@ -799,6 +838,7 @@ export function WeeklyProgressReportView({
       {/* Validation Errors */}
       {!validation.valid && (
         <div
+          ref={validationBannerRef}
           role="alert"
           className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800 flex items-start gap-2"
         >
@@ -858,7 +898,7 @@ export function WeeklyProgressReportView({
                     type="number"
                     min={1}
                     step={1}
-                    value={Number.isFinite(draft.weekNumber) ? draft.weekNumber : ''}
+                    value={Number.isFinite(draft.weekNumber) && draft.weekNumber > 0 ? draft.weekNumber : ''}
                     onChange={(e) => {
                       const val = Number.parseInt(e.target.value, 10);
                       patchDraft({
@@ -890,7 +930,13 @@ export function WeeklyProgressReportView({
                     type="date"
                     value={draft.weekStartDate}
                     onChange={(e) =>
-                      patchDraft({ weekStartDate: e.target.value })
+                      patchDraft(
+                        adjustWeekDatesOnStartChange(
+                          e.target.value,
+                          draft.weekEndDate,
+                          Boolean(draft.extendToSunday)
+                        )
+                      )
                     }
                     className="w-full h-9 rounded-lg border border-slate-300 px-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
                   />
@@ -907,7 +953,13 @@ export function WeeklyProgressReportView({
                       max={maxWeekEndDate}
                       value={draft.weekEndDate}
                       onChange={(e) =>
-                        patchDraft({ weekEndDate: e.target.value })
+                        patchDraft(
+                          adjustWeekDatesOnEndChange(
+                            draft.weekStartDate,
+                            e.target.value,
+                            Boolean(draft.extendToSunday)
+                          )
+                        )
                       }
                       className="w-full h-9 rounded-lg border border-slate-300 px-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
                     />
@@ -1930,6 +1982,61 @@ export function WeeklyProgressReportView({
               )}
             </div>
           </section>
+
+          {/* Bottom Save Action Bar */}
+          <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+            <div className="text-xs text-slate-600">
+              <span className="font-bold text-slate-900">
+                Week #{draft.weekNumber || '—'}
+              </span>{' '}
+              · {formatWeekRangeLabel(draft.weekStartDate, draft.weekEndDate)}
+              {selectedSavedReport ? (
+                <span className="ml-2 text-[11px] font-medium text-emerald-700">
+                  {isSyncingSave
+                    ? '· Syncing to server...'
+                    : isDirty
+                      ? '· Unsaved edits'
+                      : '· Saved'}
+                </span>
+              ) : (
+                <span className="ml-2 text-[11px] font-medium text-amber-700">
+                  · Unsaved draft
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => persistCurrentDraft(true)}
+                className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-white text-xs font-semibold shadow-xs transition cursor-pointer ${
+                  validation.valid
+                    ? 'bg-emerald-600 hover:bg-emerald-700'
+                    : 'bg-amber-600 hover:bg-amber-700'
+                }`}
+              >
+                {isSyncingSave ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Save className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {isSyncingSave
+                    ? 'Saving...'
+                    : selectedSavedReport
+                      ? 'Save Changes'
+                      : 'Save Week'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenPrintModal}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-xs transition cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print / PDF</span>
+              </button>
+            </div>
+          </div>
 
           {/* Saved Weekly Reports History List */}
           {sortedReports.length > 0 && (

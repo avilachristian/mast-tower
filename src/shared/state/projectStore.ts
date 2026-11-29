@@ -265,6 +265,17 @@ async function flushAllWorkspaceWriters() {
   ]);
 }
 
+function flushProjectPersistence(projectId?: string) {
+  if (!isIndexedDbAvailable()) return;
+  void workspaceIndexWriter.flush();
+  if (projectId) {
+    const writer = projectWriters.get(projectId);
+    if (writer) {
+      void writer.flush();
+    }
+  }
+}
+
 let workspaceFlushListenersRegistered = false;
 if (typeof window !== 'undefined' && !workspaceFlushListenersRegistered) {
   workspaceFlushListenersRegistered = true;
@@ -994,7 +1005,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
               );
               const validProjects = records
                 .filter((p): p is SavedProjectRecord =>
-                  Boolean(p && p.id && p.state && Array.isArray(p.state.foundations) && p.state.foundations.length === 13)
+                  Boolean(p && p.id && isValidProjectState(p.state))
                 )
                 .map(normalizeProjectRecord);
 
@@ -2191,10 +2202,11 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         };
         return commitActiveProject(s, next);
       });
+      flushProjectPersistence(get().activeProjectId);
       return id;
     },
 
-    updateWeeklyReport: (id, patch) =>
+    updateWeeklyReport: (id, patch) => {
       set((s) => {
         const now = new Date().toISOString();
         const existing = s.project.weeklyReports ?? [];
@@ -2248,9 +2260,11 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           weeklyReports,
         };
         return commitActiveProject(s, next);
-      }),
+      });
+      flushProjectPersistence(get().activeProjectId);
+    },
 
-    deleteWeeklyReport: (id) =>
+    deleteWeeklyReport: (id) => {
       set((s) => {
         const weeklyReports = (s.project.weeklyReports ?? []).filter((r) => r.id !== id);
         const next: MastProjectState = {
@@ -2259,7 +2273,9 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           weeklyReports,
         };
         return commitActiveProject(s, next);
-      }),
+      });
+      flushProjectPersistence(get().activeProjectId);
+    },
 
     updateProjectMeta: (patch) =>
       set((s) => {
