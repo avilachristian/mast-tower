@@ -638,6 +638,8 @@ export interface WeeklyProgressReportEntry {
   nextWeekPlan?: string;
   activities: WeeklyReportActivityItem[];
   materialDeliveryItems?: WeeklyReportMaterialDeliveryItem[];
+  /** General notes or remarks for weekly material deliveries (printed on PDF when material progress is enabled). */
+  materialDeliveryNotes?: string;
   /** Controls whether Material Delivery Progress is included in PDF / Print output (defaults to true). */
   showMaterialDeliveryOnPrint?: boolean;
   documentationItems: WeeklyReportDocumentationItem[];

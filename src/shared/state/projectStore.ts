@@ -2164,6 +2164,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         ...entry,
         id,
         extendToSunday: Boolean(entry.extendToSunday),
+        materialDeliveryNotes: entry.materialDeliveryNotes?.trim() || undefined,
         showMaterialDeliveryOnPrint: entry.showMaterialDeliveryOnPrint !== false,
         activities: (entry.activities ?? []).map((a) => ({
           ...a,
@@ -2216,6 +2217,12 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             return {
               ...report,
               ...patch,
+              ...(patch.materialDeliveryNotes !== undefined
+                ? {
+                    materialDeliveryNotes:
+                      patch.materialDeliveryNotes?.trim() || undefined,
+                  }
+                : {}),
               ...(patch.activities !== undefined
                 ? {
                     activities: patch.activities.map((a) => ({

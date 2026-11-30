@@ -84,6 +84,7 @@ function toDraft(entry: WeeklyProgressReportEntry): WeeklyReportDraft {
     materialDeliveryItems: (entry.materialDeliveryItems ?? []).map((m) => ({
       ...m,
     })),
+    materialDeliveryNotes: entry.materialDeliveryNotes ?? '',
     showMaterialDeliveryOnPrint: entry.showMaterialDeliveryOnPrint !== false,
     documentationItems: entry.documentationItems.map((d) => ({ ...d })),
   };
@@ -315,6 +316,7 @@ export function WeeklyProgressReportView({
       preparedBy: draft.preparedBy?.trim() || '',
       summaryNotes: draft.summaryNotes?.trim() || '',
       nextWeekPlan: draft.nextWeekPlan?.trim() || '',
+      materialDeliveryNotes: draft.materialDeliveryNotes?.trim() || '',
       activities: draft.activities.filter(
         (a) => a.description.trim().length > 0 || (a.remarks ?? '').trim().length > 0
       ),
@@ -1323,7 +1325,7 @@ export function WeeklyProgressReportView({
                     3. Material Delivery Progress
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    Enter estimated required, stockyard, and site quantities — delivery % auto-computes from required and site quantities
+                    Enter estimated required, stockyard, and site quantities — only delivery progress % and remarks appear on the printed PDF (actual quantities stay internal)
                   </p>
                 </div>
               </div>
@@ -1740,6 +1742,24 @@ export function WeeklyProgressReportView({
                   </div>
                 </>
               )}
+
+              {/* Material Delivery Notes / Remarks */}
+              <div className="mt-4 pt-3 border-t border-slate-200">
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                    Material Notes / Remarks (optional — shown on PDF print)
+                  </span>
+                  <textarea
+                    rows={2}
+                    value={draft.materialDeliveryNotes ?? ''}
+                    onChange={(e) =>
+                      patchDraft({ materialDeliveryNotes: e.target.value })
+                    }
+                    placeholder="Add delivery schedule notes, hauling constraints, supplier updates, or material remarks for this week..."
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
+                  />
+                </label>
+              </div>
             </div>
           </section>
 

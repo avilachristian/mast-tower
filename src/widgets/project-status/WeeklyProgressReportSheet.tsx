@@ -261,14 +261,14 @@ export function WeeklyProgressReportSheet({
         )}
       </div>
 
-      {/* Material Delivery Progress Table (toggleable for PDF / Print) */}
+      {/* Material Delivery Progress Table (toggleable for PDF / Print — quantities kept private, progress % & remarks only) */}
       {includeMaterialDelivery && (
         <div className="border-t-2 border-slate-900">
           <div className="px-3 py-1.5 bg-slate-100 border-b border-slate-900 font-bold uppercase text-xs flex flex-wrap items-center justify-between gap-2">
             <span>Material Delivery Progress — Week #{report.weekNumber}</span>
             <span className="text-[11px] font-semibold text-slate-600 normal-case tabular-nums">
               {materialSummary.itemCount}{' '}
-              {materialSummary.itemCount === 1 ? 'Item' : 'Items'} · Overall Site Delivery:{' '}
+              {materialSummary.itemCount === 1 ? 'Material' : 'Materials'} · Overall Site Delivery:{' '}
               <strong className="text-slate-900">
                 {formatMaterialDeliveryPct(materialSummary.overallDeliveryPct)}
               </strong>
@@ -278,38 +278,26 @@ export function WeeklyProgressReportSheet({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-900 bg-slate-50 text-[10.5px] font-bold uppercase text-slate-800">
-                <th className="px-2 py-1.5 border-r border-slate-900 text-center w-9">
+                <th className="px-2 py-1.5 border-r border-slate-900 text-center w-10">
                   #
                 </th>
                 <th className="px-2 py-1.5 border-r border-slate-900">
                   Material
                 </th>
-                <th className="px-2 py-1.5 border-r border-slate-900 text-center w-16">
-                  Unit
+                <th className="px-2 py-1.5 border-r border-slate-900 text-center w-48">
+                  Delivery Progress
                 </th>
-                <th className="px-2 py-1.5 border-r border-slate-900 text-right w-24">
-                  Est. Required
-                </th>
-                <th className="px-2 py-1.5 border-r border-slate-900 text-right w-24">
-                  Stockyard Qty
-                </th>
-                <th className="px-2 py-1.5 border-r border-slate-900 text-right w-24">
-                  Site Qty
-                </th>
-                <th className="px-2 py-1.5 border-r border-slate-900 text-center w-28">
-                  Delivery %
-                </th>
-                <th className="px-2 py-1.5 w-40">Remarks</th>
+                <th className="px-2 py-1.5 w-60">Remarks</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-300 text-[11px]">
               {validMaterialItems.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={8}
+                    colSpan={4}
                     className="px-3 py-4 text-center text-slate-500 italic"
                   >
-                    No material delivery entries recorded for this reporting period.
+                    No material delivery progress recorded for this reporting period.
                   </td>
                 </tr>
               ) : (
@@ -333,21 +321,9 @@ export function WeeklyProgressReportSheet({
                       <td className="px-2 py-1.5 border-r border-slate-900 font-semibold text-slate-900">
                         {mat.materialName.trim() || 'Material Item'}
                       </td>
-                      <td className="px-2 py-1.5 border-r border-slate-900 text-center text-slate-600 whitespace-nowrap">
-                        {mat.unit?.trim() || '—'}
-                      </td>
-                      <td className="px-2 py-1.5 border-r border-slate-900 text-right font-semibold text-slate-900 tabular-nums">
-                        {mat.estimatedRequiredQty.toLocaleString()}
-                      </td>
-                      <td className="px-2 py-1.5 border-r border-slate-900 text-right text-slate-800 tabular-nums">
-                        {mat.stockyardQty.toLocaleString()}
-                      </td>
-                      <td className="px-2 py-1.5 border-r border-slate-900 text-right font-semibold text-sky-800 tabular-nums">
-                        {mat.siteQty.toLocaleString()}
-                      </td>
                       <td className="px-2 py-1.5 border-r border-slate-900">
-                        <div className="flex items-center gap-1.5">
-                          <div className="flex-1 h-2 bg-slate-200 rounded-full overflow-hidden">
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-2.5 bg-slate-200 rounded-full overflow-hidden">
                             <div
                               className={`h-full ${barColor}`}
                               style={{ width: `${barWidth}%` }}
@@ -370,32 +346,51 @@ export function WeeklyProgressReportSheet({
               <tfoot>
                 <tr className="border-t-2 border-slate-900 bg-slate-100 text-[11px] font-bold text-slate-900">
                   <td
-                    colSpan={3}
+                    colSpan={2}
                     className="px-2 py-1.5 border-r border-slate-900 uppercase tracking-wide text-[10.5px]"
                   >
-                    Total / Overall Delivery Progress
+                    Overall Material Delivery Progress
                   </td>
-                  <td className="px-2 py-1.5 border-r border-slate-900 text-right tabular-nums">
-                    {materialSummary.totalEstimatedRequired.toLocaleString()}
-                  </td>
-                  <td className="px-2 py-1.5 border-r border-slate-900 text-right tabular-nums">
-                    {materialSummary.totalStockyardQty.toLocaleString()}
-                  </td>
-                  <td className="px-2 py-1.5 border-r border-slate-900 text-right text-sky-900 tabular-nums">
-                    {materialSummary.totalSiteQty.toLocaleString()}
-                  </td>
-                  <td className="px-2 py-1.5 border-r border-slate-900 text-center tabular-nums">
-                    <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-900 text-white text-[10.5px] font-bold">
-                      {formatMaterialDeliveryPct(materialSummary.overallDeliveryPct)}
-                    </span>
+                  <td className="px-2 py-1.5 border-r border-slate-900">
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 h-2.5 bg-slate-300 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full ${
+                            materialSummary.overallDeliveryPct >= 100
+                              ? 'bg-emerald-700'
+                              : materialSummary.overallDeliveryPct >= 50
+                                ? 'bg-sky-700'
+                                : 'bg-amber-600'
+                          }`}
+                          style={{
+                            width: `${Math.min(100, Math.max(0, materialSummary.overallDeliveryPct))}%`,
+                          }}
+                        />
+                      </div>
+                      <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-900 text-white text-[10.5px] font-bold tabular-nums">
+                        {formatMaterialDeliveryPct(materialSummary.overallDeliveryPct)}
+                      </span>
+                    </div>
                   </td>
                   <td className="px-2 py-1.5 text-[10px] font-medium text-slate-600">
-                    Site Qty ÷ Est. Required
+                    {materialSummary.itemCount}{' '}
+                    {materialSummary.itemCount === 1 ? 'material tracked' : 'materials tracked'}
                   </td>
                 </tr>
               </tfoot>
             )}
           </table>
+
+          {report.materialDeliveryNotes?.trim() && (
+            <div className="px-3 py-2 bg-slate-50/70 border-t border-slate-900 text-[11px] leading-relaxed">
+              <span className="font-bold uppercase text-[10px] tracking-wider text-slate-600 mr-2">
+                Material Notes / Remarks:
+              </span>
+              <span className="text-slate-800 whitespace-pre-line">
+                {report.materialDeliveryNotes.trim()}
+              </span>
+            </div>
+          )}
         </div>
       )}
 

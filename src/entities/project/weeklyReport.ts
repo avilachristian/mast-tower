@@ -412,6 +412,7 @@ export function createDefaultWeeklyReportDraft(
     nextWeekPlan: '',
     activities: [createEmptyWeeklyActivity()],
     materialDeliveryItems: [],
+    materialDeliveryNotes: '',
     showMaterialDeliveryOnPrint: true,
     documentationItems: [],
   };
