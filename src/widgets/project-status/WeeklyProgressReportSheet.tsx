@@ -176,13 +176,13 @@ export function WeeklyProgressReportSheet({
         </div>
 
         {report.summaryNotes?.trim() && (
-          <div className="px-3 py-2 bg-slate-50/70 border-b border-slate-900 text-[11px] leading-relaxed">
-            <span className="font-bold uppercase text-[10px] tracking-wider text-slate-600 mr-2">
+          <div className="px-3 py-2 bg-slate-50/70 border-b border-slate-900 text-[11px] leading-relaxed space-y-0.5">
+            <div className="font-bold uppercase text-[10px] tracking-wider text-slate-600">
               Weekly Summary:
-            </span>
-            <span className="text-slate-800 whitespace-pre-line">
+            </div>
+            <div className="text-slate-800 whitespace-pre-line">
               {report.summaryNotes.trim()}
-            </span>
+            </div>
           </div>
         )}
 
@@ -250,13 +250,13 @@ export function WeeklyProgressReportSheet({
         </table>
 
         {report.nextWeekPlan?.trim() && (
-          <div className="px-3 py-2 bg-slate-50/70 border-t border-slate-900 text-[11px] leading-relaxed">
-            <span className="font-bold uppercase text-[10px] tracking-wider text-slate-600 mr-2">
+          <div className="px-3 py-2 bg-slate-50/70 border-t border-slate-900 text-[11px] leading-relaxed space-y-0.5">
+            <div className="font-bold uppercase text-[10px] tracking-wider text-slate-600">
               Next Week Plan / Lookahead:
-            </span>
-            <span className="text-slate-800 whitespace-pre-line">
+            </div>
+            <div className="text-slate-800 whitespace-pre-line">
               {report.nextWeekPlan.trim()}
-            </span>
+            </div>
           </div>
         )}
       </div>
@@ -382,13 +382,13 @@ export function WeeklyProgressReportSheet({
           </table>
 
           {report.materialDeliveryNotes?.trim() && (
-            <div className="px-3 py-2 bg-slate-50/70 border-t border-slate-900 text-[11px] leading-relaxed">
-              <span className="font-bold uppercase text-[10px] tracking-wider text-slate-600 mr-2">
+            <div className="px-3 py-2 bg-slate-50/70 border-t border-slate-900 text-[11px] leading-relaxed space-y-0.5">
+              <div className="font-bold uppercase text-[10px] tracking-wider text-slate-600">
                 Material Notes / Remarks:
-              </span>
-              <span className="text-slate-800 whitespace-pre-line">
+              </div>
+              <div className="text-slate-800 whitespace-pre-line">
                 {report.materialDeliveryNotes.trim()}
-              </span>
+              </div>
             </div>
           )}
         </div>
