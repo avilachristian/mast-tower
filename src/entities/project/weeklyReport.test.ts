@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import {
   adjustWeekDatesOnEndChange,
   adjustWeekDatesOnStartChange,
+  adjustWeekDatesOnStartDayChange,
   collectWeeklyEntriesFromDailyLogs,
   computeMaterialDeliveryPct,
   computeWeeklyActivityStats,
   computeWeeklyMaterialDeliverySummary,
+  createDefaultWeeklyReportDraft,
   formatMaterialDeliveryPct,
   formatWeekRangeLabel,
   getDefaultWeekBounds,
@@ -208,49 +210,49 @@ test('collectWeeklyEntriesFromDailyLogs excludes Sunday by default and includes 
   assert.equal(importedWithSun.activities[2].description, 'Sunday overtime curing check');
 });
 
-test('validateWeeklyReportDraft enforces Saturday default and allows Sunday when extendToSunday is enabled', () => {
-  // Valid Mon-Sat
-  assert.equal(
-    validateWeeklyReportDraft({
-      weekNumber: 1,
-      weekStartDate: '2026-11-23',
-      weekEndDate: '2026-11-28',
-    }).valid,
-    true
-  );
+test('validateWeeklyReportDraft warns when exceeding standard week while still allowing save, and blocks inverted dates', () => {
+  // Valid Mon-Sat -> no errors, no warnings
+  const monSat = validateWeeklyReportDraft({
+    weekNumber: 1,
+    weekStartDate: '2026-11-23',
+    weekEndDate: '2026-11-28',
+  });
+  assert.equal(monSat.valid, true);
+  assert.equal(monSat.warnings.length, 0);
 
-  // Invalid: ending on Sunday when extendToSunday is false
-  const endsSundayBlocked = validateWeeklyReportDraft({
+  // Ending on Sunday when extendToSunday is false -> non-blocking warning (still saveable)
+  const endsSundayWarn = validateWeeklyReportDraft({
     weekNumber: 1,
     weekStartDate: '2026-11-23',
     weekEndDate: '2026-11-29',
     extendToSunday: false,
   });
-  assert.equal(endsSundayBlocked.valid, false);
-  assert.ok(endsSundayBlocked.errors.some((e) => e.includes('Saturday')));
+  assert.equal(endsSundayWarn.valid, true);
+  assert.equal(endsSundayWarn.errors.length, 0);
+  assert.ok(endsSundayWarn.warnings.some((w) => w.includes('Saturday')));
 
-  // Valid: ending on Sunday when extendToSunday is true
-  assert.equal(
-    validateWeeklyReportDraft({
-      weekNumber: 1,
-      weekStartDate: '2026-11-23',
-      weekEndDate: '2026-11-29',
-      extendToSunday: true,
-    }).valid,
-    true
-  );
+  // Valid Mon-Sun when extendToSunday is true -> no warnings
+  const monSun = validateWeeklyReportDraft({
+    weekNumber: 1,
+    weekStartDate: '2026-11-23',
+    weekEndDate: '2026-11-29',
+    extendToSunday: true,
+  });
+  assert.equal(monSun.valid, true);
+  assert.equal(monSun.warnings.length, 0);
 
-  // Invalid: extending past Sunday into next week even when extendToSunday is true
+  // Extending past Sunday into next week -> non-blocking warning showing span days
   const pastSunday = validateWeeklyReportDraft({
     weekNumber: 1,
     weekStartDate: '2026-11-23',
     weekEndDate: '2026-11-30',
     extendToSunday: true,
   });
-  assert.equal(pastSunday.valid, false);
-  assert.ok(pastSunday.errors.some((e) => e.includes('Sunday')));
+  assert.equal(pastSunday.valid, true);
+  assert.equal(pastSunday.errors.length, 0);
+  assert.ok(pastSunday.warnings.some((w) => w.includes('8 days') && w.includes('Sunday')));
 
-  // Invalid: inverted dates
+  // Hard blocking error: inverted dates
   const inverted = validateWeeklyReportDraft({
     weekNumber: 1,
     weekStartDate: '2026-11-28',
@@ -358,4 +360,119 @@ test('adjustWeekDatesOnStartChange and adjustWeekDatesOnEndChange keep week rang
   });
   assert.equal(validateWeeklyReportDraft({ weekNumber: 1, ...endOtherWeek }).valid, true);
 });
+
+test('custom weekStartDay supports Tuesday, Wednesday, and Sunday starts without blocking saves', () => {
+  // 2026-11-25 is Wednesday
+  // Tuesday-start week containing Wed 2026-11-25 -> Tue 2026-11-24 to Mon 2026-11-30
+  assert.deepEqual(getDefaultWeekBounds('2026-11-25', true, 2), {
+    weekStartDate: '2026-11-24',
+    weekEndDate: '2026-11-30',
+  });
+  // Wednesday-start week containing Wed 2026-11-25 -> Wed 2026-11-25 to Tue 2026-12-01
+  assert.deepEqual(getDefaultWeekBounds('2026-11-25', true, 3), {
+    weekStartDate: '2026-11-25',
+    weekEndDate: '2026-12-01',
+  });
+  // Sunday-start week containing Sun 2026-11-29 -> Sun 2026-11-29 to Sat 2026-12-05
+  assert.deepEqual(getDefaultWeekBounds('2026-11-29', true, 0), {
+    weekStartDate: '2026-11-29',
+    weekEndDate: '2026-12-05',
+  });
+
+  // Switching Week Starts On from Monday (2026-11-23) to Tuesday snaps to Tue 2026-11-24 .. Mon 2026-11-30
+  const toTue = adjustWeekDatesOnStartDayChange(2, '2026-11-23', false);
+  assert.deepEqual(toTue, {
+    weekStartDay: 2,
+    weekStartDate: '2026-11-24',
+    weekEndDate: '2026-11-30',
+    extendToSunday: true,
+  });
+  assert.equal(validateWeeklyReportDraft({ weekNumber: 1, ...toTue }).valid, true);
+
+  // Switching back from Tuesday (2026-11-24) to Monday returns to Mon 2026-11-23 .. Sat 2026-11-28
+  const backToMon = adjustWeekDatesOnStartDayChange(1, '2026-11-24', true);
+  assert.deepEqual(backToMon, {
+    weekStartDay: 1,
+    weekStartDate: '2026-11-23',
+    weekEndDate: '2026-11-28',
+    extendToSunday: false,
+  });
+
+  // Switching from Monday (2026-11-23) to Sunday snaps to Sun 2026-11-22 .. Sat 2026-11-28
+  const toSun = adjustWeekDatesOnStartDayChange(0, '2026-11-23', false);
+  assert.deepEqual(toSun, {
+    weekStartDay: 0,
+    weekStartDate: '2026-11-22',
+    weekEndDate: '2026-11-28',
+    extendToSunday: true,
+  });
+  assert.equal(validateWeeklyReportDraft({ weekNumber: 1, ...toSun }).valid, true);
+
+  // Validation allows Sunday end date on a Tuesday-start week even if Sunday daily log toggle is off
+  assert.equal(
+    validateWeeklyReportDraft({
+      weekNumber: 1,
+      weekStartDay: 2,
+      weekStartDate: '2026-11-24',
+      weekEndDate: '2026-11-29',
+      extendToSunday: false,
+    }).valid,
+    true
+  );
+
+  // Validation warns (non-blocking) when dates exceed Monday (the 7th day) for a Tuesday-start week
+  const pastTueCycle = validateWeeklyReportDraft({
+    weekNumber: 1,
+    weekStartDay: 2,
+    weekStartDate: '2026-11-24',
+    weekEndDate: '2026-12-01',
+    extendToSunday: true,
+  });
+  assert.equal(pastTueCycle.valid, true);
+  assert.equal(pastTueCycle.errors.length, 0);
+  assert.ok(pastTueCycle.warnings.some((w) => w.includes('Monday (2026-11-30)')));
+
+  // Off-cycle custom start date (Week Starts On = Wednesday, user picks Tuesday 2026-11-24)
+  // 5-day range (Tue..Sat) -> no false warning
+  const offCycleShort = validateWeeklyReportDraft({
+    weekNumber: 1,
+    weekStartDay: 3,
+    weekStartDate: '2026-11-24',
+    weekEndDate: '2026-11-28',
+    extendToSunday: true,
+  });
+  assert.equal(offCycleShort.valid, true);
+  assert.equal(offCycleShort.warnings.length, 0);
+
+  // 10-day range (Tue 2026-11-24..Thu 2026-12-03) -> warns against 7-day rolling end Monday 2026-11-30
+  const offCycleLong = validateWeeklyReportDraft({
+    weekNumber: 1,
+    weekStartDay: 3,
+    weekStartDate: '2026-11-24',
+    weekEndDate: '2026-12-03',
+    extendToSunday: true,
+  });
+  assert.equal(offCycleLong.valid, true);
+  assert.ok(
+    offCycleLong.warnings.some(
+      (w) => w.includes('10 days') && w.includes('Monday, 2026-11-30')
+    )
+  );
+
+  // createDefaultWeeklyReportDraft respects project.weeklyReportStartDay
+  const tueDraft = createDefaultWeeklyReportDraft(
+    {
+      preparedBy: 'Engr. Cruz',
+      weeklyReports: [],
+      lastUpdated: '2026-11-25',
+      weeklyReportStartDay: 2,
+    },
+    '2026-11-25'
+  );
+  assert.equal(tueDraft.weekStartDay, 2);
+  assert.equal(tueDraft.weekStartDate, '2026-11-24');
+  assert.equal(tueDraft.weekEndDate, '2026-11-30');
+  assert.equal(tueDraft.extendToSunday, true);
+});
+
 

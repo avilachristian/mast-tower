@@ -92,9 +92,13 @@ import type {
   TowerSectionRecord,
   TowerSectionStatus,
   VerticalMastState,
+  WeekStartDay,
   WeeklyProgressReportEntry,
 } from '@/entities/project/types';
-import { sortWeeklyReportsNewestFirst } from '@/entities/project/weeklyReport';
+import {
+  resolveWeekStartDay,
+  sortWeeklyReportsNewestFirst,
+} from '@/entities/project/weeklyReport';
 
 const LEGACY_BOILERPLATE_NOTES = new Set([
   'Excavation completed by previous contractor.',
@@ -858,6 +862,7 @@ interface ProjectStore {
     patch: Partial<Omit<WeeklyProgressReportEntry, 'id' | 'createdAt'>>
   ) => void;
   deleteWeeklyReport: (id: string) => void;
+  setWeeklyReportStartDay: (day: WeekStartDay) => void;
   updateProjectMeta: (
     patch: Partial<Pick<MastProjectState, 'projectName' | 'location' | 'preparedBy' | 'contractor'>>
   ) => void;
@@ -2163,6 +2168,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       const record: WeeklyProgressReportEntry = {
         ...entry,
         id,
+        weekStartDay: resolveWeekStartDay(entry.weekStartDay),
         extendToSunday: Boolean(entry.extendToSunday),
         materialDeliveryNotes: entry.materialDeliveryNotes?.trim() || undefined,
         showMaterialDeliveryOnPrint: entry.showMaterialDeliveryOnPrint !== false,
@@ -2217,6 +2223,9 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             return {
               ...report,
               ...patch,
+              ...(patch.weekStartDay !== undefined
+                ? { weekStartDay: resolveWeekStartDay(patch.weekStartDay) }
+                : {}),
               ...(patch.materialDeliveryNotes !== undefined
                 ? {
                     materialDeliveryNotes:
@@ -2278,6 +2287,21 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           ...s.project,
           lastUpdated: todayLocalIso(),
           weeklyReports,
+        };
+        return commitActiveProject(s, next);
+      });
+      flushProjectPersistence(get().activeProjectId);
+    },
+
+    setWeeklyReportStartDay: (day) => {
+      const resolved = resolveWeekStartDay(day);
+      set((s) => {
+        if (resolveWeekStartDay(s.project.weeklyReportStartDay) === resolved && s.project.weeklyReportStartDay === resolved) {
+          return s;
+        }
+        const next: MastProjectState = {
+          ...s.project,
+          weeklyReportStartDay: resolved,
         };
         return commitActiveProject(s, next);
       });

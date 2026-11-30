@@ -625,13 +625,18 @@ export interface WeeklyReportMaterialDeliveryItem {
   remarks?: string;
 }
 
+/** Day of week index matching JS Date.prototype.getDay(): 0 = Sun, 1 = Mon, ..., 6 = Sat. */
+export type WeekStartDay = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
 export interface WeeklyProgressReportEntry {
   id: string;
   weekNumber: number;
   title?: string;
+  /** Weekday that starts this reporting week (defaults to 1 = Monday). */
+  weekStartDay?: WeekStartDay;
   weekStartDate: string; // YYYY-MM-DD
   weekEndDate: string; // YYYY-MM-DD
-  /** When true, allows extending the Mon–Sat work week through Sunday. */
+  /** When true, allows extending the Mon–Sat work week through Sunday (and includes Sunday daily logs). */
   extendToSunday?: boolean;
   preparedBy?: string;
   summaryNotes?: string;
@@ -669,6 +674,8 @@ export interface MastProjectState {
   haulerPayrollHistory?: HaulerPayrollSnapshot[];
   dailyLogs: DailyActivityLogEntry[];
   weeklyReports?: WeeklyProgressReportEntry[];
+  /** Project-level default start weekday for new Weekly Progress Reports (defaults to 1 = Monday). */
+  weeklyReportStartDay?: WeekStartDay;
   inventory: SiteEquipmentItem[];
 }
 

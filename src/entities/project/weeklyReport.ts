@@ -3,6 +3,7 @@ import { computeCentralMaterialStatuses } from './haulingInventory';
 import type {
   DailyActivityLogEntry,
   MastProjectState,
+  WeekStartDay,
   WeeklyProgressReportEntry,
   WeeklyReportActivityItem,
   WeeklyReportActivityStatus,
@@ -16,6 +17,67 @@ export const WEEKLY_ACTIVITY_STATUS_OPTIONS: readonly WeeklyReportActivityStatus
   'Pending',
   'Delayed',
 ];
+
+export const WEEK_START_DAY_OPTIONS: readonly {
+  value: WeekStartDay;
+  label: string;
+  shortLabel: string;
+  rangeHint: string;
+}[] = [
+  { value: 1, label: 'Monday', shortLabel: 'Mon', rangeHint: 'Mon–Sat' },
+  { value: 2, label: 'Tuesday', shortLabel: 'Tue', rangeHint: 'Tue–Mon' },
+  { value: 3, label: 'Wednesday', shortLabel: 'Wed', rangeHint: 'Wed–Tue' },
+  { value: 4, label: 'Thursday', shortLabel: 'Thu', rangeHint: 'Thu–Wed' },
+  { value: 5, label: 'Friday', shortLabel: 'Fri', rangeHint: 'Fri–Thu' },
+  { value: 6, label: 'Saturday', shortLabel: 'Sat', rangeHint: 'Sat–Fri' },
+  { value: 0, label: 'Sunday', shortLabel: 'Sun', rangeHint: 'Sun–Sat' },
+];
+
+const WEEKDAY_FULL_LABELS: Record<WeekStartDay, string> = {
+  0: 'Sunday',
+  1: 'Monday',
+  2: 'Tuesday',
+  3: 'Wednesday',
+  4: 'Thursday',
+  5: 'Friday',
+  6: 'Saturday',
+};
+
+const WEEKDAY_SHORT_LABELS: Record<WeekStartDay, string> = {
+  0: 'Sun',
+  1: 'Mon',
+  2: 'Tue',
+  3: 'Wed',
+  4: 'Thu',
+  5: 'Fri',
+  6: 'Sat',
+};
+
+export function resolveWeekStartDay(day: number | undefined | null): WeekStartDay {
+  if (typeof day === 'number' && Number.isInteger(day) && day >= 0 && day <= 6) {
+    return day as WeekStartDay;
+  }
+  return 1;
+}
+
+export function getWeekdayLabel(day: WeekStartDay): string {
+  return WEEKDAY_FULL_LABELS[day];
+}
+
+export function getWeekdayShortLabel(day: WeekStartDay): string {
+  return WEEKDAY_SHORT_LABELS[day];
+}
+
+export function getWeekMaxEndWeekday(
+  weekStartDay: WeekStartDay = 1,
+  extendToSunday = false
+): WeekStartDay {
+  const start = resolveWeekStartDay(weekStartDay);
+  if (start === 1) {
+    return extendToSunday ? 0 : 6;
+  }
+  return (((start + 6) % 7) as WeekStartDay);
+}
 
 function formatLocalIsoDate(date: Date): string {
   const y = date.getFullYear();
@@ -42,44 +104,60 @@ function parseIsoDateLocal(iso: string): Date | null {
   return d;
 }
 
+export function getIsoDateWeekday(dateIso: string): WeekStartDay | null {
+  const parsed = parseIsoDateLocal(dateIso);
+  if (!parsed) return null;
+  return parsed.getDay() as WeekStartDay;
+}
+
 /**
- * Computes Monday-to-Saturday bounds (or Monday-to-Sunday when `extendToSunday` is true)
- * for the work week containing `referenceDateIso`.
- * If `referenceDateIso` is a Sunday and `extendToSunday` is false, returns the Mon–Sat week that just ended.
+ * Computes reporting week bounds containing `referenceDateIso`.
+ * - When `weekStartDay === 1` (Monday, default): Monday–Saturday (or Monday–Sunday when `extendToSunday` is true).
+ * - When `weekStartDay !== 1` (custom start day Tue–Sun): 7-day cycle starting on `weekStartDay`
+ *   (e.g., Tuesday–Monday, Wednesday–Tuesday, Sunday–Saturday).
  */
 export function getDefaultWeekBounds(
   referenceDateIso: string = todayLocalIso(),
-  extendToSunday = false
+  extendToSunday = false,
+  weekStartDay: WeekStartDay = 1
 ): { weekStartDate: string; weekEndDate: string } {
+  const resolvedStartDay = resolveWeekStartDay(weekStartDay);
   const base = parseIsoDateLocal(referenceDateIso) ?? new Date();
   const dayOfWeek = base.getDay(); // 0 = Sun, 1 = Mon, ..., 6 = Sat
-  const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
+  const diffToStart = -((dayOfWeek - resolvedStartDay + 7) % 7);
 
-  const monday = new Date(base.getFullYear(), base.getMonth(), base.getDate() + diffToMonday);
-  const endOffsetDays = extendToSunday ? 6 : 5;
+  const startDate = new Date(
+    base.getFullYear(),
+    base.getMonth(),
+    base.getDate() + diffToStart
+  );
+  const endOffsetDays =
+    resolvedStartDay === 1 ? (extendToSunday ? 6 : 5) : 6;
   const endDate = new Date(
-    monday.getFullYear(),
-    monday.getMonth(),
-    monday.getDate() + endOffsetDays
+    startDate.getFullYear(),
+    startDate.getMonth(),
+    startDate.getDate() + endOffsetDays
   );
 
   return {
-    weekStartDate: formatLocalIsoDate(monday),
+    weekStartDate: formatLocalIsoDate(startDate),
     weekEndDate: formatLocalIsoDate(endDate),
   };
 }
 
 /**
- * Returns the maximum end date (Saturday by default, or Sunday when `extendToSunday` is true)
- * for the reporting week containing `dateIso`. Returns null if `dateIso` is invalid.
+ * Returns the maximum end date for the reporting week containing `dateIso`
+ * (Saturday/Sunday for Monday-start weeks, or the 7th day of the cycle for custom start days).
+ * Returns null if `dateIso` is invalid.
  */
 export function getWeekMaxEndDate(
   dateIso: string,
-  extendToSunday = false
+  extendToSunday = false,
+  weekStartDay: WeekStartDay = 1
 ): string | null {
   const parsed = parseIsoDateLocal(dateIso);
   if (!parsed) return null;
-  return getDefaultWeekBounds(dateIso, extendToSunday).weekEndDate;
+  return getDefaultWeekBounds(dateIso, extendToSunday, weekStartDay).weekEndDate;
 }
 
 /**
@@ -87,7 +165,50 @@ export function getWeekMaxEndDate(
  * for a given ISO date string. Returns null if `dateIso` is invalid.
  */
 export function getSaturdayOfWeek(dateIso: string): string | null {
-  return getWeekMaxEndDate(dateIso, false);
+  return getWeekMaxEndDate(dateIso, false, 1);
+}
+
+/**
+ * Updates weekStartDay and snaps weekStartDate / weekEndDate to the nearest occurrence
+ * of `newStartDay` (within [-3, +3] days of `referenceStartDate`), avoiding full-week jumps.
+ */
+export function adjustWeekDatesOnStartDayChange(
+  newStartDay: WeekStartDay,
+  referenceStartDate: string = todayLocalIso(),
+  _currentExtendToSunday = false
+): {
+  weekStartDay: WeekStartDay;
+  weekStartDate: string;
+  weekEndDate: string;
+  extendToSunday: boolean;
+} {
+  const resolvedStartDay = resolveWeekStartDay(newStartDay);
+  const base = parseIsoDateLocal(referenceStartDate) ?? new Date();
+  const currentDay = base.getDay();
+  let delta = (resolvedStartDay - currentDay + 7) % 7;
+  if (delta > 3) {
+    delta -= 7;
+  }
+
+  const shiftedStart = new Date(
+    base.getFullYear(),
+    base.getMonth(),
+    base.getDate() + delta
+  );
+  const nextExtendToSunday = resolvedStartDay !== 1;
+  const endOffsetDays = resolvedStartDay === 1 ? 5 : 6;
+  const shiftedEnd = new Date(
+    shiftedStart.getFullYear(),
+    shiftedStart.getMonth(),
+    shiftedStart.getDate() + endOffsetDays
+  );
+
+  return {
+    weekStartDay: resolvedStartDay,
+    weekStartDate: formatLocalIsoDate(shiftedStart),
+    weekEndDate: formatLocalIsoDate(shiftedEnd),
+    extendToSunday: nextExtendToSunday,
+  };
 }
 
 /**
@@ -97,8 +218,10 @@ export function getSaturdayOfWeek(dateIso: string): string | null {
 export function adjustWeekDatesOnStartChange(
   newStartDate: string,
   currentEndDate: string,
-  extendToSunday: boolean
+  extendToSunday: boolean,
+  weekStartDay: WeekStartDay = 1
 ): { weekStartDate: string; weekEndDate: string; extendToSunday: boolean } {
+  const resolvedStartDay = resolveWeekStartDay(weekStartDay);
   const parsedStart = parseIsoDateLocal(newStartDate);
   if (!parsedStart) {
     return {
@@ -108,15 +231,21 @@ export function adjustWeekDatesOnStartChange(
     };
   }
 
-  const nextExtendToSunday = parsedStart.getDay() === 0 ? true : extendToSunday;
-  const maxEnd = getWeekMaxEndDate(newStartDate, nextExtendToSunday);
+  const isMondayStart = resolvedStartDay === 1;
+  const nextExtendToSunday =
+    isMondayStart && parsedStart.getDay() === 0 ? true : extendToSunday;
+  const maxEnd = getWeekMaxEndDate(
+    newStartDate,
+    isMondayStart ? nextExtendToSunday : true,
+    resolvedStartDay
+  );
   const parsedEnd = parseIsoDateLocal(currentEndDate);
 
   const endOutOfRange =
     !parsedEnd ||
     currentEndDate < newStartDate ||
     (maxEnd !== null && currentEndDate > maxEnd) ||
-    (!nextExtendToSunday && parsedEnd.getDay() === 0);
+    (isMondayStart && !nextExtendToSunday && parsedEnd.getDay() === 0);
 
   return {
     weekStartDate: newStartDate,
@@ -127,14 +256,16 @@ export function adjustWeekDatesOnStartChange(
 
 /**
  * Keeps weekStartDate, weekEndDate, and extendToSunday consistent when the user changes
- * Week End Date (e.g., selecting Sunday automatically enables Extend to Sunday, and
- * jumping to a different week aligns Week Start Date to that week's Monday).
+ * Week End Date (e.g., selecting Sunday on a Monday-start week automatically enables Extend to Sunday,
+ * and jumping to a different week aligns Week Start Date to that week's start day).
  */
 export function adjustWeekDatesOnEndChange(
   currentStartDate: string,
   newEndDate: string,
-  extendToSunday: boolean
+  extendToSunday: boolean,
+  weekStartDay: WeekStartDay = 1
 ): { weekStartDate: string; weekEndDate: string; extendToSunday: boolean } {
+  const resolvedStartDay = resolveWeekStartDay(weekStartDay);
   const parsedEnd = parseIsoDateLocal(newEndDate);
   if (!parsedEnd) {
     return {
@@ -144,12 +275,18 @@ export function adjustWeekDatesOnEndChange(
     };
   }
 
+  const isMondayStart = resolvedStartDay === 1;
   const isSundayEnd = parsedEnd.getDay() === 0;
-  const nextExtendToSunday = isSundayEnd ? true : extendToSunday;
+  const nextExtendToSunday =
+    isMondayStart && isSundayEnd ? true : extendToSunday;
   const parsedStart = parseIsoDateLocal(currentStartDate);
 
   if (!parsedStart) {
-    const bounds = getDefaultWeekBounds(newEndDate, nextExtendToSunday);
+    const bounds = getDefaultWeekBounds(
+      newEndDate,
+      isMondayStart ? nextExtendToSunday : true,
+      resolvedStartDay
+    );
     return {
       weekStartDate: bounds.weekStartDate,
       weekEndDate: newEndDate,
@@ -157,12 +294,20 @@ export function adjustWeekDatesOnEndChange(
     };
   }
 
-  const maxEndForStart = getWeekMaxEndDate(currentStartDate, nextExtendToSunday);
+  const maxEndForStart = getWeekMaxEndDate(
+    currentStartDate,
+    isMondayStart ? nextExtendToSunday : true,
+    resolvedStartDay
+  );
   if (
     newEndDate < currentStartDate ||
     (maxEndForStart !== null && newEndDate > maxEndForStart)
   ) {
-    const bounds = getDefaultWeekBounds(newEndDate, nextExtendToSunday);
+    const bounds = getDefaultWeekBounds(
+      newEndDate,
+      isMondayStart ? nextExtendToSunday : true,
+      resolvedStartDay
+    );
     return {
       weekStartDate: bounds.weekStartDate,
       weekEndDate: newEndDate,
@@ -390,13 +535,19 @@ export function buildMaterialDeliveryItemsFromProject(
 }
 
 export function createDefaultWeeklyReportDraft(
-  project: Pick<MastProjectState, 'preparedBy' | 'reportDetails' | 'weeklyReports' | 'lastUpdated'>,
+  project: Pick<
+    MastProjectState,
+    'preparedBy' | 'reportDetails' | 'weeklyReports' | 'lastUpdated' | 'weeklyReportStartDay'
+  >,
   referenceDateIso?: string
 ): Omit<WeeklyProgressReportEntry, 'id' | 'createdAt' | 'updatedAt'> {
   const weekNumber = getNextWeeklyReportNumber(project.weeklyReports);
+  const weekStartDay = resolveWeekStartDay(project.weeklyReportStartDay);
+  const extendToSunday = weekStartDay !== 1;
   const { weekStartDate, weekEndDate } = getDefaultWeekBounds(
     referenceDateIso || todayLocalIso(),
-    false
+    extendToSunday,
+    weekStartDay
   );
   const preparedBy =
     project.reportDetails?.preparedBy?.trim() || project.preparedBy?.trim() || '';
@@ -404,9 +555,10 @@ export function createDefaultWeeklyReportDraft(
   return {
     weekNumber,
     title: `Week ${weekNumber} Progress Report`,
+    weekStartDay,
     weekStartDate,
     weekEndDate,
-    extendToSunday: false,
+    extendToSunday,
     preparedBy,
     summaryNotes: '',
     nextWeekPlan: '',
@@ -502,6 +654,7 @@ export function collectWeeklyEntriesFromDailyLogs(
 export interface WeeklyReportValidationResult {
   valid: boolean;
   errors: string[];
+  warnings: string[];
 }
 
 export function validateWeeklyReportDraft(draft: {
@@ -509,10 +662,14 @@ export function validateWeeklyReportDraft(draft: {
   weekStartDate: string;
   weekEndDate: string;
   extendToSunday?: boolean;
+  weekStartDay?: WeekStartDay;
 }): WeeklyReportValidationResult {
   const errors: string[] = [];
+  const warnings: string[] = [];
   const parsedStart = parseIsoDateLocal(draft.weekStartDate);
   const parsedEnd = parseIsoDateLocal(draft.weekEndDate);
+  const weekStartDay = resolveWeekStartDay(draft.weekStartDay);
+  const isMondayStart = weekStartDay === 1;
   const extendToSunday = Boolean(draft.extendToSunday);
 
   if (!Number.isInteger(draft.weekNumber) || draft.weekNumber < 1) {
@@ -520,34 +677,82 @@ export function validateWeeklyReportDraft(draft: {
   }
   if (!parsedStart) {
     errors.push('Please select a valid week start date.');
-  } else if (!extendToSunday && parsedStart.getDay() === 0) {
-    errors.push(
-      'Week start date must be between Monday and Saturday (enable "Extend to Sunday" to include Sunday).'
-    );
   }
   if (!parsedEnd) {
     errors.push('Please select a valid week end date.');
-  } else if (!extendToSunday && parsedEnd.getDay() === 0) {
-    errors.push(
-      'Week end date can only be up to Saturday (enable "Extend to Sunday" to extend through Sunday).'
-    );
   }
   if (parsedStart && parsedEnd && draft.weekStartDate > draft.weekEndDate) {
     errors.push('Week start date cannot be after week end date.');
   } else if (parsedStart && parsedEnd) {
-    const startAllowed = extendToSunday || parsedStart.getDay() !== 0;
-    const endAllowed = extendToSunday || parsedEnd.getDay() !== 0;
-    if (startAllowed && endAllowed) {
-      const maxEnd = getWeekMaxEndDate(draft.weekStartDate, extendToSunday);
-      if (maxEnd && draft.weekEndDate > maxEnd) {
-        const cutoffDay = extendToSunday ? 'Sunday' : 'Saturday';
-        errors.push(`Weekly report period can only run up to ${cutoffDay} (${maxEnd}).`);
+    const startUtc = Date.UTC(
+      parsedStart.getFullYear(),
+      parsedStart.getMonth(),
+      parsedStart.getDate()
+    );
+    const endUtc = Date.UTC(
+      parsedEnd.getFullYear(),
+      parsedEnd.getMonth(),
+      parsedEnd.getDate()
+    );
+    const spanDays = Math.round((endUtc - startUtc) / 86_400_000) + 1;
+
+    if (isMondayStart && !extendToSunday && parsedStart.getDay() === 0) {
+      warnings.push(
+        'Week start date falls on Sunday. Enable "Extend to Sunday" or change "Week Starts On" if this week starts on Sunday.'
+      );
+    }
+
+    const mondaySundayCutoff = isMondayStart
+      ? getWeekMaxEndDate(draft.weekStartDate, true, 1)
+      : null;
+
+    if (isMondayStart) {
+      const maxEnd = getWeekMaxEndDate(draft.weekStartDate, extendToSunday, 1);
+      if (
+        !extendToSunday &&
+        parsedEnd.getDay() === 0 &&
+        maxEnd &&
+        mondaySundayCutoff &&
+        draft.weekEndDate === mondaySundayCutoff
+      ) {
+        warnings.push(
+          `Week end date falls on Sunday (standard Mon–Sat cutoff is Saturday, ${maxEnd}). Enable "Extend to Sunday" or save as-is if intentional.`
+        );
+      } else if (maxEnd && draft.weekEndDate > maxEnd) {
+        const cutoffDay = getWeekdayLabel(
+          getWeekMaxEndWeekday(1, extendToSunday)
+        );
+        warnings.push(
+          `Reporting period spans ${spanDays} days and exceeds the standard ${cutoffDay} (${maxEnd}) week cutoff. You can still save if intentional.`
+        );
       }
+    } else if (parsedStart.getDay() === weekStartDay) {
+      const maxEnd = getWeekMaxEndDate(draft.weekStartDate, true, weekStartDay);
+      if (maxEnd && draft.weekEndDate > maxEnd) {
+        const cutoffDay = getWeekdayLabel(
+          getWeekMaxEndWeekday(weekStartDay, true)
+        );
+        warnings.push(
+          `Reporting period spans ${spanDays} days and exceeds the standard ${cutoffDay} (${maxEnd}) week cutoff. You can still save if intentional.`
+        );
+      }
+    } else if (spanDays > 7) {
+      const rollingEnd = new Date(
+        parsedStart.getFullYear(),
+        parsedStart.getMonth(),
+        parsedStart.getDate() + 6
+      );
+      const rollingIso = formatLocalIsoDate(rollingEnd);
+      const rollingDay = getWeekdayLabel(rollingEnd.getDay() as WeekStartDay);
+      warnings.push(
+        `Reporting period spans ${spanDays} days (exceeds a 7-day week ending ${rollingDay}, ${rollingIso}). You can still save if intentional.`
+      );
     }
   }
 
   return {
     valid: errors.length === 0,
     errors,
+    warnings,
   };
 }
