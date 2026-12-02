@@ -7,11 +7,16 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
   Copy,
   Eye,
   FileDown,
   ImagePlus,
   Layers,
+  LayoutGrid,
   Loader2,
   Package,
   Pencil,
@@ -84,6 +89,17 @@ type WeeklyReportDraft = Omit<
   WeeklyProgressReportEntry,
   'id' | 'createdAt' | 'updatedAt'
 >;
+
+type WeeklyReportSectionTab =
+  | 'details'
+  | 'activities'
+  | 'materials'
+  | 'photos'
+  | 'all';
+
+const WEEKLY_SECTION_ORDER: ReadonlyArray<
+  Exclude<WeeklyReportSectionTab, 'all'>
+> = ['details', 'activities', 'materials', 'photos'];
 
 function toDraft(entry: WeeklyProgressReportEntry): WeeklyReportDraft {
   return {
@@ -158,6 +174,9 @@ export function WeeklyProgressReportView({
   const [isDirty, setIsDirty] = useState(false);
   const [isSyncingSave, setIsSyncingSave] = useState(false);
   const [mode, setMode] = useState<'edit' | 'preview'>('edit');
+  const [activeSection, setActiveSection] =
+    useState<WeeklyReportSectionTab>('details');
+  const [showSavedHistory, setShowSavedHistory] = useState(false);
   const [uploadingDocIdx, setUploadingDocIdx] = useState<number | null>(null);
   const [selectedMaterialFoundation, setSelectedMaterialFoundation] =
     useState<string>('__all__');
@@ -474,6 +493,9 @@ export function WeeklyProgressReportView({
 
   const persistCurrentDraft = (showToastMessage = true): string | null => {
     if (!validation.valid) {
+      if (activeSection !== 'details' && activeSection !== 'all') {
+        setActiveSection('details');
+      }
       pushToast({
         tone: 'warning',
         message: validation.errors[0] || 'Please fix the highlighted fields before saving.',
@@ -1438,8 +1460,147 @@ export function WeeklyProgressReportView({
         </div>
       ) : (
         <div className="space-y-4">
+          {/* Clean Section Navigation Tabs (keeps mobile & desktop focused on one section at a time, with optional Show All toggle) */}
+          <div
+            data-testid="weekly-section-tabs"
+            className="rounded-xl border border-slate-200 bg-white p-2 shadow-2xs space-y-2"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+              <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500">
+                Report Sections
+              </span>
+              <button
+                type="button"
+                data-testid="weekly-section-tab-all"
+                onClick={() =>
+                  setActiveSection((prev) =>
+                    prev === 'all' ? 'details' : 'all'
+                  )
+                }
+                aria-pressed={activeSection === 'all'}
+                className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border text-[11px] font-semibold transition cursor-pointer ${
+                  activeSection === 'all'
+                    ? 'bg-slate-900 border-slate-900 text-white shadow-2xs'
+                    : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                }`}
+              >
+                <LayoutGrid className="w-3 h-3 shrink-0" />
+                <span>
+                  {activeSection === 'all' ? 'Showing All Sections' : 'Show All'}
+                </span>
+              </button>
+            </div>
+
+            <div
+              role="tablist"
+              aria-label="Weekly report editor sections"
+              className="grid grid-cols-2 sm:grid-cols-4 gap-1.5"
+            >
+              {[
+                {
+                  id: 'details' as const,
+                  num: '1',
+                  label: 'Week & Plan',
+                  Icon: CalendarRange,
+                  badge:
+                    !validation.valid
+                      ? 'Fix'
+                      : validation.warnings.length > 0
+                        ? 'Warn'
+                        : `${(draft.nextWeekPlanDays ?? []).length}d`,
+                  badgeTone: !validation.valid
+                    ? 'bg-rose-100 text-rose-700'
+                    : validation.warnings.length > 0
+                      ? 'bg-amber-100 text-amber-800'
+                      : 'bg-slate-100 text-slate-600',
+                },
+                {
+                  id: 'activities' as const,
+                  num: '2',
+                  label: 'Activities',
+                  Icon: ClipboardList,
+                  badge:
+                    stats.total > 0
+                      ? `${stats.completed}/${stats.total}`
+                      : '0',
+                  badgeTone:
+                    stats.total > 0 && stats.completed === stats.total
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-slate-100 text-slate-600',
+                },
+                {
+                  id: 'materials' as const,
+                  num: '3',
+                  label: 'Materials',
+                  Icon: Package,
+                  badge:
+                    materialSummary.itemCount > 0
+                      ? `${materialSummary.itemCount} · ${formatMaterialDeliveryPct(materialSummary.overallDeliveryPct)}`
+                      : '0',
+                  badgeTone:
+                    materialSummary.itemCount > 0 &&
+                    materialSummary.overallDeliveryPct >= 100
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-slate-100 text-slate-600',
+                },
+                {
+                  id: 'photos' as const,
+                  num: '4',
+                  label: 'Photos',
+                  Icon: Camera,
+                  badge: `${validDocCount}`,
+                  badgeTone: 'bg-slate-100 text-slate-600',
+                },
+              ].map(({ id, num, label, Icon, badge, badgeTone }) => {
+                const isSelected = activeSection === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    data-testid={`weekly-section-tab-${id}`}
+                    onClick={() => setActiveSection(id)}
+                    className={`flex items-center justify-between gap-1.5 min-w-0 px-2.5 py-2 rounded-lg border text-left transition cursor-pointer ${
+                      isSelected
+                        ? 'bg-sky-600 border-sky-600 text-white shadow-xs'
+                        : activeSection === 'all'
+                          ? 'bg-sky-50/40 border-sky-200/80 text-slate-800 hover:bg-sky-50'
+                          : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <Icon
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          isSelected ? 'text-white' : 'text-sky-600'
+                        }`}
+                      />
+                      <span className="text-xs font-semibold truncate">
+                        <span className="opacity-75 mr-1">{num}.</span>
+                        {label}
+                      </span>
+                    </span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[10px] font-bold tabular-nums shrink-0 ${
+                        isSelected
+                          ? 'bg-white/20 text-white'
+                          : badgeTone
+                      }`}
+                    >
+                      {badge}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Section 1: Reporting Week Details */}
-          <section className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+          {(activeSection === 'all' || activeSection === 'details') && (
+          <section
+            data-testid="weekly-section-panel-details"
+            className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden"
+          >
             <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
@@ -1704,25 +1865,34 @@ export function WeeklyProgressReportView({
               </div>
             </div>
           </section>
+          )}
 
           {/* Section 2: Activities for the Week (Per Day) */}
-          <WeeklyActivitiesPerDayEditor
-            activities={draft.activities}
-            weekStartDate={draft.weekStartDate}
-            weekEndDate={draft.weekEndDate}
-            matchingDailyLogCount={matchingDailyLogCount}
-            dailyLogs={project.dailyLogs}
-            foundations={project.foundations}
-            isVerticalMast={isVerticalMast}
-            verticalMastOverview={verticalMastOverview}
-            locationOptions={locationOptions}
-            onChangeActivities={(next) => patchDraft({ activities: next })}
-            onImportAllFromDailyLogs={handleImportActivitiesOnlyFromDailyLogs}
-            onImportDayFromDailyLogs={handleImportSingleDayFromDailyLogs}
-          />
+          {(activeSection === 'all' || activeSection === 'activities') && (
+            <div data-testid="weekly-section-panel-activities">
+              <WeeklyActivitiesPerDayEditor
+                activities={draft.activities}
+                weekStartDate={draft.weekStartDate}
+                weekEndDate={draft.weekEndDate}
+                matchingDailyLogCount={matchingDailyLogCount}
+                dailyLogs={project.dailyLogs}
+                foundations={project.foundations}
+                isVerticalMast={isVerticalMast}
+                verticalMastOverview={verticalMastOverview}
+                locationOptions={locationOptions}
+                onChangeActivities={(next) => patchDraft({ activities: next })}
+                onImportAllFromDailyLogs={handleImportActivitiesOnlyFromDailyLogs}
+                onImportDayFromDailyLogs={handleImportSingleDayFromDailyLogs}
+              />
+            </div>
+          )}
 
           {/* Section 3: Material Delivery Progress (Per Foundation) */}
-          <section className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+          {(activeSection === 'all' || activeSection === 'materials') && (
+          <section
+            data-testid="weekly-section-panel-materials"
+            className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden"
+          >
             <datalist id="weekly-foundation-material-suggestions">
               <option value="Portland Cement" />
               <option value="Washed Sand" />
@@ -2878,9 +3048,14 @@ export function WeeklyProgressReportView({
               </div>
             </div>
           </section>
+          )}
 
           {/* Section 4: Weekly Documentation & Photos */}
-          <section className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+          {(activeSection === 'all' || activeSection === 'photos') && (
+          <section
+            data-testid="weekly-section-panel-photos"
+            className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden"
+          >
             <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Camera className="w-4 h-4 text-sky-600" />
@@ -3118,6 +3293,51 @@ export function WeeklyProgressReportView({
               )}
             </div>
           </section>
+          )}
+
+          {/* Step Navigation between Sections (shown when focusing a single section) */}
+          {activeSection !== 'all' && (() => {
+            const idx = WEEKLY_SECTION_ORDER.indexOf(activeSection);
+            const labels: Record<Exclude<WeeklyReportSectionTab, 'all'>, string> = {
+              details: '1. Week & Plan',
+              activities: '2. Activities',
+              materials: '3. Materials',
+              photos: '4. Photos',
+            };
+            const prevId = idx > 0 ? WEEKLY_SECTION_ORDER[idx - 1] : null;
+            const nextId =
+              idx >= 0 && idx < WEEKLY_SECTION_ORDER.length - 1
+                ? WEEKLY_SECTION_ORDER[idx + 1]
+                : null;
+            return (
+              <div className="flex items-center justify-between gap-2">
+                {prevId ? (
+                  <button
+                    type="button"
+                    data-testid="weekly-section-prev-btn"
+                    onClick={() => setActiveSection(prevId)}
+                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span>{labels[prevId]}</span>
+                  </button>
+                ) : (
+                  <span />
+                )}
+                {nextId && (
+                  <button
+                    type="button"
+                    data-testid="weekly-section-next-btn"
+                    onClick={() => setActiveSection(nextId)}
+                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-xs font-semibold text-sky-800 transition cursor-pointer"
+                  >
+                    <span>Next: {labels[nextId]}</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Bottom Save Action Bar */}
           <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-2xs flex flex-wrap items-center justify-between gap-3">
@@ -3174,18 +3394,32 @@ export function WeeklyProgressReportView({
             </div>
           </div>
 
-          {/* Saved Weekly Reports History List */}
+          {/* Saved Weekly Reports History List (collapsible to keep mobile uncluttered) */}
           {sortedReports.length > 0 && (
             <section className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
-              <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/80 flex items-center justify-between gap-2">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                  Saved Weekly Progress Reports ({sortedReports.length})
-                </h3>
-                <span className="text-[11px] text-slate-500">
-                  Click any week to load or print
+              <button
+                type="button"
+                data-testid="toggle-saved-weekly-history"
+                onClick={() => setShowSavedHistory((prev) => !prev)}
+                aria-expanded={showSavedHistory}
+                className="w-full px-4 py-2.5 bg-slate-50/80 hover:bg-slate-100/80 flex items-center justify-between gap-2 text-left transition cursor-pointer"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 truncate">
+                    Saved Weekly Progress Reports ({sortedReports.length})
+                  </h3>
+                </div>
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-600 shrink-0">
+                  <span>{showSavedHistory ? 'Hide' : 'Show'}</span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform ${
+                      showSavedHistory ? 'rotate-180' : ''
+                    }`}
+                  />
                 </span>
-              </div>
-              <div className="divide-y divide-slate-100">
+              </button>
+              {showSavedHistory && (
+              <div className="divide-y divide-slate-100 border-t border-slate-200">
                 {sortedReports.map((item) => {
                   const itemStats = computeWeeklyActivityStats(item.activities);
                   const active = item.id === selectedReportId;
@@ -3241,6 +3475,7 @@ export function WeeklyProgressReportView({
                   );
                 })}
               </div>
+              )}
             </section>
           )}
         </div>

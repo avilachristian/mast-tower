@@ -356,7 +356,10 @@ export function sortWeeklyReportsNewestFirst(
 }
 
 export interface WeeklyActivityStats {
+  /** Number of unique activities (deduplicated by normalized description). */
   total: number;
+  /** Total non-empty activity rows across all days before deduplication. */
+  entryCount: number;
   completed: number;
   ongoing: number;
   pending: number;
@@ -364,27 +367,82 @@ export interface WeeklyActivityStats {
   completionPct: number;
 }
 
+function normalizeActivityKey(description: string | undefined): string {
+  return (description ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+const ACTIVITY_STATUS_PRIORITY: Record<WeeklyReportActivityStatus, number> = {
+  Completed: 4,
+  Delayed: 3,
+  Ongoing: 2,
+  Pending: 1,
+};
+
+/**
+ * Counts unique weekly activities by normalized description (case-insensitive,
+ * trimmed, collapsed whitespace) so recurring multi-day activities do not pad totals.
+ */
+export function countUniqueWeeklyActivities(
+  activities: readonly Pick<WeeklyReportActivityItem, 'description'>[] | undefined
+): number {
+  if (!activities || activities.length === 0) return 0;
+  const seen = new Set<string>();
+  for (const act of activities) {
+    const key = normalizeActivityKey(act.description);
+    if (key) seen.add(key);
+  }
+  return seen.size;
+}
+
 export function computeWeeklyActivityStats(
   activities: readonly WeeklyReportActivityItem[] | undefined
 ): WeeklyActivityStats {
   const valid = (activities ?? []).filter((a) => a.description.trim().length > 0);
+  const deduped = new Map<string, WeeklyReportActivityItem>();
+
+  for (const act of valid) {
+    const key = normalizeActivityKey(act.description);
+    const prev = deduped.get(key);
+    if (!prev) {
+      deduped.set(key, act);
+      continue;
+    }
+
+    const candDate = (act.date ?? '').trim();
+    const prevDate = (prev.date ?? '').trim();
+
+    if (candDate !== prevDate) {
+      if (candDate && (!prevDate || candDate > prevDate)) {
+        deduped.set(key, act);
+      }
+      continue;
+    }
+
+    const candRank = ACTIVITY_STATUS_PRIORITY[act.status] ?? 0;
+    const prevRank = ACTIVITY_STATUS_PRIORITY[prev.status] ?? 0;
+    if (candRank >= prevRank) {
+      deduped.set(key, act);
+    }
+  }
+
   let completed = 0;
   let ongoing = 0;
   let pending = 0;
   let delayed = 0;
 
-  for (const act of valid) {
+  for (const act of deduped.values()) {
     if (act.status === 'Completed') completed += 1;
     else if (act.status === 'Ongoing') ongoing += 1;
     else if (act.status === 'Delayed') delayed += 1;
     else pending += 1;
   }
 
-  const total = valid.length;
+  const total = deduped.size;
   const completionPct = total > 0 ? Math.round((completed / total) * 100) : 0;
 
   return {
     total,
+    entryCount: valid.length,
     completed,
     ongoing,
     pending,

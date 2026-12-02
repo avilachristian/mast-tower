@@ -18,6 +18,7 @@ import {
   computeWeeklyActivityStats,
   computeWeeklyMaterialDeliverySummary,
   countLookaheadActivities,
+  countUniqueWeeklyActivities,
   countUniqueWeeklyMaterials,
   createDefaultWeeklyReportDraft,
   findPrecedingWeeklyReportWithMaterials,
@@ -129,12 +130,44 @@ test('computeWeeklyActivityStats counts statuses and ignores blank rows', () => 
   ]);
   assert.deepEqual(stats, {
     total: 4,
+    entryCount: 4,
     completed: 2,
     ongoing: 1,
     pending: 0,
     delayed: 1,
     completionPct: 50,
   });
+
+  // Repeated multi-day activities with the same description deduplicate and adopt the latest day's status
+  const multiDay = computeWeeklyActivityStats([
+    { id: 'd1', date: '2026-11-30', description: 'Foundation Excavation', status: 'Ongoing' },
+    { id: 'd2', date: '2026-12-01', description: '  foundation   excavation ', status: 'Ongoing' },
+    { id: 'd3', date: '2026-12-02', description: 'Foundation Excavation', status: 'Completed' },
+    { id: 'd4', date: '2026-11-30', description: 'Rebar Fabrication', status: 'Ongoing' },
+    { id: 'd5', date: '2026-12-01', description: 'Rebar fabrication', status: 'Ongoing' },
+    { id: 'd6', date: '2026-12-02', description: 'Rebar Fabrication', status: 'Ongoing' },
+    { id: 'd7', date: '2026-12-01', description: 'Formwork Setup', status: 'Ongoing' },
+    { id: 'd8', date: '2026-12-02', description: 'Formwork Setup', status: 'Delayed' },
+  ]);
+
+  assert.deepEqual(multiDay, {
+    total: 3,
+    entryCount: 8,
+    completed: 1,
+    ongoing: 1,
+    pending: 0,
+    delayed: 1,
+    completionPct: 33,
+  });
+  assert.equal(
+    countUniqueWeeklyActivities([
+      { description: 'Foundation Excavation' },
+      { description: '  foundation  excavation' },
+      { description: 'Rebar Fabrication' },
+      { description: '   ' },
+    ]),
+    2
+  );
 });
 
 test('collectWeeklyEntriesFromDailyLogs excludes Sunday by default and includes Sunday when extendToSunday is true', () => {

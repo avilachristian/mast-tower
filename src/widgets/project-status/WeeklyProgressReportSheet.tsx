@@ -189,7 +189,10 @@ export function WeeklyProgressReportSheet({
         <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
           Weekly Activity Status
         </div>
-        <div className="font-semibold text-slate-900 tabular-nums mt-0.5">
+        <div
+          data-testid="sheet-activity-status-banner"
+          className="font-semibold text-slate-900 tabular-nums mt-0.5"
+        >
           {stats.total} Total ·{' '}
           <span className="text-emerald-700">{stats.completed} Done</span> ·{' '}
           <span className="text-sky-700">{stats.ongoing} Ongoing</span>
@@ -219,7 +222,10 @@ export function WeeklyProgressReportSheet({
       <div className="border-t-2 border-slate-900">
         <div className="px-3 py-1.5 bg-slate-100 border-b border-slate-900 font-bold uppercase text-xs flex flex-wrap items-center justify-between gap-2">
           <span>Activities for the Week — Week #{report.weekNumber}</span>
-          <span className="text-[11px] font-semibold text-slate-600 normal-case tabular-nums">
+          <span
+            data-testid="sheet-activity-summary-header"
+            className="text-[11px] font-semibold text-slate-600 normal-case tabular-nums"
+          >
             {stats.completed}/{stats.total} Completed ({stats.completionPct}%)
           </span>
         </div>
@@ -265,9 +271,7 @@ export function WeeklyProgressReportSheet({
               </tr>
             ) : hasDatedActivities ? (
               activityDayGroups.map((group) => {
-                const dayCompleted = group.items.filter(
-                  (a) => a.status === 'Completed'
-                ).length;
+                const dayStats = computeWeeklyActivityStats(group.items);
                 return (
                   <Fragment key={group.date || '__undated__'}>
                     <tr className="bg-slate-100/90 border-t border-b border-slate-900 break-inside-avoid">
@@ -283,9 +287,11 @@ export function WeeklyProgressReportSheet({
                         colSpan={2}
                         className="px-2.5 py-1.5 text-[10px] font-semibold text-slate-600 tabular-nums"
                       >
-                        {group.items.length}{' '}
-                        {group.items.length === 1 ? 'activity' : 'activities'}
-                        {dayCompleted > 0 ? ` · ${dayCompleted} Completed` : ''}
+                        {dayStats.total}{' '}
+                        {dayStats.total === 1 ? 'activity' : 'activities'}
+                        {dayStats.completed > 0
+                          ? ` · ${dayStats.completed} Completed`
+                          : ''}
                       </td>
                     </tr>
                     {group.items.map((act, idx) => {

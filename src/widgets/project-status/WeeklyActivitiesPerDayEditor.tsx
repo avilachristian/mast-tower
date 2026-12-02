@@ -321,7 +321,10 @@ export function WeeklyActivitiesPerDayEditor({
                 2. Activities for the Week (Per Day)
               </h3>
               {stats.total > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold text-slate-700 tabular-nums">
+                <span
+                  data-testid="weekly-activities-summary-badge"
+                  className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold text-slate-700 tabular-nums"
+                >
                   {dayGroups.length}{' '}
                   {dayGroups.length === 1 ? 'Day' : 'Days'} · {stats.total}{' '}
                   {stats.total === 1 ? 'Activity' : 'Activities'} ·{' '}
@@ -406,13 +409,9 @@ export function WeeklyActivitiesPerDayEditor({
         ) : (
           <div className="space-y-3">
             {dayGroups.map((group, dayIdx) => {
-              const filledCount = group.items.filter(
-                (i) => i.description.trim().length > 0
-              ).length;
-              const doneCount = group.items.filter(
-                (i) =>
-                  i.description.trim().length > 0 && i.status === 'Completed'
-              ).length;
+              const dayStats = computeWeeklyActivityStats(group.items);
+              const filledCount = dayStats.total;
+              const doneCount = dayStats.completed;
               const weekdayLabel = group.date
                 ? formatDateWithWeekday(group.date)
                 : 'General / Unscheduled';
