@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { Fragment, useMemo } from 'react';
 import {
   buildOverallProjectStatusReportData,
   formatDateWithWeekday,
@@ -15,6 +15,7 @@ import {
   computeWeeklyMaterialDeliverySummary,
   formatMaterialDeliveryPct,
   formatWeekRangeLabel,
+  groupWeeklyMaterialsByFoundation,
 } from '@/entities/project/weeklyReport';
 import type { MastSelectionTarget } from '@/shared/state/uiStore';
 import { OverallVerticalMastStatusSheet } from '@/widgets/mast-tower/OverallVerticalMastStatusSheet';
@@ -49,6 +50,7 @@ export function WeeklyProgressReportSheet({
   onSelectMastTarget,
   clientSafe = false,
   showMaterialDelivery,
+  showIndividualFoundationStatus,
 }: {
   project: MastProjectState;
   report: WeeklyProgressReportEntry;
@@ -57,10 +59,15 @@ export function WeeklyProgressReportSheet({
   clientSafe?: boolean;
   /** Overrides report.showMaterialDeliveryOnPrint when explicitly passed (e.g. live PDF print modal toggle). */
   showMaterialDelivery?: boolean;
+  /** Overrides report.showIndividualFoundationStatusOnPrint when explicitly passed (e.g. live PDF print modal toggle). */
+  showIndividualFoundationStatus?: boolean;
 }) {
   const isVerticalMast = project.projectType === 'vertical_mast';
   const includeMaterialDelivery =
     showMaterialDelivery ?? report.showMaterialDeliveryOnPrint !== false;
+  const includeIndividualFoundationStatus =
+    showIndividualFoundationStatus ??
+    report.showIndividualFoundationStatusOnPrint !== false;
 
   const overallProgressPct = useMemo(() => {
     if (isVerticalMast) {
@@ -92,6 +99,21 @@ export function WeeklyProgressReportSheet({
           (Number(m.siteQty) || 0) > 0
       ),
     [report.materialDeliveryItems]
+  );
+
+  const materialGroups = useMemo(
+    () => groupWeeklyMaterialsByFoundation(validMaterialItems, project.foundations),
+    [validMaterialItems, project.foundations]
+  );
+
+  const hasFoundationMaterialGroups = useMemo(
+    () => materialGroups.some((g) => g.foundationId.length > 0),
+    [materialGroups]
+  );
+
+  const foundationMaterialGroupCount = useMemo(
+    () => materialGroups.filter((g) => g.foundationId.length > 0).length,
+    [materialGroups]
   );
 
   const materialSummary = useMemo(
@@ -265,8 +287,21 @@ export function WeeklyProgressReportSheet({
       {includeMaterialDelivery && (
         <div className="border-t-2 border-slate-900">
           <div className="px-3 py-1.5 bg-slate-100 border-b border-slate-900 font-bold uppercase text-xs flex flex-wrap items-center justify-between gap-2">
-            <span>Material Delivery Progress — Week #{report.weekNumber}</span>
+            <span>
+              Material Delivery Progress
+              {hasFoundationMaterialGroups ? ' by Foundation' : ''} — Week #
+              {report.weekNumber}
+            </span>
             <span className="text-[11px] font-semibold text-slate-600 normal-case tabular-nums">
+              {foundationMaterialGroupCount > 0 && (
+                <>
+                  {foundationMaterialGroupCount}{' '}
+                  {foundationMaterialGroupCount === 1
+                    ? 'Foundation'
+                    : 'Foundations'}{' '}
+                  ·{' '}
+                </>
+              )}
               {materialSummary.itemCount}{' '}
               {materialSummary.itemCount === 1 ? 'Material' : 'Materials'} · Overall Site Delivery:{' '}
               <strong className="text-slate-900">
@@ -300,6 +335,90 @@ export function WeeklyProgressReportSheet({
                     No material delivery progress recorded for this reporting period.
                   </td>
                 </tr>
+              ) : hasFoundationMaterialGroups ? (
+                materialGroups.map((group) => {
+                  const groupPct = group.summary.overallDeliveryPct;
+                  const groupBarWidth = Math.min(100, Math.max(0, groupPct));
+                  const groupBarColor =
+                    groupPct >= 100
+                      ? 'bg-emerald-700'
+                      : groupPct >= 50
+                        ? 'bg-sky-700'
+                        : 'bg-amber-600';
+                  return (
+                    <Fragment key={group.foundationId || '__general__'}>
+                      <tr className="bg-slate-100/90 border-t border-b border-slate-900 break-inside-avoid">
+                        <td
+                          colSpan={2}
+                          className="px-2.5 py-1.5 border-r border-slate-900 font-bold text-slate-900 text-[11px]"
+                        >
+                          <span>{group.label}</span>
+                          {group.sublabel && (
+                            <span className="ml-1.5 font-normal text-[10px] text-slate-600">
+                              — {group.sublabel}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-2 py-1.5 border-r border-slate-900">
+                          <div className="flex items-center gap-2">
+                            <div className="flex-1 h-2 bg-slate-300 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full ${groupBarColor}`}
+                                style={{ width: `${groupBarWidth}%` }}
+                              />
+                            </div>
+                            <span className="font-bold text-[10.5px] text-slate-900 tabular-nums w-11 text-right">
+                              {formatMaterialDeliveryPct(groupPct)}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-2 py-1.5 text-[10px] font-semibold text-slate-600 tabular-nums">
+                          {group.items.length}{' '}
+                          {group.items.length === 1 ? 'material' : 'materials'}
+                        </td>
+                      </tr>
+                      {group.items.map((mat, idx) => {
+                        const pct = computeMaterialDeliveryPct(
+                          mat.estimatedRequiredQty,
+                          mat.siteQty
+                        );
+                        const barWidth = Math.min(100, Math.max(0, pct));
+                        const barColor =
+                          pct >= 100
+                            ? 'bg-emerald-600'
+                            : pct >= 50
+                              ? 'bg-sky-600'
+                              : 'bg-amber-500';
+                        return (
+                          <tr key={mat.id} className="break-inside-avoid">
+                            <td className="px-2 py-1.5 border-r border-slate-900 text-center font-bold text-slate-600 tabular-nums">
+                              {idx + 1}
+                            </td>
+                            <td className="px-2 py-1.5 border-r border-slate-900 font-semibold text-slate-900">
+                              {mat.materialName.trim() || 'Material Item'}
+                            </td>
+                            <td className="px-2 py-1.5 border-r border-slate-900">
+                              <div className="flex items-center gap-2">
+                                <div className="flex-1 h-2.5 bg-slate-200 rounded-full overflow-hidden">
+                                  <div
+                                    className={`h-full ${barColor}`}
+                                    style={{ width: `${barWidth}%` }}
+                                  />
+                                </div>
+                                <span className="font-bold text-[10.5px] text-slate-900 tabular-nums w-11 text-right">
+                                  {formatMaterialDeliveryPct(pct)}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="px-2 py-1.5 text-[10.5px] text-slate-700">
+                              {mat.remarks?.trim() || '—'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </Fragment>
+                  );
+                })
               ) : (
                 validMaterialItems.map((mat, idx) => {
                   const pct = computeMaterialDeliveryPct(
@@ -373,6 +492,9 @@ export function WeeklyProgressReportSheet({
                     </div>
                   </td>
                   <td className="px-2 py-1.5 text-[10px] font-medium text-slate-600">
+                    {foundationMaterialGroupCount > 0
+                      ? `${foundationMaterialGroupCount} ${foundationMaterialGroupCount === 1 ? 'foundation' : 'foundations'} · `
+                      : ''}
                     {materialSummary.itemCount}{' '}
                     {materialSummary.itemCount === 1 ? 'material tracked' : 'materials tracked'}
                   </td>
@@ -492,6 +614,7 @@ export function WeeklyProgressReportSheet({
       preparedByOverride={report.preparedBy?.trim() || undefined}
       topBanner={topBanner}
       additionalSections={additionalSections}
+      showIndividualFoundationStatus={includeIndividualFoundationStatus}
     />
   );
 }

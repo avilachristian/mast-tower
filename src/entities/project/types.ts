@@ -617,6 +617,8 @@ export interface WeeklyReportDocumentationItem {
 
 export interface WeeklyReportMaterialDeliveryItem {
   id: string;
+  /** Optional foundation pad ID (e.g. "PF-0", "I-A1"). Omitted/empty means General / Site Wide. */
+  foundationId?: string;
   materialName: string;
   unit?: string;
   estimatedRequiredQty: number;
@@ -647,6 +649,8 @@ export interface WeeklyProgressReportEntry {
   materialDeliveryNotes?: string;
   /** Controls whether Material Delivery Progress is included in PDF / Print output (defaults to true). */
   showMaterialDeliveryOnPrint?: boolean;
+  /** Controls whether the Individual Status of Each Foundation table is included in PDF / Print output (defaults to true). */
+  showIndividualFoundationStatusOnPrint?: boolean;
   documentationItems: WeeklyReportDocumentationItem[];
   createdAt: string;
   updatedAt: string;

@@ -21,6 +21,7 @@ export function OverallProjectStatusSheet({
   preparedByOverride,
   topBanner,
   additionalSections,
+  showIndividualFoundationStatus = true,
 }: {
   project: MastProjectState;
   onSelectFoundation?: (id: string) => void;
@@ -31,6 +32,7 @@ export function OverallProjectStatusSheet({
   preparedByOverride?: string;
   topBanner?: ReactNode;
   additionalSections?: ReactNode;
+  showIndividualFoundationStatus?: boolean;
 }) {
   const overview = useMemo(
     () => buildOverallProjectStatusReportData(project),
@@ -65,7 +67,11 @@ export function OverallProjectStatusSheet({
       {/* Framed Overall Layout + Summary Grid */}
       <div className="border-2 border-slate-900 bg-white text-xs">
         {topBanner}
-        <div className="grid grid-cols-12 border-b-2 border-slate-900">
+        <div
+          className={`grid grid-cols-12 ${
+            showIndividualFoundationStatus ? 'border-b-2 border-slate-900' : ''
+          }`}
+        >
           {/* Left: Overall 2D Color-Coded Foundation Layout */}
           <div className="col-span-12 md:col-span-7 pdf-desktop:col-span-7 print:col-span-7 border-b-2 md:border-b-0 md:border-r-2 pdf-desktop:border-b-0 pdf-desktop:border-r-2 print:border-b-0 print:border-r-2 border-slate-900 flex flex-col p-1.5">
             <div className="text-[11px] font-bold text-slate-700 text-center py-0.5 shrink-0 uppercase tracking-wide">
@@ -192,100 +198,102 @@ export function OverallProjectStatusSheet({
         </div>
 
         {/* Lower Section: Individual Status of Each Foundation */}
-        <div>
-          <div className="px-3 py-1.5 bg-slate-100 border-b border-slate-900 font-bold uppercase text-xs flex flex-wrap items-center justify-between gap-2">
-            <span>Individual Status of Each Foundation</span>
-            <span className="text-[11px] font-semibold text-slate-600 normal-case">
-              {metrics.totalFoundations} Foundations Total · {metrics.completedCount} Completed ·{' '}
-              {metrics.overallProgressPct}% Overall
-            </span>
-          </div>
+        {showIndividualFoundationStatus && (
+          <div>
+            <div className="px-3 py-1.5 bg-slate-100 border-b border-slate-900 font-bold uppercase text-xs flex flex-wrap items-center justify-between gap-2">
+              <span>Individual Status of Each Foundation</span>
+              <span className="text-[11px] font-semibold text-slate-600 normal-case">
+                {metrics.totalFoundations} Foundations Total · {metrics.completedCount} Completed ·{' '}
+                {metrics.overallProgressPct}% Overall
+              </span>
+            </div>
 
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-900 bg-slate-50 text-[10.5px] font-bold uppercase text-slate-800">
-                <th className="px-2 py-1.5 border-r border-slate-900 w-16">Pad ID</th>
-                <th className="px-2 py-1.5 border-r border-slate-900">Foundation &amp; Sector</th>
-                <th className="px-2 py-1.5 border-r border-slate-900 w-32">Size &amp; Vol.</th>
-                <th className="px-2 py-1.5 border-r border-slate-900 text-center w-20">
-                  Tasks
-                </th>
-                <th className="px-2 py-1.5 border-r border-slate-900">Current Status</th>
-                <th className="px-2 py-1.5 border-r border-slate-900 text-center w-16">
-                  Progress
-                </th>
-                <th
-                  className={`px-2 py-1.5 ${clientSafe ? '' : 'border-r border-slate-900'} w-36`}
-                >
-                  Pour / Done Date
-                </th>
-                {!clientSafe && <th className="px-2 py-1.5">Remarks / Notes</th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-300 text-[11px]">
-              {foundationRows.map((row) => {
-                const dateDisplay = row.completedDate
-                  ? `Done: ${formatDateWithWeekday(row.completedDate)}`
-                  : row.pourDate
-                    ? `Pour: ${formatDateWithWeekday(row.pourDate)}`
-                    : '—';
-                return (
-                  <tr
-                    key={row.id}
-                    className={
-                      onSelectFoundation
-                        ? 'hover:bg-sky-50/50 cursor-pointer'
-                        : undefined
-                    }
-                    onClick={() => onSelectFoundation?.(row.id)}
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-900 bg-slate-50 text-[10.5px] font-bold uppercase text-slate-800">
+                  <th className="px-2 py-1.5 border-r border-slate-900 w-16">Pad ID</th>
+                  <th className="px-2 py-1.5 border-r border-slate-900">Foundation &amp; Sector</th>
+                  <th className="px-2 py-1.5 border-r border-slate-900 w-32">Size &amp; Vol.</th>
+                  <th className="px-2 py-1.5 border-r border-slate-900 text-center w-20">
+                    Tasks
+                  </th>
+                  <th className="px-2 py-1.5 border-r border-slate-900">Current Status</th>
+                  <th className="px-2 py-1.5 border-r border-slate-900 text-center w-16">
+                    Progress
+                  </th>
+                  <th
+                    className={`px-2 py-1.5 ${clientSafe ? '' : 'border-r border-slate-900'} w-36`}
                   >
-                    <td className="px-2 py-1.5 border-r border-slate-900 font-bold text-slate-900 whitespace-nowrap">
-                      {row.id}
-                    </td>
-                    <td className="px-2 py-1.5 border-r border-slate-900">
-                      <div className="font-semibold text-slate-900">{row.typeLabel}</div>
-                      <div className="text-[10px] text-slate-500">{row.sectorLabel}</div>
-                    </td>
-                    <td className="px-2 py-1.5 border-r border-slate-900 tabular-nums">
-                      <div className="font-medium text-slate-900">{row.sizeLabel}</div>
-                      <div className="text-[10px] text-slate-500">
-                        {row.totalVolumeCuM.toFixed(2)} m³ total
-                      </div>
-                    </td>
-                    <td className="px-2 py-1.5 border-r border-slate-900 text-center font-semibold tabular-nums text-slate-800">
-                      {row.completedSteps}/{row.totalSteps}
-                    </td>
-                    <td className="px-2 py-1.5 border-r border-slate-900">
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
-                        <span
-                          className="w-2.5 h-2.5 rounded-xs border border-slate-700 shrink-0"
-                          style={{
-                            backgroundColor: row.statusColor,
-                            opacity: row.status === 'not_started' ? 0.3 : 0.9,
-                          }}
-                        />
-                        <span>{row.statusLabel}</span>
-                      </span>
-                    </td>
-                    <td className="px-2 py-1.5 border-r border-slate-900 text-center font-bold tabular-nums text-slate-900">
-                      {row.progressPct}%
-                    </td>
-                    <td
-                      className={`px-2 py-1.5 ${clientSafe ? '' : 'border-r border-slate-900'} text-[10px] text-slate-700`}
+                    Pour / Done Date
+                  </th>
+                  {!clientSafe && <th className="px-2 py-1.5">Remarks / Notes</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-300 text-[11px]">
+                {foundationRows.map((row) => {
+                  const dateDisplay = row.completedDate
+                    ? `Done: ${formatDateWithWeekday(row.completedDate)}`
+                    : row.pourDate
+                      ? `Pour: ${formatDateWithWeekday(row.pourDate)}`
+                      : '—';
+                  return (
+                    <tr
+                      key={row.id}
+                      className={
+                        onSelectFoundation
+                          ? 'hover:bg-sky-50/50 cursor-pointer'
+                          : undefined
+                      }
+                      onClick={() => onSelectFoundation?.(row.id)}
                     >
-                      {dateDisplay}
-                    </td>
-                    {!clientSafe && (
-                      <td className="px-2 py-1.5 text-[10.5px] text-slate-700">
-                        {row.notes.trim() || '—'}
+                      <td className="px-2 py-1.5 border-r border-slate-900 font-bold text-slate-900 whitespace-nowrap">
+                        {row.id}
                       </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                      <td className="px-2 py-1.5 border-r border-slate-900">
+                        <div className="font-semibold text-slate-900">{row.typeLabel}</div>
+                        <div className="text-[10px] text-slate-500">{row.sectorLabel}</div>
+                      </td>
+                      <td className="px-2 py-1.5 border-r border-slate-900 tabular-nums">
+                        <div className="font-medium text-slate-900">{row.sizeLabel}</div>
+                        <div className="text-[10px] text-slate-500">
+                          {row.totalVolumeCuM.toFixed(2)} m³ total
+                        </div>
+                      </td>
+                      <td className="px-2 py-1.5 border-r border-slate-900 text-center font-semibold tabular-nums text-slate-800">
+                        {row.completedSteps}/{row.totalSteps}
+                      </td>
+                      <td className="px-2 py-1.5 border-r border-slate-900">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
+                          <span
+                            className="w-2.5 h-2.5 rounded-xs border border-slate-700 shrink-0"
+                            style={{
+                              backgroundColor: row.statusColor,
+                              opacity: row.status === 'not_started' ? 0.3 : 0.9,
+                            }}
+                          />
+                          <span>{row.statusLabel}</span>
+                        </span>
+                      </td>
+                      <td className="px-2 py-1.5 border-r border-slate-900 text-center font-bold tabular-nums text-slate-900">
+                        {row.progressPct}%
+                      </td>
+                      <td
+                        className={`px-2 py-1.5 ${clientSafe ? '' : 'border-r border-slate-900'} text-[10px] text-slate-700`}
+                      >
+                        {dateDisplay}
+                      </td>
+                      {!clientSafe && (
+                        <td className="px-2 py-1.5 text-[10.5px] text-slate-700">
+                          {row.notes.trim() || '—'}
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
 
         {additionalSections}
       </div>

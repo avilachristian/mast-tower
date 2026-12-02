@@ -1,7 +1,9 @@
 import { formatDateWithWeekday, todayLocalIso } from '../../shared/lib/dateUtils';
 import { computeCentralMaterialStatuses } from './haulingInventory';
+import { FOUNDATION_SPECS, resolveFoundationSpec } from './foundationSpecs';
 import type {
   DailyActivityLogEntry,
+  FoundationRecord,
   MastProjectState,
   WeekStartDay,
   WeeklyProgressReportEntry,
@@ -426,10 +428,12 @@ export function createEmptyWeeklyDocumentation(
 
 export function createEmptyWeeklyMaterialDelivery(
   materialName = '',
-  unit = 'bags'
+  unit = 'bags',
+  foundationId?: string
 ): WeeklyReportMaterialDeliveryItem {
   return {
     id: `wmat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    foundationId: foundationId?.trim() || undefined,
     materialName,
     unit,
     estimatedRequiredQty: 0,
@@ -437,6 +441,128 @@ export function createEmptyWeeklyMaterialDelivery(
     siteQty: 0,
     remarks: '',
   };
+}
+
+/**
+ * Generates standard foundation materials (Cement, Sand, Gravel, Rebars) pre-populated
+ * with engineering estimated required quantities for a specific foundation.
+ */
+export function buildFoundationStandardMaterials(
+  foundation: Pick<FoundationRecord, 'id' | 'type' | 'customSpecs'>
+): WeeklyReportMaterialDeliveryItem[] {
+  const spec = resolveFoundationSpec(foundation.type, foundation.customSpecs);
+  const stamp = Date.now().toString(36);
+  const totalRebars = spec.rebarM02Count + spec.rebarM26Count;
+
+  return [
+    {
+      id: `wmat-${foundation.id}-cement-${stamp}`,
+      foundationId: foundation.id,
+      materialName: 'Portland Cement',
+      unit: 'bags',
+      estimatedRequiredQty: spec.cementBags,
+      stockyardQty: 0,
+      siteQty: 0,
+      remarks: '',
+    },
+    {
+      id: `wmat-${foundation.id}-sand-${stamp}`,
+      foundationId: foundation.id,
+      materialName: 'Washed Sand',
+      unit: 'bags',
+      estimatedRequiredQty: spec.sandBags,
+      stockyardQty: 0,
+      siteQty: 0,
+      remarks: '',
+    },
+    {
+      id: `wmat-${foundation.id}-gravel-${stamp}`,
+      foundationId: foundation.id,
+      materialName: 'Crushed Gravel',
+      unit: 'bags',
+      estimatedRequiredQty: spec.gravelBags,
+      stockyardQty: 0,
+      siteQty: 0,
+      remarks: '',
+    },
+    {
+      id: `wmat-${foundation.id}-rebars-${stamp}`,
+      foundationId: foundation.id,
+      materialName: 'Rebars',
+      unit: 'pcs',
+      estimatedRequiredQty: totalRebars,
+      stockyardQty: 0,
+      siteQty: 0,
+      remarks: '',
+    },
+  ];
+}
+
+export interface WeeklyFoundationMaterialGroup {
+  /** Foundation pad ID (e.g. "PF-0"), or "" for General / Site Wide items. */
+  foundationId: string;
+  label: string;
+  sublabel?: string;
+  items: WeeklyReportMaterialDeliveryItem[];
+  summary: WeeklyMaterialDeliverySummary;
+}
+
+/**
+ * Groups weekly material delivery rows by foundationId in project foundation order,
+ * computing per-foundation delivery progress summaries.
+ */
+export function groupWeeklyMaterialsByFoundation(
+  items: readonly WeeklyReportMaterialDeliveryItem[] | undefined,
+  foundations?: readonly Pick<FoundationRecord, 'id' | 'type' | 'sector'>[],
+  options?: { includeEmpty?: boolean }
+): WeeklyFoundationMaterialGroup[] {
+  const source = options?.includeEmpty
+    ? [...(items ?? [])]
+    : (items ?? []).filter(
+        (m) =>
+          m.materialName.trim().length > 0 ||
+          (Number(m.estimatedRequiredQty) || 0) > 0 ||
+          (Number(m.stockyardQty) || 0) > 0 ||
+          (Number(m.siteQty) || 0) > 0
+      );
+
+  if (source.length === 0) return [];
+
+  const buckets = new Map<string, WeeklyReportMaterialDeliveryItem[]>();
+  for (const item of source) {
+    const key = item.foundationId?.trim() || '';
+    const list = buckets.get(key);
+    if (list) list.push(item);
+    else buckets.set(key, [item]);
+  }
+
+  const foundationMap = new Map(
+    (foundations ?? []).map((f, idx) => [f.id, { foundation: f, order: idx }])
+  );
+
+  const orderedKeys = [...buckets.keys()].sort((a, b) => {
+    if (a === '' && b !== '') return 1;
+    if (b === '' && a !== '') return -1;
+    const metaA = foundationMap.get(a);
+    const metaB = foundationMap.get(b);
+    if (metaA && metaB) return metaA.order - metaB.order;
+    if (metaA) return -1;
+    if (metaB) return 1;
+    return a.localeCompare(b);
+  });
+
+  return orderedKeys.map((key) => {
+    const groupItems = buckets.get(key) ?? [];
+    const meta = key ? foundationMap.get(key) : undefined;
+    const typeLabel = meta ? FOUNDATION_SPECS[meta.foundation.type]?.label : undefined;
+    return {
+      foundationId: key,
+      label: key || 'General / Site Wide',
+      sublabel: typeLabel,
+      items: groupItems,
+      summary: computeWeeklyMaterialDeliverySummary(groupItems),
+    };
+  });
 }
 
 /**
@@ -566,6 +692,7 @@ export function createDefaultWeeklyReportDraft(
     materialDeliveryItems: [],
     materialDeliveryNotes: '',
     showMaterialDeliveryOnPrint: true,
+    showIndividualFoundationStatusOnPrint: true,
     documentationItems: [],
   };
 }

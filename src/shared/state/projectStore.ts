@@ -2172,6 +2172,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         extendToSunday: Boolean(entry.extendToSunday),
         materialDeliveryNotes: entry.materialDeliveryNotes?.trim() || undefined,
         showMaterialDeliveryOnPrint: entry.showMaterialDeliveryOnPrint !== false,
+        showIndividualFoundationStatusOnPrint:
+          entry.showIndividualFoundationStatusOnPrint !== false,
         activities: (entry.activities ?? []).map((a) => ({
           ...a,
           location: a.location?.trim() || undefined,
@@ -2180,6 +2182,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         })),
         materialDeliveryItems: (entry.materialDeliveryItems ?? []).map((m) => ({
           ...m,
+          foundationId: m.foundationId?.trim() || undefined,
           materialName: m.materialName.trim(),
           unit: m.unit?.trim() || undefined,
           estimatedRequiredQty: Math.max(0, Number(m.estimatedRequiredQty) || 0),
@@ -2246,6 +2249,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
                 ? {
                     materialDeliveryItems: patch.materialDeliveryItems.map((m) => ({
                       ...m,
+                      foundationId: m.foundationId?.trim() || undefined,
                       materialName: m.materialName.trim(),
                       unit: m.unit?.trim() || undefined,
                       estimatedRequiredQty: Math.max(0, Number(m.estimatedRequiredQty) || 0),

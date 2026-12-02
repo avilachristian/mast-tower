@@ -4,6 +4,7 @@ import {
   adjustWeekDatesOnEndChange,
   adjustWeekDatesOnStartChange,
   adjustWeekDatesOnStartDayChange,
+  buildFoundationStandardMaterials,
   collectWeeklyEntriesFromDailyLogs,
   computeMaterialDeliveryPct,
   computeWeeklyActivityStats,
@@ -15,6 +16,7 @@ import {
   getNextWeeklyReportNumber,
   getSaturdayOfWeek,
   getWeekMaxEndDate,
+  groupWeeklyMaterialsByFoundation,
   sortWeeklyReportsNewestFirst,
   validateWeeklyReportDraft,
 } from './weeklyReport';
@@ -473,6 +475,78 @@ test('custom weekStartDay supports Tuesday, Wednesday, and Sunday starts without
   assert.equal(tueDraft.weekStartDate, '2026-11-24');
   assert.equal(tueDraft.weekEndDate, '2026-11-30');
   assert.equal(tueDraft.extendToSunday, true);
+  assert.equal(tueDraft.showIndividualFoundationStatusOnPrint, true);
 });
+
+test('buildFoundationStandardMaterials and groupWeeklyMaterialsByFoundation track per-foundation material delivery progress', () => {
+  const pf0Standard = buildFoundationStandardMaterials({
+    id: 'PF-0',
+    type: 'principal',
+  });
+  assert.equal(pf0Standard.length, 4);
+  assert.deepEqual(
+    pf0Standard.map((m) => m.materialName),
+    ['Portland Cement', 'Washed Sand', 'Crushed Gravel', 'Rebars']
+  );
+  assert.ok(pf0Standard.every((m) => m.foundationId === 'PF-0'));
+  assert.ok(pf0Standard.every((m) => m.estimatedRequiredQty > 0));
+
+  const groups = groupWeeklyMaterialsByFoundation(
+    [
+      {
+        id: 'm-ia1-1',
+        foundationId: 'I-A1',
+        materialName: 'Portland Cement',
+        unit: 'bags',
+        estimatedRequiredQty: 100,
+        stockyardQty: 20,
+        siteQty: 50,
+      },
+      {
+        id: 'm-gen-1',
+        materialName: 'Tie Wire',
+        unit: 'rolls',
+        estimatedRequiredQty: 10,
+        stockyardQty: 5,
+        siteQty: 10,
+      },
+      {
+        id: 'm-pf0-1',
+        foundationId: 'PF-0',
+        materialName: 'Portland Cement',
+        unit: 'bags',
+        estimatedRequiredQty: 80,
+        stockyardQty: 0,
+        siteQty: 80,
+      },
+      {
+        id: 'm-pf0-2',
+        foundationId: 'PF-0',
+        materialName: 'Rebars',
+        unit: 'pcs',
+        estimatedRequiredQty: 20,
+        stockyardQty: 10,
+        siteQty: 10,
+      },
+    ],
+    [
+      { id: 'PF-0', type: 'principal', sector: 'CENTER' },
+      { id: 'I-A1', type: 'anchor_a', sector: 'I' },
+    ]
+  );
+
+  // Ordered by project foundation order, with General / Site Wide last
+  assert.deepEqual(
+    groups.map((g) => g.foundationId),
+    ['PF-0', 'I-A1', '']
+  );
+  assert.equal(groups[0].items.length, 2);
+  assert.equal(groups[0].summary.overallDeliveryPct, 90); // (80+10) / (80+20)
+  assert.equal(groups[1].items.length, 1);
+  assert.equal(groups[1].summary.overallDeliveryPct, 50); // 50 / 100
+  assert.equal(groups[2].label, 'General / Site Wide');
+  assert.equal(groups[2].summary.overallDeliveryPct, 100);
+});
+
 
 

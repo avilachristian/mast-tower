@@ -10,6 +10,7 @@ import {
   Eye,
   FileDown,
   ImagePlus,
+  Layers,
   Loader2,
   Package,
   Pencil,
@@ -19,6 +20,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { formatDateWithWeekday } from '@/entities/project/calculations';
+import { FOUNDATION_SPECS } from '@/entities/project/mast2Baseline';
 import type {
   MastProjectState,
   WeekStartDay,
@@ -33,6 +35,7 @@ import {
   WEEKLY_ACTIVITY_STATUS_OPTIONS,
   WEEK_START_DAY_OPTIONS,
   adjustWeekDatesOnStartDayChange,
+  buildFoundationStandardMaterials,
   buildMaterialDeliveryItemsFromProject,
   collectWeeklyEntriesFromDailyLogs,
   computeMaterialDeliveryPct,
@@ -49,9 +52,11 @@ import {
   getWeekMaxEndDate,
   getWeekMaxEndWeekday,
   getWeekdayShortLabel,
+  groupWeeklyMaterialsByFoundation,
   resolveWeekStartDay,
   sortWeeklyReportsNewestFirst,
   validateWeeklyReportDraft,
+  type WeeklyFoundationMaterialGroup,
 } from '@/entities/project/weeklyReport';
 import { uploadOrStageProjectImage } from '@/shared/lib/imageUpload';
 import { useAuthStore } from '@/shared/state/authStore';
@@ -93,6 +98,8 @@ function toDraft(entry: WeeklyProgressReportEntry): WeeklyReportDraft {
     })),
     materialDeliveryNotes: entry.materialDeliveryNotes ?? '',
     showMaterialDeliveryOnPrint: entry.showMaterialDeliveryOnPrint !== false,
+    showIndividualFoundationStatusOnPrint:
+      entry.showIndividualFoundationStatusOnPrint !== false,
     documentationItems: entry.documentationItems.map((d) => ({ ...d })),
   };
 }
@@ -141,6 +148,8 @@ export function WeeklyProgressReportView({
   const [isSyncingSave, setIsSyncingSave] = useState(false);
   const [mode, setMode] = useState<'edit' | 'preview'>('edit');
   const [uploadingDocIdx, setUploadingDocIdx] = useState<number | null>(null);
+  const [selectedMaterialFoundation, setSelectedMaterialFoundation] =
+    useState<string>('__all__');
   const validationBannerRef = useRef<HTMLDivElement>(null);
 
   // Reset editor selection cleanly when switching active projects
@@ -213,6 +222,27 @@ export function WeeklyProgressReportView({
     () => computeWeeklyMaterialDeliverySummary(draft.materialDeliveryItems),
     [draft.materialDeliveryItems]
   );
+
+  const materialGroupsAll = useMemo(
+    () =>
+      groupWeeklyMaterialsByFoundation(
+        draft.materialDeliveryItems,
+        project.foundations,
+        { includeEmpty: true }
+      ),
+    [draft.materialDeliveryItems, project.foundations]
+  );
+
+  const foundationMaterialStatsMap = useMemo(() => {
+    const map = new Map<string, { count: number; pct: number }>();
+    for (const group of materialGroupsAll) {
+      map.set(group.foundationId, {
+        count: group.items.length,
+        pct: group.summary.overallDeliveryPct,
+      });
+    }
+    return map;
+  }, [materialGroupsAll]);
 
   const maxEndWeekdayShort = getWeekdayShortLabel(
     getWeekMaxEndWeekday(effectiveWeekStartDay, Boolean(draft.extendToSunday))
@@ -340,6 +370,8 @@ export function WeeklyProgressReportView({
       weekStartDay: effectiveWeekStartDay,
       extendToSunday: Boolean(draft.extendToSunday),
       showMaterialDeliveryOnPrint: draft.showMaterialDeliveryOnPrint !== false,
+      showIndividualFoundationStatusOnPrint:
+        draft.showIndividualFoundationStatusOnPrint !== false,
       title: draft.title?.trim() || `Week ${draft.weekNumber} Progress Report`,
       preparedBy: draft.preparedBy?.trim() || '',
       summaryNotes: draft.summaryNotes?.trim() || '',
@@ -570,31 +602,78 @@ export function WeeklyProgressReportView({
     }
   };
 
-  // Material delivery row handlers
-  const handleAddMaterialRow = () => {
+  // Material delivery row handlers (per-foundation aware)
+  const handleAddMaterialRow = (targetFoundationId?: string) => {
+    let resolvedFoundationId: string | undefined;
+    if (targetFoundationId !== undefined) {
+      resolvedFoundationId = targetFoundationId.trim() || undefined;
+    } else if (
+      selectedMaterialFoundation !== '__all__' &&
+      selectedMaterialFoundation !== '__general__'
+    ) {
+      resolvedFoundationId = selectedMaterialFoundation;
+    } else if (
+      selectedMaterialFoundation === '__all__' &&
+      project.foundations.length > 0
+    ) {
+      resolvedFoundationId = project.foundations[0].id;
+      setSelectedMaterialFoundation(project.foundations[0].id);
+    } else {
+      resolvedFoundationId = undefined;
+    }
+
     patchDraft({
       materialDeliveryItems: [
         ...(draft.materialDeliveryItems ?? []),
-        createEmptyWeeklyMaterialDelivery(),
+        createEmptyWeeklyMaterialDelivery('', 'bags', resolvedFoundationId),
       ],
     });
   };
 
-  const handleUpdateMaterialRow = (
-    idx: number,
+  const handleAddStandardFoundationMaterials = (foundationId: string) => {
+    const foundation = project.foundations.find((f) => f.id === foundationId);
+    if (!foundation) return;
+    const standard = buildFoundationStandardMaterials(foundation);
+    const existing = draft.materialDeliveryItems ?? [];
+    const existingForPad = new Set(
+      existing
+        .filter((m) => (m.foundationId?.trim() || '') === foundationId)
+        .map((m) => m.materialName.trim().toLowerCase())
+    );
+    const toAdd = standard.filter(
+      (m) => !existingForPad.has(m.materialName.trim().toLowerCase())
+    );
+    if (toAdd.length === 0) {
+      pushToast({
+        tone: 'info',
+        message: `Standard materials (Cement, Sand, Gravel, Rebars) are already added for ${foundationId}.`,
+      });
+      return;
+    }
+    patchDraft({
+      materialDeliveryItems: [...existing, ...toAdd],
+    });
+    pushToast({
+      tone: 'success',
+      message: `Added ${toAdd.length} standard ${toAdd.length === 1 ? 'material' : 'materials'} for ${foundationId}.`,
+    });
+  };
+
+  const handleUpdateMaterialById = (
+    id: string,
     patch: Partial<WeeklyReportMaterialDeliveryItem>
   ) => {
     patchDraft({
-      materialDeliveryItems: (draft.materialDeliveryItems ?? []).map((row, i) =>
-        i === idx ? { ...row, ...patch } : row
+      materialDeliveryItems: (draft.materialDeliveryItems ?? []).map((row) =>
+        row.id === id ? { ...row, ...patch } : row
       ),
     });
   };
 
-  const handleRemoveMaterialRow = (idx: number) => {
+  const handleRemoveMaterialById = (id: string) => {
     patchDraft({
       materialDeliveryItems: (draft.materialDeliveryItems ?? []).filter(
-        (_, i) => i !== idx
+        (row) => row.id !== id
       ),
     });
   };
@@ -615,17 +694,20 @@ export function WeeklyProgressReportView({
         (Number(m.stockyardQty) || 0) > 0 ||
         (Number(m.siteQty) || 0) > 0
     );
-    const existingNames = new Set(
-      existing.map((m) => m.materialName.trim().toLowerCase())
+    const existingGeneralNames = new Set(
+      existing
+        .filter((m) => !(m.foundationId?.trim()))
+        .map((m) => m.materialName.trim().toLowerCase())
     );
     const toAppend = imported.filter(
-      (m) => !existingNames.has(m.materialName.trim().toLowerCase())
+      (m) => !existingGeneralNames.has(m.materialName.trim().toLowerCase())
     );
     if (toAppend.length === 0) {
-      patchDraft({ materialDeliveryItems: imported });
+      const foundationScoped = existing.filter((m) => Boolean(m.foundationId?.trim()));
+      patchDraft({ materialDeliveryItems: [...foundationScoped, ...imported] });
       pushToast({
         tone: 'success',
-        message: `Refreshed ${imported.length} material rows from Hauling & Inventory.`,
+        message: `Refreshed ${imported.length} general material rows from Hauling & Inventory.`,
       });
       return;
     }
@@ -634,7 +716,7 @@ export function WeeklyProgressReportView({
     });
     pushToast({
       tone: 'success',
-      message: `Imported ${toAppend.length} material ${toAppend.length === 1 ? 'item' : 'items'} from Hauling & Inventory.`,
+      message: `Imported ${toAppend.length} general material ${toAppend.length === 1 ? 'item' : 'items'} from Hauling & Inventory.`,
     });
   };
 
@@ -955,20 +1037,38 @@ export function WeeklyProgressReportView({
                   1. Reporting Week Details
                 </h3>
                 <p className="text-[11px] text-slate-500">
-                  Inherits the full {isVerticalMast ? 'Overall Vertical Mast Status' : 'Overall Project Status'} map and breakdown when printed
+                  Inherits the {isVerticalMast ? 'Overall Vertical Mast Status' : 'Overall Project Status'} map and summary when printed
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleImportFromDailyLogs}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-xs font-semibold text-sky-800 transition cursor-pointer"
-                title="Pull activities and photo documentation from Daily Logs within this week's date range"
-              >
-                <FileDown className="w-3.5 h-3.5" />
-                <span>
-                  Import from Daily Logs ({matchingDailyLogCount})
-                </span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {!isVerticalMast && (
+                  <label className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={draft.showIndividualFoundationStatusOnPrint !== false}
+                      onChange={(e) =>
+                        patchDraft({
+                          showIndividualFoundationStatusOnPrint: e.target.checked,
+                        })
+                      }
+                      className="w-3.5 h-3.5 rounded border-slate-300 text-sky-600 focus:ring-sky-500 cursor-pointer"
+                    />
+                    <Layers className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                    <span>Individual Foundation Status on PDF</span>
+                  </label>
+                )}
+                <button
+                  type="button"
+                  onClick={handleImportFromDailyLogs}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-xs font-semibold text-sky-800 transition cursor-pointer"
+                  title="Pull activities and photo documentation from Daily Logs within this week's date range"
+                >
+                  <FileDown className="w-3.5 h-3.5" />
+                  <span>
+                    Import from Daily Logs ({matchingDailyLogCount})
+                  </span>
+                </button>
+              </div>
             </div>
 
             <div className="p-4 space-y-3 text-xs">
@@ -1487,17 +1587,28 @@ export function WeeklyProgressReportView({
             </div>
           </section>
 
-          {/* Section 3: Material Delivery Progress */}
+          {/* Section 3: Material Delivery Progress (Per Foundation) */}
           <section className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+            <datalist id="weekly-foundation-material-suggestions">
+              <option value="Portland Cement" />
+              <option value="Washed Sand" />
+              <option value="Crushed Gravel" />
+              <option value="Rebars" />
+              <option value="Tie Wire" />
+              <option value="Phenolic Boards" />
+              <option value="Anchor Bolts & Accessories" />
+              <option value="Concrete Admixture" />
+            </datalist>
+
             <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex items-center gap-2">
                 <Package className="w-4 h-4 text-sky-600" />
                 <div>
                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                    3. Material Delivery Progress
+                    3. Material Delivery Progress (Per Foundation)
                   </h3>
                   <p className="text-[11px] text-slate-500">
-                    Enter estimated required, stockyard, and site quantities — only delivery progress % and remarks appear on the printed PDF (actual quantities stay internal)
+                    Track cement, sand, gravel, rebars, and custom materials for each foundation — only delivery progress % and remarks print on the PDF
                   </p>
                 </div>
               </div>
@@ -1517,14 +1628,14 @@ export function WeeklyProgressReportView({
                   type="button"
                   onClick={handleImportProjectMaterials}
                   className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-xs font-semibold text-sky-800 transition cursor-pointer"
-                  title="Load live quantities from Hauling & Inventory"
+                  title="Load live general quantities from Hauling & Inventory"
                 >
                   <FileDown className="w-3.5 h-3.5" />
                   <span>Import from Inventory</span>
                 </button>
                 <button
                   type="button"
-                  onClick={handleAddMaterialRow}
+                  onClick={() => handleAddMaterialRow()}
                   className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-2xs transition cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -1533,387 +1644,725 @@ export function WeeklyProgressReportView({
               </div>
             </div>
 
-            <div className="p-3 sm:p-4">
-              {(draft.materialDeliveryItems ?? []).length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-5 text-center space-y-2.5">
-                  <Package className="w-6 h-6 text-slate-400 mx-auto" />
-                  <div className="text-xs font-semibold text-slate-700">
-                    No material delivery rows added yet
+            <div className="p-3 sm:p-4 space-y-3.5">
+              {/* Foundation Filter / Picker Strip */}
+              {project.foundations.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500">
+                    Select Foundation to Monitor &amp; Configure Materials
                   </div>
-                  <p className="text-[11px] text-slate-500 max-w-md mx-auto">
-                    Add materials manually or import live targets, stockyard balances, and site deliveries from Hauling &amp; Inventory.
-                  </p>
-                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={handleAddMaterialRow}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold cursor-pointer"
+                      onClick={() => setSelectedMaterialFoundation('__all__')}
+                      className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
+                        selectedMaterialFoundation === '__all__'
+                          ? 'bg-slate-900 border-slate-900 text-white shadow-2xs'
+                          : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                      }`}
                     >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Add First Material</span>
+                      <span>All Configured</span>
+                      <span
+                        className={`px-1.5 py-0.2 rounded text-[10px] font-bold tabular-nums ${
+                          selectedMaterialFoundation === '__all__'
+                            ? 'bg-white/20 text-white'
+                            : 'bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {materialGroupsAll.length}
+                      </span>
                     </button>
+
+                    {project.foundations.map((f) => {
+                      const stat = foundationMaterialStatsMap.get(f.id);
+                      const isSelected = selectedMaterialFoundation === f.id;
+                      const pctBadgeColor = !stat
+                        ? ''
+                        : stat.pct >= 100
+                          ? isSelected
+                            ? 'bg-emerald-400/25 text-emerald-100'
+                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : stat.pct >= 50
+                            ? isSelected
+                              ? 'bg-sky-400/25 text-sky-100'
+                              : 'bg-sky-50 text-sky-700 border border-sky-200'
+                            : isSelected
+                              ? 'bg-amber-400/25 text-amber-100'
+                              : 'bg-amber-50 text-amber-800 border border-amber-200';
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setSelectedMaterialFoundation(f.id)}
+                          className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
+                            isSelected
+                              ? 'bg-sky-600 border-sky-600 text-white shadow-2xs'
+                              : stat
+                                ? 'bg-white border-slate-300 text-slate-800 hover:border-sky-400 hover:bg-sky-50/40'
+                                : 'bg-slate-50/80 border-slate-200 text-slate-500 hover:text-slate-800 hover:border-slate-300 hover:bg-white'
+                          }`}
+                        >
+                          <span>{f.id}</span>
+                          {stat && (
+                            <span
+                              className={`px-1.5 py-0.2 rounded text-[10px] font-bold tabular-nums ${pctBadgeColor}`}
+                            >
+                              {formatMaterialDeliveryPct(stat.pct)}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+
                     <button
                       type="button"
-                      onClick={handleImportProjectMaterials}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sky-200 bg-white hover:bg-sky-50 text-sky-800 text-xs font-semibold cursor-pointer"
+                      onClick={() => setSelectedMaterialFoundation('__general__')}
+                      className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
+                        selectedMaterialFoundation === '__general__'
+                          ? 'bg-sky-600 border-sky-600 text-white shadow-2xs'
+                          : foundationMaterialStatsMap.has('')
+                            ? 'bg-white border-slate-300 text-slate-800 hover:border-sky-400'
+                            : 'bg-slate-50/80 border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-white'
+                      }`}
                     >
-                      <FileDown className="w-3.5 h-3.5" />
-                      <span>Import from Inventory</span>
+                      <span>General / Site Wide</span>
+                      {foundationMaterialStatsMap.has('') && (
+                        <span
+                          className={`px-1.5 py-0.2 rounded text-[10px] font-bold tabular-nums ${
+                            selectedMaterialFoundation === '__general__'
+                              ? 'bg-white/20 text-white'
+                              : 'bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          {foundationMaterialStatsMap.get('')?.count}
+                        </span>
+                      )}
                     </button>
                   </div>
                 </div>
-              ) : (
-                <>
-                  {/* Mobile Stacked Material Cards */}
-                  <div className="md:hidden space-y-2.5">
-                    {(draft.materialDeliveryItems ?? []).map((mat, idx) => {
-                      const pct = computeMaterialDeliveryPct(
-                        mat.estimatedRequiredQty,
-                        mat.siteQty
+              )}
+
+              {/* Active Foundation Cards */}
+              {(() => {
+                const groupsToDisplay: WeeklyFoundationMaterialGroup[] = (() => {
+                  if (selectedMaterialFoundation === '__all__') {
+                    return materialGroupsAll;
+                  }
+                  const targetKey =
+                    selectedMaterialFoundation === '__general__'
+                      ? ''
+                      : selectedMaterialFoundation;
+                  const existingGroup = materialGroupsAll.find(
+                    (g) => g.foundationId === targetKey
+                  );
+                  if (existingGroup) return [existingGroup];
+                  const foundationMeta = targetKey
+                    ? project.foundations.find((f) => f.id === targetKey)
+                    : undefined;
+                  return [
+                    {
+                      foundationId: targetKey,
+                      label: targetKey || 'General / Site Wide',
+                      sublabel: foundationMeta
+                        ? FOUNDATION_SPECS[foundationMeta.type]?.label
+                        : undefined,
+                      items: [],
+                      summary: computeWeeklyMaterialDeliverySummary([]),
+                    },
+                  ];
+                })();
+
+                if (
+                  selectedMaterialFoundation === '__all__' &&
+                  groupsToDisplay.length === 0
+                ) {
+                  const firstPad = project.foundations[0];
+                  return (
+                    <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-5 text-center space-y-2.5">
+                      <Package className="w-6 h-6 text-slate-400 mx-auto" />
+                      <div className="text-xs font-semibold text-slate-700">
+                        No foundation materials configured yet
+                      </div>
+                      <p className="text-[11px] text-slate-500 max-w-lg mx-auto">
+                        Select any foundation above (e.g. {firstPad?.id ?? 'PF-0'}) to add cement, sand, gravel, rebars, or custom materials and monitor its delivery progress individually.
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                        {firstPad && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedMaterialFoundation(firstPad.id);
+                              handleAddStandardFoundationMaterials(firstPad.id);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>
+                              Add Standard Materials for {firstPad.id}
+                            </span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleAddMaterialRow()}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add Custom Material</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleImportProjectMaterials}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sky-200 bg-white hover:bg-sky-50 text-sky-800 text-xs font-semibold cursor-pointer"
+                        >
+                          <FileDown className="w-3.5 h-3.5" />
+                          <span>Import from Inventory</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="space-y-3">
+                    {groupsToDisplay.map((group) => {
+                      const isRealFoundation = Boolean(
+                        group.foundationId &&
+                          project.foundations.some(
+                            (f) => f.id === group.foundationId
+                          )
                       );
+                      const groupPct = group.summary.overallDeliveryPct;
+                      const groupBadgeStyle =
+                        groupPct >= 100
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                          : groupPct >= 50
+                            ? 'bg-sky-50 border-sky-200 text-sky-700'
+                            : 'bg-amber-50 border-amber-200 text-amber-800';
+
                       return (
                         <div
-                          key={mat.id}
-                          className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2"
+                          key={group.foundationId || '__general__'}
+                          data-testid={`material-group-${group.foundationId || 'general'}`}
+                          className="rounded-lg border border-slate-200 bg-white overflow-hidden"
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-bold text-slate-500">
-                              Material #{idx + 1}
-                            </span>
-                            <div className="flex items-center gap-2">
-                              <span className="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-[11px] font-bold text-sky-800 tabular-nums">
-                                {formatMaterialDeliveryPct(pct)}
+                          {/* Foundation Card Header */}
+                          <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2 min-w-0">
+                              <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-xs font-bold tracking-wide">
+                                {group.label}
                               </span>
+                              {group.sublabel && (
+                                <span className="text-xs font-medium text-slate-600 truncate">
+                                  {group.sublabel}
+                                </span>
+                              )}
+                              {group.items.length > 0 && (
+                                <span
+                                  className={`px-2 py-0.5 rounded border text-[11px] font-bold tabular-nums ${groupBadgeStyle}`}
+                                >
+                                  {formatMaterialDeliveryPct(groupPct)} Delivered
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {isRealFoundation && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleAddStandardFoundationMaterials(
+                                      group.foundationId
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md border border-sky-200 bg-sky-50 hover:bg-sky-100 text-[11px] font-semibold text-sky-800 transition cursor-pointer"
+                                  title="Add Cement, Sand, Gravel, and Rebars pre-filled with this foundation's estimated required quantities"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                  <span>Standard Set</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
-                                onClick={() => handleRemoveMaterialRow(idx)}
-                                aria-label={`Remove material ${idx + 1}`}
-                                className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                onClick={() =>
+                                  handleAddMaterialRow(group.foundationId)
+                                }
+                                className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-semibold transition cursor-pointer"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <Plus className="w-3 h-3" />
+                                <span>Add Material</span>
                               </button>
                             </div>
                           </div>
-                          <div className="grid grid-cols-3 gap-2">
-                            <input
-                              type="text"
-                              value={mat.materialName}
-                              onChange={(e) =>
-                                handleUpdateMaterialRow(idx, {
-                                  materialName: e.target.value,
-                                })
-                              }
-                              placeholder="Material (e.g. Cement)"
-                              className="col-span-2 h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
-                            />
-                            <input
-                              type="text"
-                              value={mat.unit ?? ''}
-                              onChange={(e) =>
-                                handleUpdateMaterialRow(idx, {
-                                  unit: e.target.value,
-                                })
-                              }
-                              placeholder="Unit"
-                              className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-sky-500 focus:outline-none"
-                            />
-                          </div>
-                          <div className="grid grid-cols-3 gap-2">
-                            <label className="block space-y-0.5">
-                              <span className="text-[10px] font-bold uppercase text-slate-500">
-                                Est. Req
-                              </span>
-                              <input
-                                type="number"
-                                min={0}
-                                step="any"
-                                value={mat.estimatedRequiredQty}
-                                onChange={(e) =>
-                                  handleUpdateMaterialRow(idx, {
-                                    estimatedRequiredQty: Math.max(
-                                      0,
-                                      Number(e.target.value) || 0
-                                    ),
-                                  })
-                                }
-                                className="w-full h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 tabular-nums"
-                              />
-                            </label>
-                            <label className="block space-y-0.5">
-                              <span className="text-[10px] font-bold uppercase text-slate-500">
-                                Stockyard
-                              </span>
-                              <input
-                                type="number"
-                                min={0}
-                                step="any"
-                                value={mat.stockyardQty}
-                                onChange={(e) =>
-                                  handleUpdateMaterialRow(idx, {
-                                    stockyardQty: Math.max(
-                                      0,
-                                      Number(e.target.value) || 0
-                                    ),
-                                  })
-                                }
-                                className="w-full h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 tabular-nums"
-                              />
-                            </label>
-                            <label className="block space-y-0.5">
-                              <span className="text-[10px] font-bold uppercase text-slate-500">
-                                Site Qty
-                              </span>
-                              <input
-                                type="number"
-                                min={0}
-                                step="any"
-                                value={mat.siteQty}
-                                onChange={(e) =>
-                                  handleUpdateMaterialRow(idx, {
-                                    siteQty: Math.max(
-                                      0,
-                                      Number(e.target.value) || 0
-                                    ),
-                                  })
-                                }
-                                className="w-full h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold text-sky-900 tabular-nums"
-                              />
-                            </label>
-                          </div>
-                          <input
-                            type="text"
-                            value={mat.remarks ?? ''}
-                            onChange={(e) =>
-                              handleUpdateMaterialRow(idx, {
-                                remarks: e.target.value,
-                              })
-                            }
-                            placeholder="Remarks (optional)"
-                            className="w-full h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] text-slate-700"
-                          />
+
+                          {/* Foundation Card Body */}
+                          {group.items.length === 0 ? (
+                            <div className="p-4 text-center space-y-2 bg-slate-50/40">
+                              <p className="text-xs text-slate-600">
+                                No materials added for{' '}
+                                <strong className="text-slate-900">
+                                  {group.label}
+                                </strong>{' '}
+                                yet.
+                              </p>
+                              <div className="flex flex-wrap items-center justify-center gap-2">
+                                {isRealFoundation && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleAddStandardFoundationMaterials(
+                                        group.foundationId
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold cursor-pointer"
+                                  >
+                                    <Plus className="w-3.5 h-3.5" />
+                                    <span>
+                                      Add Standard Set (Cement, Sand, Gravel, Rebars)
+                                    </span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleAddMaterialRow(group.foundationId)
+                                  }
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold cursor-pointer"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                  <span>Add Custom Material</span>
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="p-2.5 sm:p-3">
+                              {/* Mobile Stacked Material Cards */}
+                              <div className="md:hidden space-y-2.5">
+                                {group.items.map((mat, idx) => {
+                                  const pct = computeMaterialDeliveryPct(
+                                    mat.estimatedRequiredQty,
+                                    mat.siteQty
+                                  );
+                                  return (
+                                    <div
+                                      key={mat.id}
+                                      className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2"
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="text-[11px] font-bold text-slate-500">
+                                          {group.label} · Material #{idx + 1}
+                                        </span>
+                                        <div className="flex items-center gap-2">
+                                          <span className="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-[11px] font-bold text-sky-800 tabular-nums">
+                                            {formatMaterialDeliveryPct(pct)}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleRemoveMaterialById(mat.id)
+                                            }
+                                            aria-label={`Remove ${group.label} material ${idx + 1}`}
+                                            className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                          </button>
+                                        </div>
+                                      </div>
+                                      <div className="grid grid-cols-3 gap-2">
+                                        <input
+                                          type="text"
+                                          list="weekly-foundation-material-suggestions"
+                                          value={mat.materialName}
+                                          onChange={(e) =>
+                                            handleUpdateMaterialById(mat.id, {
+                                              materialName: e.target.value,
+                                            })
+                                          }
+                                          placeholder="Material (e.g. Cement)"
+                                          className="col-span-2 h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
+                                        />
+                                        <input
+                                          type="text"
+                                          value={mat.unit ?? ''}
+                                          onChange={(e) =>
+                                            handleUpdateMaterialById(mat.id, {
+                                              unit: e.target.value,
+                                            })
+                                          }
+                                          placeholder="Unit"
+                                          className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-700 focus:border-sky-500 focus:outline-none"
+                                        />
+                                      </div>
+                                      <div className="grid grid-cols-3 gap-2">
+                                        <label className="block space-y-0.5">
+                                          <span className="text-[10px] font-bold uppercase text-slate-500">
+                                            Est. Req
+                                          </span>
+                                          <input
+                                            type="number"
+                                            min={0}
+                                            step="any"
+                                            value={mat.estimatedRequiredQty}
+                                            onChange={(e) =>
+                                              handleUpdateMaterialById(mat.id, {
+                                                estimatedRequiredQty: Math.max(
+                                                  0,
+                                                  Number(e.target.value) || 0
+                                                ),
+                                              })
+                                            }
+                                            className="w-full h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 tabular-nums"
+                                          />
+                                        </label>
+                                        <label className="block space-y-0.5">
+                                          <span className="text-[10px] font-bold uppercase text-slate-500">
+                                            Stockyard
+                                          </span>
+                                          <input
+                                            type="number"
+                                            min={0}
+                                            step="any"
+                                            value={mat.stockyardQty}
+                                            onChange={(e) =>
+                                              handleUpdateMaterialById(mat.id, {
+                                                stockyardQty: Math.max(
+                                                  0,
+                                                  Number(e.target.value) || 0
+                                                ),
+                                              })
+                                            }
+                                            className="w-full h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 tabular-nums"
+                                          />
+                                        </label>
+                                        <label className="block space-y-0.5">
+                                          <span className="text-[10px] font-bold uppercase text-slate-500">
+                                            Site Qty
+                                          </span>
+                                          <input
+                                            type="number"
+                                            min={0}
+                                            step="any"
+                                            value={mat.siteQty}
+                                            onChange={(e) =>
+                                              handleUpdateMaterialById(mat.id, {
+                                                siteQty: Math.max(
+                                                  0,
+                                                  Number(e.target.value) || 0
+                                                ),
+                                              })
+                                            }
+                                            className="w-full h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold text-sky-900 tabular-nums"
+                                          />
+                                        </label>
+                                      </div>
+                                      <input
+                                        type="text"
+                                        value={mat.remarks ?? ''}
+                                        onChange={(e) =>
+                                          handleUpdateMaterialById(mat.id, {
+                                            remarks: e.target.value,
+                                          })
+                                        }
+                                        placeholder="Remarks (optional)"
+                                        className="w-full h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] text-slate-700"
+                                      />
+                                    </div>
+                                  );
+                                })}
+                                <div className="rounded-lg border border-slate-200 bg-slate-100 p-2 flex items-center justify-between text-xs font-bold text-slate-900 tabular-nums">
+                                  <span>
+                                    {group.label}: Req{' '}
+                                    {group.summary.totalEstimatedRequired.toLocaleString()}{' '}
+                                    · Yard{' '}
+                                    {group.summary.totalStockyardQty.toLocaleString()}{' '}
+                                    · Site{' '}
+                                    {group.summary.totalSiteQty.toLocaleString()}
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-[11px]">
+                                    {formatMaterialDeliveryPct(groupPct)}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Desktop Table */}
+                              <div className="hidden md:block overflow-x-auto">
+                                <table className="w-full text-left border-collapse text-xs">
+                                  <thead>
+                                    <tr className="border-b border-slate-200 text-[10.5px] font-bold uppercase text-slate-500">
+                                      <th className="py-1.5 pl-2 pr-1 w-8 text-center">
+                                        #
+                                      </th>
+                                      <th className="py-1.5 px-1.5">Material</th>
+                                      <th className="py-1.5 px-1.5 w-20">Unit</th>
+                                      <th className="py-1.5 px-1.5 w-28 text-right">
+                                        Est. Required Qty
+                                      </th>
+                                      <th className="py-1.5 px-1.5 w-28 text-right">
+                                        Stockyard Qty
+                                      </th>
+                                      <th className="py-1.5 px-1.5 w-28 text-right">
+                                        Site Qty
+                                      </th>
+                                      <th className="py-1.5 px-1.5 w-32 text-center">
+                                        Delivery %
+                                      </th>
+                                      <th className="py-1.5 px-1.5 w-44">
+                                        Remarks
+                                      </th>
+                                      <th className="py-1.5 pr-2 w-9 text-center" />
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-slate-100">
+                                    {group.items.map((mat, idx) => {
+                                      const pct = computeMaterialDeliveryPct(
+                                        mat.estimatedRequiredQty,
+                                        mat.siteQty
+                                      );
+                                      const barWidth = Math.min(
+                                        100,
+                                        Math.max(0, pct)
+                                      );
+                                      const barColor =
+                                        pct >= 100
+                                          ? 'bg-emerald-600'
+                                          : pct >= 50
+                                            ? 'bg-sky-600'
+                                            : 'bg-amber-500';
+                                      return (
+                                        <tr
+                                          key={mat.id}
+                                          className="hover:bg-slate-50/70"
+                                        >
+                                          <td className="py-1.5 pl-2 pr-1 text-center font-bold text-slate-400 tabular-nums">
+                                            {idx + 1}
+                                          </td>
+                                          <td className="px-1.5 py-1.5">
+                                            <input
+                                              type="text"
+                                              list="weekly-foundation-material-suggestions"
+                                              aria-label={`${group.label} material name ${idx + 1}`}
+                                              value={mat.materialName}
+                                              onChange={(e) =>
+                                                handleUpdateMaterialById(
+                                                  mat.id,
+                                                  {
+                                                    materialName: e.target.value,
+                                                  }
+                                                )
+                                              }
+                                              placeholder="e.g. Portland Cement, Washed Sand, Rebars"
+                                              className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
+                                            />
+                                          </td>
+                                          <td className="px-1.5 py-1.5">
+                                            <input
+                                              type="text"
+                                              aria-label={`${group.label} unit for material ${idx + 1}`}
+                                              value={mat.unit ?? ''}
+                                              onChange={(e) =>
+                                                handleUpdateMaterialById(
+                                                  mat.id,
+                                                  { unit: e.target.value }
+                                                )
+                                              }
+                                              placeholder="bags"
+                                              className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-slate-700 text-center focus:border-sky-500 focus:outline-none"
+                                            />
+                                          </td>
+                                          <td className="px-1.5 py-1.5">
+                                            <input
+                                              type="number"
+                                              min={0}
+                                              step="any"
+                                              aria-label={`${group.label} estimated required quantity for material ${idx + 1}`}
+                                              value={mat.estimatedRequiredQty}
+                                              onChange={(e) =>
+                                                handleUpdateMaterialById(
+                                                  mat.id,
+                                                  {
+                                                    estimatedRequiredQty:
+                                                      Math.max(
+                                                        0,
+                                                        Number(e.target.value) ||
+                                                          0
+                                                      ),
+                                                  }
+                                                )
+                                              }
+                                              className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-right font-semibold text-slate-900 tabular-nums focus:border-sky-500 focus:outline-none"
+                                            />
+                                          </td>
+                                          <td className="px-1.5 py-1.5">
+                                            <input
+                                              type="number"
+                                              min={0}
+                                              step="any"
+                                              aria-label={`${group.label} stockyard quantity for material ${idx + 1}`}
+                                              value={mat.stockyardQty}
+                                              onChange={(e) =>
+                                                handleUpdateMaterialById(
+                                                  mat.id,
+                                                  {
+                                                    stockyardQty: Math.max(
+                                                      0,
+                                                      Number(e.target.value) || 0
+                                                    ),
+                                                  }
+                                                )
+                                              }
+                                              className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-right text-slate-800 tabular-nums focus:border-sky-500 focus:outline-none"
+                                            />
+                                          </td>
+                                          <td className="px-1.5 py-1.5">
+                                            <input
+                                              type="number"
+                                              min={0}
+                                              step="any"
+                                              aria-label={`${group.label} site quantity for material ${idx + 1}`}
+                                              value={mat.siteQty}
+                                              onChange={(e) =>
+                                                handleUpdateMaterialById(
+                                                  mat.id,
+                                                  {
+                                                    siteQty: Math.max(
+                                                      0,
+                                                      Number(e.target.value) || 0
+                                                    ),
+                                                  }
+                                                )
+                                              }
+                                              className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-right font-semibold text-sky-800 tabular-nums focus:border-sky-500 focus:outline-none"
+                                            />
+                                          </td>
+                                          <td className="px-1.5 py-1.5">
+                                            <div className="flex items-center gap-1.5">
+                                              <div className="flex-1 h-2 bg-slate-200 rounded-full overflow-hidden">
+                                                <div
+                                                  className={`h-full transition-all ${barColor}`}
+                                                  style={{
+                                                    width: `${barWidth}%`,
+                                                  }}
+                                                />
+                                              </div>
+                                              <span className="font-bold text-[11px] text-slate-900 tabular-nums w-11 text-right">
+                                                {formatMaterialDeliveryPct(pct)}
+                                              </span>
+                                            </div>
+                                          </td>
+                                          <td className="px-1.5 py-1.5">
+                                            <input
+                                              type="text"
+                                              aria-label={`${group.label} remarks for material ${idx + 1}`}
+                                              value={mat.remarks ?? ''}
+                                              onChange={(e) =>
+                                                handleUpdateMaterialById(
+                                                  mat.id,
+                                                  { remarks: e.target.value }
+                                                )
+                                              }
+                                              placeholder="Delivery batch / note"
+                                              className="w-full rounded-md border border-slate-200 px-2.5 py-1.5 text-[11px] text-slate-700 focus:border-sky-500 focus:outline-none"
+                                            />
+                                          </td>
+                                          <td className="pr-2 py-1.5 text-center">
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                handleRemoveMaterialById(mat.id)
+                                              }
+                                              aria-label={`Remove ${group.label} material ${idx + 1}`}
+                                              title="Remove material"
+                                              className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                            >
+                                              <Trash2 className="w-3.5 h-3.5" />
+                                            </button>
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                  <tfoot>
+                                    <tr className="border-t border-slate-200 bg-slate-50/90 font-bold text-slate-900">
+                                      <td
+                                        colSpan={3}
+                                        className="py-1.5 pl-2 pr-1.5 text-[11px] uppercase tracking-wider text-slate-600"
+                                      >
+                                        {group.label} Subtotal
+                                      </td>
+                                      <td className="py-1.5 px-1.5 text-right tabular-nums">
+                                        {group.summary.totalEstimatedRequired.toLocaleString()}
+                                      </td>
+                                      <td className="py-1.5 px-1.5 text-right tabular-nums">
+                                        {group.summary.totalStockyardQty.toLocaleString()}
+                                      </td>
+                                      <td className="py-1.5 px-1.5 text-right text-sky-900 tabular-nums">
+                                        {group.summary.totalSiteQty.toLocaleString()}
+                                      </td>
+                                      <td className="py-1.5 px-1.5 text-center">
+                                        <span className="inline-flex items-center px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-bold tabular-nums">
+                                          {formatMaterialDeliveryPct(groupPct)}
+                                        </span>
+                                      </td>
+                                      <td
+                                        colSpan={2}
+                                        className="py-1.5 px-1.5 text-[10.5px] font-medium text-slate-500"
+                                      >
+                                        Auto: Site Qty ÷ Required
+                                      </td>
+                                    </tr>
+                                  </tfoot>
+                                </table>
+                              </div>
+                            </div>
+                          )}
                         </div>
                       );
                     })}
-                    <div className="rounded-lg border border-slate-300 bg-slate-100 p-2.5 flex items-center justify-between text-xs font-bold text-slate-900 tabular-nums">
-                      <span>
-                        Total: Req {materialSummary.totalEstimatedRequired.toLocaleString()} · Yard{' '}
-                        {materialSummary.totalStockyardQty.toLocaleString()} · Site{' '}
-                        {materialSummary.totalSiteQty.toLocaleString()}
-                      </span>
-                      <span className="px-2 py-0.5 rounded bg-slate-900 text-white text-[11px]">
-                        {formatMaterialDeliveryPct(materialSummary.overallDeliveryPct)}
-                      </span>
-                    </div>
-                  </div>
 
-                  {/* Desktop Material Delivery Table */}
-                  <div className="hidden md:block overflow-x-auto">
-                    <table className="w-full text-left border-collapse text-xs">
-                      <thead>
-                        <tr className="border-b border-slate-200 text-[10.5px] font-bold uppercase text-slate-500">
-                          <th className="py-2 pl-2 pr-1 w-8 text-center">#</th>
-                          <th className="py-2 px-1.5">Material</th>
-                          <th className="py-2 px-1.5 w-20">Unit</th>
-                          <th className="py-2 px-1.5 w-28 text-right">
-                            Est. Required Qty
-                          </th>
-                          <th className="py-2 px-1.5 w-28 text-right">
-                            Stockyard Qty
-                          </th>
-                          <th className="py-2 px-1.5 w-28 text-right">
-                            Site Qty
-                          </th>
-                          <th className="py-2 px-1.5 w-32 text-center">
-                            Delivery %
-                          </th>
-                          <th className="py-2 px-1.5 w-44">Remarks</th>
-                          <th className="py-2 pr-2 w-10 text-center" />
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {(draft.materialDeliveryItems ?? []).map((mat, idx) => {
-                          const pct = computeMaterialDeliveryPct(
-                            mat.estimatedRequiredQty,
-                            mat.siteQty
-                          );
-                          const barWidth = Math.min(100, Math.max(0, pct));
-                          const barColor =
-                            pct >= 100
-                              ? 'bg-emerald-600'
-                              : pct >= 50
-                                ? 'bg-sky-600'
-                                : 'bg-amber-500';
-                          return (
-                            <tr key={mat.id} className="hover:bg-slate-50/70">
-                              <td className="py-1.5 pl-2 pr-1 text-center font-bold text-slate-400 tabular-nums">
-                                {idx + 1}
-                              </td>
-                              <td className="px-1.5 py-1.5">
-                                <input
-                                  type="text"
-                                  aria-label={`Material name ${idx + 1}`}
-                                  value={mat.materialName}
-                                  onChange={(e) =>
-                                    handleUpdateMaterialRow(idx, {
-                                      materialName: e.target.value,
-                                    })
-                                  }
-                                  placeholder="e.g. Portland Cement, Washed Sand"
-                                  className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
-                                />
-                              </td>
-                              <td className="px-1.5 py-1.5">
-                                <input
-                                  type="text"
-                                  aria-label={`Unit for material ${idx + 1}`}
-                                  value={mat.unit ?? ''}
-                                  onChange={(e) =>
-                                    handleUpdateMaterialRow(idx, {
-                                      unit: e.target.value,
-                                    })
-                                  }
-                                  placeholder="bags"
-                                  className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-slate-700 text-center focus:border-sky-500 focus:outline-none"
-                                />
-                              </td>
-                              <td className="px-1.5 py-1.5">
-                                <input
-                                  type="number"
-                                  min={0}
-                                  step="any"
-                                  aria-label={`Estimated required quantity for material ${idx + 1}`}
-                                  value={mat.estimatedRequiredQty}
-                                  onChange={(e) =>
-                                    handleUpdateMaterialRow(idx, {
-                                      estimatedRequiredQty: Math.max(
-                                        0,
-                                        Number(e.target.value) || 0
-                                      ),
-                                    })
-                                  }
-                                  className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-right font-semibold text-slate-900 tabular-nums focus:border-sky-500 focus:outline-none"
-                                />
-                              </td>
-                              <td className="px-1.5 py-1.5">
-                                <input
-                                  type="number"
-                                  min={0}
-                                  step="any"
-                                  aria-label={`Stockyard quantity for material ${idx + 1}`}
-                                  value={mat.stockyardQty}
-                                  onChange={(e) =>
-                                    handleUpdateMaterialRow(idx, {
-                                      stockyardQty: Math.max(
-                                        0,
-                                        Number(e.target.value) || 0
-                                      ),
-                                    })
-                                  }
-                                  className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-right text-slate-800 tabular-nums focus:border-sky-500 focus:outline-none"
-                                />
-                              </td>
-                              <td className="px-1.5 py-1.5">
-                                <input
-                                  type="number"
-                                  min={0}
-                                  step="any"
-                                  aria-label={`Site quantity for material ${idx + 1}`}
-                                  value={mat.siteQty}
-                                  onChange={(e) =>
-                                    handleUpdateMaterialRow(idx, {
-                                      siteQty: Math.max(
-                                        0,
-                                        Number(e.target.value) || 0
-                                      ),
-                                    })
-                                  }
-                                  className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-right font-semibold text-sky-800 tabular-nums focus:border-sky-500 focus:outline-none"
-                                />
-                              </td>
-                              <td className="px-1.5 py-1.5">
-                                <div className="flex items-center gap-1.5">
-                                  <div className="flex-1 h-2 bg-slate-200 rounded-full overflow-hidden">
-                                    <div
-                                      className={`h-full transition-all ${barColor}`}
-                                      style={{ width: `${barWidth}%` }}
-                                    />
-                                  </div>
-                                  <span
-                                    data-testid={`material-pct-${idx}`}
-                                    className="font-bold text-[11px] text-slate-900 tabular-nums w-11 text-right"
-                                  >
-                                    {formatMaterialDeliveryPct(pct)}
-                                  </span>
-                                </div>
-                              </td>
-                              <td className="px-1.5 py-1.5">
-                                <input
-                                  type="text"
-                                  aria-label={`Remarks for material ${idx + 1}`}
-                                  value={mat.remarks ?? ''}
-                                  onChange={(e) =>
-                                    handleUpdateMaterialRow(idx, {
-                                      remarks: e.target.value,
-                                    })
-                                  }
-                                  placeholder="Delivery batch / note"
-                                  className="w-full rounded-md border border-slate-200 px-2.5 py-1.5 text-[11px] text-slate-700 focus:border-sky-500 focus:outline-none"
-                                />
-                              </td>
-                              <td className="pr-2 py-1.5 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveMaterialRow(idx)}
-                                  aria-label={`Remove material ${idx + 1}`}
-                                  title="Remove material"
-                                  className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                      <tfoot>
-                        <tr className="border-t-2 border-slate-300 bg-slate-50 font-bold text-slate-900">
-                          <td
-                            colSpan={3}
-                            className="py-2 pl-2 pr-1.5 text-[11px] uppercase tracking-wider text-slate-700"
+                    {/* Overall Summary Strip across all foundations */}
+                    {materialSummary.itemCount > 0 && (
+                      <div className="rounded-lg border border-slate-300 bg-slate-100/90 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="font-bold uppercase tracking-wider text-[11px] text-slate-700">
+                          Overall Site Material Delivery ({materialGroupsAll.length}{' '}
+                          {materialGroupsAll.length === 1 ? 'Group' : 'Groups'} ·{' '}
+                          {materialSummary.itemCount}{' '}
+                          {materialSummary.itemCount === 1
+                            ? 'Material'
+                            : 'Materials'}
+                          )
+                        </div>
+                        <div className="flex flex-wrap items-center gap-3 tabular-nums font-bold text-slate-900">
+                          <span className="text-[11px] font-semibold text-slate-600">
+                            Req:{' '}
+                            <strong className="text-slate-900">
+                              {materialSummary.totalEstimatedRequired.toLocaleString()}
+                            </strong>
+                          </span>
+                          <span className="text-[11px] font-semibold text-slate-600">
+                            Yard:{' '}
+                            <strong className="text-slate-900">
+                              {materialSummary.totalStockyardQty.toLocaleString()}
+                            </strong>
+                          </span>
+                          <span className="text-[11px] font-semibold text-slate-600">
+                            Site:{' '}
+                            <strong className="text-sky-900">
+                              {materialSummary.totalSiteQty.toLocaleString()}
+                            </strong>
+                          </span>
+                          <span
+                            data-testid="material-overall-pct"
+                            className="inline-flex items-center px-2 py-0.5 rounded bg-slate-900 text-white text-[11px]"
                           >
-                            Total / Overall Delivery Progress
-                          </td>
-                          <td className="py-2 px-1.5 text-right tabular-nums">
-                            {materialSummary.totalEstimatedRequired.toLocaleString()}
-                          </td>
-                          <td className="py-2 px-1.5 text-right tabular-nums">
-                            {materialSummary.totalStockyardQty.toLocaleString()}
-                          </td>
-                          <td className="py-2 px-1.5 text-right text-sky-900 tabular-nums">
-                            {materialSummary.totalSiteQty.toLocaleString()}
-                          </td>
-                          <td className="py-2 px-1.5 text-center">
-                            <span
-                              data-testid="material-overall-pct"
-                              className="inline-flex items-center px-2 py-0.5 rounded bg-slate-900 text-white text-[11px] font-bold tabular-nums"
-                            >
-                              {formatMaterialDeliveryPct(
-                                materialSummary.overallDeliveryPct
-                              )}
-                            </span>
-                          </td>
-                          <td
-                            colSpan={2}
-                            className="py-2 px-1.5 text-[10.5px] font-medium text-slate-500"
-                          >
-                            Auto: Site Qty ÷ Total Required
-                          </td>
-                        </tr>
-                      </tfoot>
-                    </table>
+                            {formatMaterialDeliveryPct(
+                              materialSummary.overallDeliveryPct
+                            )}
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                </>
-              )}
+                );
+              })()}
 
               {/* Material Delivery Notes / Remarks */}
               <div className="mt-4 pt-3 border-t border-slate-200">

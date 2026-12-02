@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Package } from 'lucide-react';
+import { Layers, Package } from 'lucide-react';
 import type {
   MastProjectState,
   WeeklyProgressReportEntry,
@@ -36,10 +36,20 @@ export function WeeklyProgressReportPrintModal({
   const [showMaterialDelivery, setShowMaterialDelivery] = useState<boolean>(
     () => report.showMaterialDeliveryOnPrint !== false
   );
+  const [showIndividualFoundationStatus, setShowIndividualFoundationStatus] =
+    useState<boolean>(() => report.showIndividualFoundationStatusOnPrint !== false);
 
   useEffect(() => {
     setShowMaterialDelivery(report.showMaterialDeliveryOnPrint !== false);
-  }, [report.id, report.showMaterialDeliveryOnPrint, open]);
+    setShowIndividualFoundationStatus(
+      report.showIndividualFoundationStatusOnPrint !== false
+    );
+  }, [
+    report.id,
+    report.showMaterialDeliveryOnPrint,
+    report.showIndividualFoundationStatusOnPrint,
+    open,
+  ]);
 
   const sortedReports = useMemo(
     () => sortWeeklyReportsNewestFirst(project.weeklyReports),
@@ -82,6 +92,18 @@ export function WeeklyProgressReportPrintModal({
           ))}
         </select>
       )}
+      {!isVerticalMast && (
+        <label className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={showIndividualFoundationStatus}
+            onChange={(e) => setShowIndividualFoundationStatus(e.target.checked)}
+            className="w-3.5 h-3.5 rounded border-slate-300 text-sky-600 focus:ring-sky-500 cursor-pointer"
+          />
+          <Layers className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+          <span>Individual Foundation Status</span>
+        </label>
+      )}
       <label className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer select-none">
         <input
           type="checkbox"
@@ -107,7 +129,7 @@ export function WeeklyProgressReportPrintModal({
         <ReportSignoffOverrideProvider project={project} enabled={!clientSafe}>
           <PrintModalHeader
             title={`Weekly Progress Report (Week #${report.weekNumber}) — Print / Save PDF`}
-            subtitle={`${formatWeekRangeLabel(report.weekStartDate, report.weekEndDate)} · Includes full ${isVerticalMast ? 'vertical mast erection' : 'overall foundation'} status, weekly activities${showMaterialDelivery ? ', material delivery progress' : ''}, and documentation`}
+            subtitle={`${formatWeekRangeLabel(report.weekStartDate, report.weekEndDate)} · Includes ${isVerticalMast ? 'vertical mast erection status' : showIndividualFoundationStatus ? 'overall & individual foundation status' : 'overall foundation summary'}, weekly activities${showMaterialDelivery ? ', material delivery progress' : ''}, and documentation`}
             titleExtra={headerControls}
             targetRef={sheetRef}
             documentTitle={docTitle}
@@ -125,6 +147,7 @@ export function WeeklyProgressReportPrintModal({
                 report={report}
                 clientSafe={clientSafe}
                 showMaterialDelivery={showMaterialDelivery}
+                showIndividualFoundationStatus={showIndividualFoundationStatus}
               />
             </div>
           </div>
