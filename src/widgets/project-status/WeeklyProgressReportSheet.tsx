@@ -13,9 +13,12 @@ import {
   computeMaterialDeliveryPct,
   computeWeeklyActivityStats,
   computeWeeklyMaterialDeliverySummary,
+  countLookaheadActivities,
   formatMaterialDeliveryPct,
   formatWeekRangeLabel,
   groupWeeklyMaterialsByFoundation,
+  normalizeLookaheadDays,
+  sortLookaheadDaysChronologically,
 } from '@/entities/project/weeklyReport';
 import type { MastSelectionTarget } from '@/shared/state/uiStore';
 import { OverallVerticalMastStatusSheet } from '@/widgets/mast-tower/OverallVerticalMastStatusSheet';
@@ -79,6 +82,19 @@ export function WeeklyProgressReportSheet({
   const validActivities = useMemo(
     () => (report.activities ?? []).filter((a) => a.description.trim().length > 0),
     [report.activities]
+  );
+
+  const validLookaheadDays = useMemo(
+    () =>
+      sortLookaheadDaysChronologically(
+        normalizeLookaheadDays(report.nextWeekPlanDays)
+      ),
+    [report.nextWeekPlanDays]
+  );
+
+  const lookaheadCounts = useMemo(
+    () => countLookaheadActivities(validLookaheadDays),
+    [validLookaheadDays]
   );
 
   const validDocs = useMemo(
@@ -271,14 +287,74 @@ export function WeeklyProgressReportSheet({
           </tbody>
         </table>
 
-        {report.nextWeekPlan?.trim() && (
-          <div className="px-3 py-2 bg-slate-50/70 border-t border-slate-900 text-[11px] leading-relaxed space-y-0.5">
-            <div className="font-bold uppercase text-[10px] tracking-wider text-slate-600">
-              Next Week Plan / Lookahead:
+        {(validLookaheadDays.length > 0 || report.nextWeekPlan?.trim()) && (
+          <div
+            data-testid="print-lookahead-section"
+            className="border-t-2 border-slate-900"
+          >
+            <div className="px-3 py-1.5 bg-slate-100 border-b border-slate-900 font-bold uppercase text-xs flex flex-wrap items-center justify-between gap-2">
+              <span>Next Week Plan / Lookahead</span>
+              {validLookaheadDays.length > 0 && (
+                <span className="text-[11px] font-semibold text-slate-600 normal-case tabular-nums">
+                  {lookaheadCounts.dayCount}{' '}
+                  {lookaheadCounts.dayCount === 1 ? 'Day' : 'Days'} ·{' '}
+                  {lookaheadCounts.activityCount}{' '}
+                  {lookaheadCounts.activityCount === 1
+                    ? 'Planned Activity'
+                    : 'Planned Activities'}
+                </span>
+              )}
             </div>
-            <div className="text-slate-800 whitespace-pre-line">
-              {report.nextWeekPlan.trim()}
-            </div>
+
+            {validLookaheadDays.length > 0 && (
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-900 bg-slate-50 text-[10.5px] font-bold uppercase text-slate-800">
+                    <th className="px-2.5 py-1.5 border-r border-slate-900 w-48">
+                      Target Date
+                    </th>
+                    <th className="px-2.5 py-1.5">Planned Activities</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-300 text-[11px]">
+                  {validLookaheadDays.map((day) => (
+                    <tr key={day.id} className="break-inside-avoid">
+                      <td className="px-2.5 py-1.5 border-r border-slate-900 align-top font-bold text-slate-900 whitespace-nowrap">
+                        {day.date.trim()
+                          ? formatDateWithWeekday(day.date)
+                          : 'Unscheduled Date'}
+                      </td>
+                      <td className="px-2.5 py-1.5 align-top text-slate-900">
+                        <ul className="list-disc pl-4 space-y-0.5 leading-snug">
+                          {day.activities.map((item, idx) => (
+                            <li key={`${day.id}-${idx}`}>{item}</li>
+                          ))}
+                        </ul>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+
+            {report.nextWeekPlan?.trim() && (
+              <div
+                className={`px-3 py-2 bg-slate-50/70 text-[11px] leading-relaxed space-y-0.5 ${
+                  validLookaheadDays.length > 0
+                    ? 'border-t border-slate-900'
+                    : ''
+                }`}
+              >
+                <div className="font-bold uppercase text-[10px] tracking-wider text-slate-600">
+                  {validLookaheadDays.length > 0
+                    ? 'Additional Lookahead Notes:'
+                    : 'Next Week Plan / Lookahead:'}
+                </div>
+                <div className="text-slate-800 whitespace-pre-line">
+                  {report.nextWeekPlan.trim()}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

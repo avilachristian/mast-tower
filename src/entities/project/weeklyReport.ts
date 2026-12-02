@@ -9,7 +9,9 @@ import type {
   WeeklyProgressReportEntry,
   WeeklyReportActivityItem,
   WeeklyReportActivityStatus,
+  WeeklyReportCentralMaterialPoolItem,
   WeeklyReportDocumentationItem,
+  WeeklyReportLookaheadDay,
   WeeklyReportMaterialDeliveryItem,
 } from './types';
 
@@ -429,17 +431,411 @@ export function createEmptyWeeklyDocumentation(
 export function createEmptyWeeklyMaterialDelivery(
   materialName = '',
   unit = 'bags',
-  foundationId?: string
+  foundationId?: string,
+  sourceMaterialId?: string
 ): WeeklyReportMaterialDeliveryItem {
   return {
     id: `wmat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     foundationId: foundationId?.trim() || undefined,
+    ...(sourceMaterialId?.trim()
+      ? { sourceMaterialId: sourceMaterialId.trim() }
+      : {}),
     materialName,
     unit,
     estimatedRequiredQty: 0,
     stockyardQty: 0,
     siteQty: 0,
     remarks: '',
+  };
+}
+
+export function createEmptyCentralMaterialPoolItem(
+  materialName = '',
+  unit = 'bags'
+): WeeklyReportCentralMaterialPoolItem {
+  return {
+    id: `wpool-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    materialName,
+    unit,
+    estimatedRequiredQty: 0,
+    stockyardQty: 0,
+    siteQty: 0,
+    remarks: '',
+  };
+}
+
+export function buildDefaultCentralMaterialPool(): WeeklyReportCentralMaterialPoolItem[] {
+  const stamp = Date.now().toString(36);
+  return [
+    {
+      id: `wpool-cement-${stamp}`,
+      materialName: 'Portland Cement',
+      unit: 'bags',
+      estimatedRequiredQty: 0,
+      stockyardQty: 0,
+      siteQty: 0,
+      remarks: '',
+    },
+    {
+      id: `wpool-sand-${stamp}`,
+      materialName: 'Washed Sand',
+      unit: 'bags',
+      estimatedRequiredQty: 0,
+      stockyardQty: 0,
+      siteQty: 0,
+      remarks: '',
+    },
+    {
+      id: `wpool-gravel-${stamp}`,
+      materialName: 'Crushed Gravel',
+      unit: 'bags',
+      estimatedRequiredQty: 0,
+      stockyardQty: 0,
+      siteQty: 0,
+      remarks: '',
+    },
+    {
+      id: `wpool-rebars-${stamp}`,
+      materialName: 'Rebars',
+      unit: 'pcs',
+      estimatedRequiredQty: 0,
+      stockyardQty: 0,
+      siteQty: 0,
+      remarks: '',
+    },
+  ];
+}
+
+export function buildCentralMaterialPoolFromProject(
+  project: Pick<
+    MastProjectState,
+    'projectType' | 'centralMaterials' | 'haulingLogs' | 'dailyLogs'
+  >
+): WeeklyReportCentralMaterialPoolItem[] {
+  const statuses = computeCentralMaterialStatuses(project);
+  const preferredCategory =
+    project.projectType === 'vertical_mast' ? 'vertical_mast' : 'foundation';
+  const phaseFiltered = statuses.filter(
+    (s) => s.item.category === preferredCategory || s.item.category === 'shared'
+  );
+  const source = phaseFiltered.length > 0 ? phaseFiltered : statuses;
+  const stamp = Date.now().toString(36);
+
+  return source.map((row, idx) => ({
+    id: `wpool-inv-${row.item.id}-${stamp}-${idx}`,
+    materialName: row.item.name,
+    unit: row.item.unit,
+    estimatedRequiredQty: Math.max(0, Number(row.item.targetQty) || 0),
+    stockyardQty: Math.max(0, Number(row.stockYardRemainingQty) || 0),
+    siteQty: Math.max(0, Number(row.totalDeliveredToSiteQty) || 0),
+    remarks: row.item.remarks ?? '',
+  }));
+}
+
+function roundQty2(val: number): number {
+  return Math.round((Number(val) || 0) * 100) / 100;
+}
+
+function normalizeMaterialKey(name: string | undefined): string {
+  return (name ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function getCanonicalMaterialFamily(name: string | undefined): string | null {
+  const n = normalizeMaterialKey(name);
+  if (!n) return null;
+  if (n === 'cement' || n === 'portland cement' || n.includes('portland cement')) {
+    return 'cement';
+  }
+  if (n === 'sand' || n === 'washed sand' || n === 'vibro sand') {
+    return 'sand';
+  }
+  if (n === 'gravel' || n === 'crushed gravel' || n === 'g1 gravel') {
+    return 'gravel';
+  }
+  if (
+    n === 'rebar' ||
+    n === 'rebars' ||
+    n === 'deformed bar' ||
+    n === 'deformed bars' ||
+    n === 'reinforcing bar' ||
+    n === 'reinforcing bars'
+  ) {
+    return 'rebar';
+  }
+  return null;
+}
+
+/**
+ * Resolves the Central Sitewide Material Pool entry linked to a foundation material row:
+ * 1) Explicit sourceMaterialId match
+ * 2) Exact trimmed case-insensitive materialName match
+ * 3) Unique canonical material family match (e.g. "Sand" <-> "Washed Sand")
+ */
+export function findMatchingCentralPoolItem(
+  item: Pick<WeeklyReportMaterialDeliveryItem, 'sourceMaterialId' | 'materialName'>,
+  pool: readonly WeeklyReportCentralMaterialPoolItem[] | undefined
+): WeeklyReportCentralMaterialPoolItem | undefined {
+  if (!pool || pool.length === 0) return undefined;
+
+  if (item.sourceMaterialId?.trim()) {
+    const byId = pool.find((p) => p.id === item.sourceMaterialId?.trim());
+    if (byId) return byId;
+  }
+
+  const key = normalizeMaterialKey(item.materialName);
+  if (!key) return undefined;
+
+  const exact = pool.find((p) => normalizeMaterialKey(p.materialName) === key);
+  if (exact) return exact;
+
+  const family = getCanonicalMaterialFamily(key);
+  if (!family) return undefined;
+  const familyMatches = pool.filter(
+    (p) => getCanonicalMaterialFamily(p.materialName) === family
+  );
+  return familyMatches.length === 1 ? familyMatches[0] : undefined;
+}
+
+export interface CentralMaterialPoolBalance {
+  poolItem: WeeklyReportCentralMaterialPoolItem;
+  totalSiteQty: number;
+  allocatedSiteQty: number;
+  freeSiteQty: number;
+  overAllocatedQty: number;
+  totalRequiredByFoundations: number;
+  allocationCount: number;
+}
+
+/**
+ * Computes live allocated vs. free/unused sitewide quantities for every item in
+ * the Central Sitewide Material Pool based on all foundation material rows.
+ */
+export function computeCentralMaterialPoolBalances(
+  pool: readonly WeeklyReportCentralMaterialPoolItem[] | undefined,
+  items: readonly WeeklyReportMaterialDeliveryItem[] | undefined
+): CentralMaterialPoolBalance[] {
+  const safePool = pool ?? [];
+  if (safePool.length === 0) return [];
+
+  const allocatedByPoolId = new Map<string, number>();
+  const requiredByPoolId = new Map<string, number>();
+  const countByPoolId = new Map<string, number>();
+
+  for (const item of items ?? []) {
+    // Only foundation-scoped allocations draw from the central sitewide pool
+    if (!item.foundationId?.trim()) continue;
+    const matched = findMatchingCentralPoolItem(item, safePool);
+    if (!matched) continue;
+    const site = Math.max(0, Number(item.siteQty) || 0);
+    const req = Math.max(0, Number(item.estimatedRequiredQty) || 0);
+    allocatedByPoolId.set(
+      matched.id,
+      roundQty2((allocatedByPoolId.get(matched.id) ?? 0) + site)
+    );
+    requiredByPoolId.set(
+      matched.id,
+      roundQty2((requiredByPoolId.get(matched.id) ?? 0) + req)
+    );
+    countByPoolId.set(matched.id, (countByPoolId.get(matched.id) ?? 0) + 1);
+  }
+
+  return safePool.map((poolItem) => {
+    const totalSiteQty = roundQty2(Math.max(0, Number(poolItem.siteQty) || 0));
+    const allocatedSiteQty = roundQty2(allocatedByPoolId.get(poolItem.id) ?? 0);
+    const freeSiteQty = roundQty2(Math.max(0, totalSiteQty - allocatedSiteQty));
+    const overAllocatedQty = roundQty2(
+      Math.max(0, allocatedSiteQty - totalSiteQty)
+    );
+    return {
+      poolItem,
+      totalSiteQty,
+      allocatedSiteQty,
+      freeSiteQty,
+      overAllocatedQty,
+      totalRequiredByFoundations: roundQty2(
+        requiredByPoolId.get(poolItem.id) ?? 0
+      ),
+      allocationCount: countByPoolId.get(poolItem.id) ?? 0,
+    };
+  });
+}
+
+export type CentralPoolFillStatus =
+  | 'filled'
+  | 'partial'
+  | 'already_full'
+  | 'no_source'
+  | 'no_free_stock'
+  | 'no_required_qty'
+  | 'not_found';
+
+export interface SingleMaterialFillResult {
+  items: WeeklyReportMaterialDeliveryItem[];
+  status: CentralPoolFillStatus;
+  filledQty: number;
+  remainingNeeded: number;
+  freeAfter: number;
+  poolMaterialName?: string;
+  unit?: string;
+}
+
+/**
+ * Checks the Central Sitewide Material Pool for free unused on-site quantity
+ * matching the target foundation material row, and fills up to the remaining
+ * required amount (estimatedRequiredQty - siteQty).
+ */
+export function allocateMaterialFromCentralPool(
+  items: readonly WeeklyReportMaterialDeliveryItem[],
+  pool: readonly WeeklyReportCentralMaterialPoolItem[] | undefined,
+  targetRowId: string
+): SingleMaterialFillResult {
+  const targetIndex = items.findIndex((m) => m.id === targetRowId);
+  if (targetIndex === -1) {
+    return {
+      items: [...items],
+      status: 'not_found',
+      filledQty: 0,
+      remainingNeeded: 0,
+      freeAfter: 0,
+    };
+  }
+
+  const target = items[targetIndex];
+  const req = roundQty2(Math.max(0, Number(target.estimatedRequiredQty) || 0));
+  const currentSite = roundQty2(Math.max(0, Number(target.siteQty) || 0));
+  if (req <= 0) {
+    return {
+      items: [...items],
+      status: 'no_required_qty',
+      filledQty: 0,
+      remainingNeeded: 0,
+      freeAfter: 0,
+      unit: target.unit,
+    };
+  }
+
+  const needed = roundQty2(Math.max(0, req - currentSite));
+  if (needed <= 0) {
+    return {
+      items: [...items],
+      status: 'already_full',
+      filledQty: 0,
+      remainingNeeded: 0,
+      freeAfter: 0,
+      unit: target.unit,
+    };
+  }
+
+  const matched = findMatchingCentralPoolItem(target, pool);
+  if (!matched) {
+    return {
+      items: [...items],
+      status: 'no_source',
+      filledQty: 0,
+      remainingNeeded: needed,
+      freeAfter: 0,
+      unit: target.unit,
+    };
+  }
+
+  const balances = computeCentralMaterialPoolBalances(pool, items);
+  const balance = balances.find((b) => b.poolItem.id === matched.id);
+  const freeBefore = balance?.freeSiteQty ?? 0;
+
+  if (freeBefore <= 0) {
+    return {
+      items: [...items],
+      status: 'no_free_stock',
+      filledQty: 0,
+      remainingNeeded: needed,
+      freeAfter: 0,
+      poolMaterialName: matched.materialName,
+      unit: matched.unit || target.unit,
+    };
+  }
+
+  const take = roundQty2(Math.min(needed, freeBefore));
+  const nextSiteQty = roundQty2(currentSite + take);
+  const nextItems = items.map((row, idx) =>
+    idx === targetIndex
+      ? {
+          ...row,
+          sourceMaterialId: matched.id,
+          unit: row.unit?.trim() ? row.unit : matched.unit || row.unit,
+          siteQty: nextSiteQty,
+        }
+      : row
+  );
+
+  const remainingNeeded = roundQty2(Math.max(0, needed - take));
+  const freeAfter = roundQty2(Math.max(0, freeBefore - take));
+
+  return {
+    items: nextItems,
+    status: remainingNeeded <= 0 ? 'filled' : 'partial',
+    filledQty: take,
+    remainingNeeded,
+    freeAfter,
+    poolMaterialName: matched.materialName,
+    unit: matched.unit || target.unit,
+  };
+}
+
+export interface FoundationMaterialFillResult {
+  items: WeeklyReportMaterialDeliveryItem[];
+  filledCount: number;
+  partialCount: number;
+  noFreeStockCount: number;
+  noSourceCount: number;
+  alreadyFullCount: number;
+  noRequiredQtyCount: number;
+  totalFilledQty: number;
+}
+
+/**
+ * Sequentially fills every material row belonging to a foundation pad from free
+ * unused stock in the Central Sitewide Material Pool.
+ */
+export function allocateFoundationFromCentralPool(
+  items: readonly WeeklyReportMaterialDeliveryItem[],
+  pool: readonly WeeklyReportCentralMaterialPoolItem[] | undefined,
+  foundationId: string
+): FoundationMaterialFillResult {
+  const targetKey = foundationId.trim();
+  let working = [...items];
+  let filledCount = 0;
+  let partialCount = 0;
+  let noFreeStockCount = 0;
+  let noSourceCount = 0;
+  let alreadyFullCount = 0;
+  let noRequiredQtyCount = 0;
+  let totalFilledQty = 0;
+
+  const targetRowIds = working
+    .filter((m) => (m.foundationId?.trim() || '') === targetKey)
+    .map((m) => m.id);
+
+  for (const rowId of targetRowIds) {
+    const res = allocateMaterialFromCentralPool(working, pool, rowId);
+    working = res.items;
+    totalFilledQty = roundQty2(totalFilledQty + res.filledQty);
+    if (res.status === 'filled') filledCount += 1;
+    else if (res.status === 'partial') partialCount += 1;
+    else if (res.status === 'no_free_stock') noFreeStockCount += 1;
+    else if (res.status === 'no_source') noSourceCount += 1;
+    else if (res.status === 'already_full') alreadyFullCount += 1;
+    else if (res.status === 'no_required_qty') noRequiredQtyCount += 1;
+  }
+
+  return {
+    items: working,
+    filledCount,
+    partialCount,
+    noFreeStockCount,
+    noSourceCount,
+    alreadyFullCount,
+    noRequiredQtyCount,
+    totalFilledQty,
   };
 }
 
@@ -688,7 +1084,9 @@ export function createDefaultWeeklyReportDraft(
     preparedBy,
     summaryNotes: '',
     nextWeekPlan: '',
+    nextWeekPlanDays: [],
     activities: [createEmptyWeeklyActivity()],
+    centralMaterialPool: [],
     materialDeliveryItems: [],
     materialDeliveryNotes: '',
     showMaterialDeliveryOnPrint: true,
@@ -883,3 +1281,158 @@ export function validateWeeklyReportDraft(draft: {
     warnings,
   };
 }
+
+/* -------------------------------------------------------------------------- */
+/* Next Week Plan / Lookahead (Per-Day Planned Activities)                    */
+/* -------------------------------------------------------------------------- */
+
+export function addDaysToIsoDate(dateIso: string, deltaDays: number): string {
+  const parsed = parseIsoDateLocal(dateIso);
+  if (!parsed || !Number.isFinite(deltaDays)) return '';
+  const shifted = new Date(
+    parsed.getFullYear(),
+    parsed.getMonth(),
+    parsed.getDate() + Math.trunc(deltaDays)
+  );
+  return formatLocalIsoDate(shifted);
+}
+
+/**
+ * Computes the suggested next date when adding a new look-ahead day:
+ * - If existing days have valid dates, returns the day after the latest scheduled date.
+ * - Otherwise starts right after `weekEndDate` (skipping Sunday if `weekEndDate` is Saturday
+ *   and `extendToSunday` is false, so a standard Mon–Sat week flows straight into next Monday).
+ */
+export function getNextLookaheadDate(
+  existingDays: readonly WeeklyReportLookaheadDay[] | undefined,
+  weekEndDate: string,
+  extendToSunday = false
+): string {
+  const validDates = (existingDays ?? [])
+    .map((d) => d.date.trim())
+    .filter((iso) => parseIsoDateLocal(iso) !== null)
+    .sort();
+
+  if (validDates.length > 0) {
+    return addDaysToIsoDate(validDates[validDates.length - 1], 1);
+  }
+
+  const parsedEnd = parseIsoDateLocal(weekEndDate);
+  if (parsedEnd) {
+    const endDow = parsedEnd.getDay();
+    const skipSundayOffset = !extendToSunday && endDow === 6 ? 2 : 1;
+    return addDaysToIsoDate(weekEndDate, skipSundayOffset);
+  }
+
+  return addDaysToIsoDate(todayLocalIso(), 1);
+}
+
+export function createEmptyLookaheadDay(
+  date = ''
+): WeeklyReportLookaheadDay {
+  return {
+    id: `wplan-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    date: date.trim(),
+    activities: [''],
+  };
+}
+
+/**
+ * Generates a full week of look-ahead day entries (6 days Mon–Sat by default, or 7 days
+ * when `extendToSunday` is true or a custom non-Monday start day is configured) starting
+ * right after `weekEndDate`, while preserving any dates already present in `existingDays`.
+ */
+export function buildNextWeekLookaheadDays(
+  weekEndDate: string,
+  options?: {
+    extendToSunday?: boolean;
+    weekStartDay?: WeekStartDay;
+    existingDays?: readonly WeeklyReportLookaheadDay[];
+  }
+): WeeklyReportLookaheadDay[] {
+  const weekStartDay = resolveWeekStartDay(options?.weekStartDay);
+  const includeSeventhDay =
+    Boolean(options?.extendToSunday) || weekStartDay !== 1;
+  const totalDays = includeSeventhDay ? 7 : 6;
+  const firstDate = getNextLookaheadDate(
+    undefined,
+    weekEndDate,
+    Boolean(options?.extendToSunday)
+  );
+  if (!firstDate) return [];
+
+  const existingDateSet = new Set(
+    (options?.existingDays ?? [])
+      .map((d) => d.date.trim())
+      .filter((iso) => iso.length > 0)
+  );
+  const stamp = Date.now().toString(36);
+  const generated: WeeklyReportLookaheadDay[] = [];
+
+  for (let i = 0; i < totalDays; i++) {
+    const iso = addDaysToIsoDate(firstDate, i);
+    if (!iso || existingDateSet.has(iso)) continue;
+    generated.push({
+      id: `wplan-${stamp}-${i}-${Math.random().toString(36).slice(2, 5)}`,
+      date: iso,
+      activities: [''],
+    });
+  }
+
+  return generated;
+}
+
+/**
+ * Cleans per-day look-ahead items for saving/printing: trims strings, drops blank
+ * activity entries, and omits days that have no non-empty activities.
+ */
+export function normalizeLookaheadDays(
+  days: readonly WeeklyReportLookaheadDay[] | undefined
+): WeeklyReportLookaheadDay[] {
+  if (!days || days.length === 0) return [];
+  const cleaned: WeeklyReportLookaheadDay[] = [];
+  for (const day of days) {
+    const activities = (day.activities ?? [])
+      .map((a) => a.trim())
+      .filter((a) => a.length > 0);
+    if (activities.length === 0) continue;
+    cleaned.push({
+      id: day.id,
+      date: (day.date ?? '').trim(),
+      activities,
+    });
+  }
+  return cleaned;
+}
+
+/**
+ * Sorts look-ahead days chronologically by valid YYYY-MM-DD date, placing undated days at the end.
+ */
+export function sortLookaheadDaysChronologically(
+  days: readonly WeeklyReportLookaheadDay[] | undefined
+): WeeklyReportLookaheadDay[] {
+  if (!days || days.length <= 1) return days ? [...days] : [];
+  return [...days].sort((a, b) => {
+    const aValid = parseIsoDateLocal(a.date ?? '') !== null;
+    const bValid = parseIsoDateLocal(b.date ?? '') !== null;
+    if (aValid && bValid) return a.date.localeCompare(b.date);
+    if (aValid) return -1;
+    if (bValid) return 1;
+    return 0;
+  });
+}
+
+export function countLookaheadActivities(
+  days: readonly WeeklyReportLookaheadDay[] | undefined
+): { dayCount: number; activityCount: number } {
+  const valid = normalizeLookaheadDays(days);
+  let activityCount = 0;
+  for (const day of valid) {
+    activityCount += day.activities.length;
+  }
+  return {
+    dayCount: valid.length,
+    activityCount,
+  };
+}
+

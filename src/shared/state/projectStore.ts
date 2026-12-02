@@ -2174,15 +2174,34 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         showMaterialDeliveryOnPrint: entry.showMaterialDeliveryOnPrint !== false,
         showIndividualFoundationStatusOnPrint:
           entry.showIndividualFoundationStatusOnPrint !== false,
+        nextWeekPlanDays: (entry.nextWeekPlanDays ?? [])
+          .map((d) => ({
+            ...d,
+            date: (d.date ?? '').trim(),
+            activities: (d.activities ?? [])
+              .map((a) => a.trim())
+              .filter((a) => a.length > 0),
+          }))
+          .filter((d) => d.activities.length > 0),
         activities: (entry.activities ?? []).map((a) => ({
           ...a,
           location: a.location?.trim() || undefined,
           description: a.description.trim(),
           remarks: a.remarks?.trim() || undefined,
         })),
+        centralMaterialPool: (entry.centralMaterialPool ?? []).map((p) => ({
+          ...p,
+          materialName: p.materialName.trim(),
+          unit: p.unit?.trim() || undefined,
+          estimatedRequiredQty: Math.max(0, Number(p.estimatedRequiredQty) || 0),
+          stockyardQty: Math.max(0, Number(p.stockyardQty) || 0),
+          siteQty: Math.max(0, Number(p.siteQty) || 0),
+          remarks: p.remarks?.trim() || undefined,
+        })),
         materialDeliveryItems: (entry.materialDeliveryItems ?? []).map((m) => ({
           ...m,
           foundationId: m.foundationId?.trim() || undefined,
+          sourceMaterialId: m.sourceMaterialId?.trim() || undefined,
           materialName: m.materialName.trim(),
           unit: m.unit?.trim() || undefined,
           estimatedRequiredQty: Math.max(0, Number(m.estimatedRequiredQty) || 0),
@@ -2235,6 +2254,19 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
                       patch.materialDeliveryNotes?.trim() || undefined,
                   }
                 : {}),
+              ...(patch.nextWeekPlanDays !== undefined
+                ? {
+                    nextWeekPlanDays: patch.nextWeekPlanDays
+                      .map((d) => ({
+                        ...d,
+                        date: (d.date ?? '').trim(),
+                        activities: (d.activities ?? [])
+                          .map((a) => a.trim())
+                          .filter((a) => a.length > 0),
+                      }))
+                      .filter((d) => d.activities.length > 0),
+                  }
+                : {}),
               ...(patch.activities !== undefined
                 ? {
                     activities: patch.activities.map((a) => ({
@@ -2245,11 +2277,28 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
                     })),
                   }
                 : {}),
+              ...(patch.centralMaterialPool !== undefined
+                ? {
+                    centralMaterialPool: patch.centralMaterialPool.map((p) => ({
+                      ...p,
+                      materialName: p.materialName.trim(),
+                      unit: p.unit?.trim() || undefined,
+                      estimatedRequiredQty: Math.max(
+                        0,
+                        Number(p.estimatedRequiredQty) || 0
+                      ),
+                      stockyardQty: Math.max(0, Number(p.stockyardQty) || 0),
+                      siteQty: Math.max(0, Number(p.siteQty) || 0),
+                      remarks: p.remarks?.trim() || undefined,
+                    })),
+                  }
+                : {}),
               ...(patch.materialDeliveryItems !== undefined
                 ? {
                     materialDeliveryItems: patch.materialDeliveryItems.map((m) => ({
                       ...m,
                       foundationId: m.foundationId?.trim() || undefined,
+                      sourceMaterialId: m.sourceMaterialId?.trim() || undefined,
                       materialName: m.materialName.trim(),
                       unit: m.unit?.trim() || undefined,
                       estimatedRequiredQty: Math.max(0, Number(m.estimatedRequiredQty) || 0),

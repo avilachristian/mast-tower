@@ -1,26 +1,39 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  addDaysToIsoDate,
   adjustWeekDatesOnEndChange,
   adjustWeekDatesOnStartChange,
   adjustWeekDatesOnStartDayChange,
+  allocateFoundationFromCentralPool,
+  allocateMaterialFromCentralPool,
   buildFoundationStandardMaterials,
+  buildNextWeekLookaheadDays,
   collectWeeklyEntriesFromDailyLogs,
+  computeCentralMaterialPoolBalances,
   computeMaterialDeliveryPct,
   computeWeeklyActivityStats,
   computeWeeklyMaterialDeliverySummary,
+  countLookaheadActivities,
   createDefaultWeeklyReportDraft,
   formatMaterialDeliveryPct,
   formatWeekRangeLabel,
   getDefaultWeekBounds,
+  getNextLookaheadDate,
   getNextWeeklyReportNumber,
   getSaturdayOfWeek,
   getWeekMaxEndDate,
   groupWeeklyMaterialsByFoundation,
+  normalizeLookaheadDays,
+  sortLookaheadDaysChronologically,
   sortWeeklyReportsNewestFirst,
   validateWeeklyReportDraft,
 } from './weeklyReport';
-import type { DailyActivityLogEntry, WeeklyProgressReportEntry } from './types';
+import type {
+  DailyActivityLogEntry,
+  WeeklyProgressReportEntry,
+  WeeklyReportMaterialDeliveryItem,
+} from './types';
 
 test('getDefaultWeekBounds defaults to Monday-Saturday and supports optional extendToSunday', () => {
   // 2026-11-25 is a Wednesday
@@ -547,6 +560,178 @@ test('buildFoundationStandardMaterials and groupWeeklyMaterialsByFoundation trac
   assert.equal(groups[2].label, 'General / Site Wide');
   assert.equal(groups[2].summary.overallDeliveryPct, 100);
 });
+
+test('central sitewide material pool tracks free unused stock and fills foundation requirements sequentially', () => {
+  const pool = [
+    {
+      id: 'pool-sand',
+      materialName: 'Sand',
+      unit: 'bags',
+      stockyardQty: 50,
+      siteQty: 100,
+    },
+    {
+      id: 'pool-gravel',
+      materialName: 'Gravel',
+      unit: 'bags',
+      stockyardQty: 80,
+      siteQty: 150,
+    },
+  ];
+
+  // PF-0 uses canonical alias "Washed Sand" (matches "Sand" in central pool) and explicit link on Gravel
+  let items: WeeklyReportMaterialDeliveryItem[] = [
+    {
+      id: 'pf0-sand',
+      foundationId: 'PF-0',
+      materialName: 'Washed Sand',
+      unit: 'bags',
+      estimatedRequiredQty: 60,
+      stockyardQty: 0,
+      siteQty: 0,
+    },
+    {
+      id: 'pf0-gravel',
+      foundationId: 'PF-0',
+      sourceMaterialId: 'pool-gravel',
+      materialName: 'Gravel',
+      unit: 'bags',
+      estimatedRequiredQty: 100,
+      stockyardQty: 0,
+      siteQty: 0,
+    },
+    {
+      id: 'ia1-sand',
+      foundationId: 'I-A1',
+      sourceMaterialId: 'pool-sand',
+      materialName: 'Sand',
+      unit: 'bags',
+      estimatedRequiredQty: 70,
+      stockyardQty: 0,
+      siteQty: 0,
+    },
+    {
+      id: 'ib1-sand',
+      foundationId: 'I-B1',
+      sourceMaterialId: 'pool-sand',
+      materialName: 'Sand',
+      unit: 'bags',
+      estimatedRequiredQty: 30,
+      stockyardQty: 0,
+      siteQty: 0,
+    },
+  ];
+
+  // Initial balances: 100 free sand, 150 free gravel
+  const initialBal = computeCentralMaterialPoolBalances(pool, items);
+  assert.equal(initialBal[0].freeSiteQty, 100);
+  assert.equal(initialBal[1].freeSiteQty, 150);
+
+  // Fill all materials for PF-0 -> Sand takes 60 (40 left), Gravel takes 100 (50 left)
+  const pf0Fill = allocateFoundationFromCentralPool(items, pool, 'PF-0');
+  assert.equal(pf0Fill.filledCount, 2);
+  assert.equal(pf0Fill.partialCount, 0);
+  items = pf0Fill.items;
+
+  const afterPf0 = computeCentralMaterialPoolBalances(pool, items);
+  assert.equal(afterPf0[0].allocatedSiteQty, 60);
+  assert.equal(afterPf0[0].freeSiteQty, 40);
+  assert.equal(afterPf0[1].allocatedSiteQty, 100);
+  assert.equal(afterPf0[1].freeSiteQty, 50);
+
+  // Fill I-A1 Sand (needs 70, only 40 free -> partial fill of 40, 0 free left)
+  const ia1Fill = allocateMaterialFromCentralPool(items, pool, 'ia1-sand');
+  assert.equal(ia1Fill.status, 'partial');
+  assert.equal(ia1Fill.filledQty, 40);
+  assert.equal(ia1Fill.remainingNeeded, 30);
+  assert.equal(ia1Fill.freeAfter, 0);
+  items = ia1Fill.items;
+  assert.equal(items.find((i) => i.id === 'ia1-sand')?.siteQty, 40);
+
+  // Fill I-B1 Sand (0 free left -> no_free_stock, siteQty remains 0)
+  const ib1Fill = allocateMaterialFromCentralPool(items, pool, 'ib1-sand');
+  assert.equal(ib1Fill.status, 'no_free_stock');
+  assert.equal(ib1Fill.filledQty, 0);
+  assert.equal(items.find((i) => i.id === 'ib1-sand')?.siteQty, 0);
+
+  // Re-filling already full PF-0 Sand returns already_full
+  const refull = allocateMaterialFromCentralPool(items, pool, 'pf0-sand');
+  assert.equal(refull.status, 'already_full');
+
+  // Lowering PF-0 Sand siteQty from 60 to 35 immediately releases 25 back to free pool for I-B1
+  items = items.map((i) => (i.id === 'pf0-sand' ? { ...i, siteQty: 35 } : i));
+  const afterRelease = computeCentralMaterialPoolBalances(pool, items);
+  assert.equal(afterRelease[0].freeSiteQty, 25);
+
+  const ib1Retry = allocateMaterialFromCentralPool(items, pool, 'ib1-sand');
+  assert.equal(ib1Retry.status, 'partial');
+  assert.equal(ib1Retry.filledQty, 25);
+  assert.equal(ib1Retry.items.find((i) => i.id === 'ib1-sand')?.siteQty, 25);
+});
+
+test('per-day next week plan lookahead helpers compute dates, generate next week, normalize, and sort cleanly', () => {
+  // 2026-12-05 is Saturday
+  assert.equal(addDaysToIsoDate('2026-12-05', 2), '2026-12-07');
+
+  // Mon–Sat week ending Saturday 2026-12-05 skips Sunday -> starts Monday 2026-12-07
+  assert.equal(getNextLookaheadDate([], '2026-12-05', false), '2026-12-07');
+  // Extended week ending Saturday with extendToSunday=true -> Sunday 2026-12-06
+  assert.equal(getNextLookaheadDate([], '2026-12-05', true), '2026-12-06');
+  // With existing days, returns latest date + 1
+  assert.equal(
+    getNextLookaheadDate(
+      [
+        { id: 'd1', date: '2026-12-07', activities: ['Excavation'] },
+        { id: 'd2', date: '2026-12-09', activities: ['Pouring'] },
+      ],
+      '2026-12-05',
+      false
+    ),
+    '2026-12-10'
+  );
+
+  // Generate standard 6-day Mon–Sat next week starting Mon 2026-12-07, preserving existing Mon entry
+  const generated = buildNextWeekLookaheadDays('2026-12-05', {
+    extendToSunday: false,
+    weekStartDay: 1,
+    existingDays: [{ id: 'existing', date: '2026-12-07', activities: ['Existing task'] }],
+  });
+  assert.deepEqual(
+    generated.map((d) => d.date),
+    ['2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-12']
+  );
+
+  // Generate 7-day next week when extendToSunday is true (after Sunday 2026-12-06)
+  const generatedSeven = buildNextWeekLookaheadDays('2026-12-06', {
+    extendToSunday: true,
+    weekStartDay: 1,
+  });
+  assert.equal(generatedSeven.length, 7);
+  assert.equal(generatedSeven[0].date, '2026-12-07');
+  assert.equal(generatedSeven[6].date, '2026-12-13');
+
+  // Normalization drops blank lines and days with zero non-empty activities; sorting orders chronologically
+  const rawDays = [
+    { id: 'day-wed', date: '2026-12-09', activities: ['  Pour PF-0 ', '', '   '] },
+    { id: 'day-empty', date: '2026-12-08', activities: ['', '  '] },
+    { id: 'day-undated', date: '', activities: ['Prepare safety permits'] },
+    { id: 'day-mon', date: '2026-12-07', activities: ['Excavate I-A1', 'Haul cement'] },
+  ];
+  const normalized = sortLookaheadDaysChronologically(normalizeLookaheadDays(rawDays));
+  assert.deepEqual(
+    normalized.map((d) => ({ id: d.id, date: d.date, activities: d.activities })),
+    [
+      { id: 'day-mon', date: '2026-12-07', activities: ['Excavate I-A1', 'Haul cement'] },
+      { id: 'day-wed', date: '2026-12-09', activities: ['Pour PF-0'] },
+      { id: 'day-undated', date: '', activities: ['Prepare safety permits'] },
+    ]
+  );
+  assert.deepEqual(countLookaheadActivities(rawDays), {
+    dayCount: 3,
+    activityCount: 4,
+  });
+});
+
 
 
 

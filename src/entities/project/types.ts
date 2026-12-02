@@ -615,10 +615,23 @@ export interface WeeklyReportDocumentationItem {
   remarks?: string;
 }
 
+export interface WeeklyReportCentralMaterialPoolItem {
+  id: string;
+  materialName: string;
+  unit?: string;
+  estimatedRequiredQty?: number;
+  stockyardQty: number;
+  /** Total on-site quantity available in the central sitewide pool to allocate across foundations. */
+  siteQty: number;
+  remarks?: string;
+}
+
 export interface WeeklyReportMaterialDeliveryItem {
   id: string;
   /** Optional foundation pad ID (e.g. "PF-0", "I-A1"). Omitted/empty means General / Site Wide. */
   foundationId?: string;
+  /** Optional link to a WeeklyReportCentralMaterialPoolItem.id for live central-pool allocation. */
+  sourceMaterialId?: string;
   materialName: string;
   unit?: string;
   estimatedRequiredQty: number;
@@ -629,6 +642,14 @@ export interface WeeklyReportMaterialDeliveryItem {
 
 /** Day of week index matching JS Date.prototype.getDay(): 0 = Sun, 1 = Mon, ..., 6 = Sat. */
 export type WeekStartDay = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
+export interface WeeklyReportLookaheadDay {
+  id: string;
+  /** Target date in YYYY-MM-DD format. */
+  date: string;
+  /** Ordered list of planned activity descriptions for this day. */
+  activities: string[];
+}
 
 export interface WeeklyProgressReportEntry {
   id: string;
@@ -643,7 +664,11 @@ export interface WeeklyProgressReportEntry {
   preparedBy?: string;
   summaryNotes?: string;
   nextWeekPlan?: string;
+  /** Per-day planned activities for Next Week Plan / Lookahead. */
+  nextWeekPlanDays?: WeeklyReportLookaheadDay[];
   activities: WeeklyReportActivityItem[];
+  /** Central sitewide material source (e.g. Cement, Sand, Gravel, Rebars) that foundations draw on-site quantities from. */
+  centralMaterialPool?: WeeklyReportCentralMaterialPoolItem[];
   materialDeliveryItems?: WeeklyReportMaterialDeliveryItem[];
   /** General notes or remarks for weekly material deliveries (printed on PDF when material progress is enabled). */
   materialDeliveryNotes?: string;

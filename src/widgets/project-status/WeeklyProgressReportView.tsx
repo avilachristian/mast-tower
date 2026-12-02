@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowDownToLine,
   CalendarRange,
   Camera,
+  Check,
   CheckCircle2,
   ClipboardList,
   Copy,
@@ -27,6 +29,7 @@ import type {
   WeeklyProgressReportEntry,
   WeeklyReportActivityItem,
   WeeklyReportActivityStatus,
+  WeeklyReportCentralMaterialPoolItem,
   WeeklyReportDocumentationItem,
   WeeklyReportMaterialDeliveryItem,
 } from '@/entities/project/types';
@@ -35,16 +38,22 @@ import {
   WEEKLY_ACTIVITY_STATUS_OPTIONS,
   WEEK_START_DAY_OPTIONS,
   adjustWeekDatesOnStartDayChange,
+  allocateFoundationFromCentralPool,
+  allocateMaterialFromCentralPool,
+  buildCentralMaterialPoolFromProject,
+  buildDefaultCentralMaterialPool,
   buildFoundationStandardMaterials,
-  buildMaterialDeliveryItemsFromProject,
   collectWeeklyEntriesFromDailyLogs,
+  computeCentralMaterialPoolBalances,
   computeMaterialDeliveryPct,
   computeWeeklyActivityStats,
   computeWeeklyMaterialDeliverySummary,
   createDefaultWeeklyReportDraft,
+  createEmptyCentralMaterialPoolItem,
   createEmptyWeeklyActivity,
   createEmptyWeeklyDocumentation,
   createEmptyWeeklyMaterialDelivery,
+  findMatchingCentralPoolItem,
   formatMaterialDeliveryPct,
   formatWeekRangeLabel,
   getIsoDateWeekday,
@@ -53,7 +62,9 @@ import {
   getWeekMaxEndWeekday,
   getWeekdayShortLabel,
   groupWeeklyMaterialsByFoundation,
+  normalizeLookaheadDays,
   resolveWeekStartDay,
+  sortLookaheadDaysChronologically,
   sortWeeklyReportsNewestFirst,
   validateWeeklyReportDraft,
   type WeeklyFoundationMaterialGroup,
@@ -64,6 +75,8 @@ import { useFeedbackStore } from '@/shared/state/feedbackStore';
 import { useProjectStore } from '@/shared/state/projectStore';
 import { useUiStore, type MastSelectionTarget } from '@/shared/state/uiStore';
 import { syncSingleProjectToCloud } from '@/shared/storage/cloudSync';
+import { WeeklyCentralMaterialPoolCard } from './WeeklyCentralMaterialPoolCard';
+import { WeeklyLookaheadPlanEditor } from './WeeklyLookaheadPlanEditor';
 import { WeeklyProgressReportSheet } from './WeeklyProgressReportSheet';
 
 type WeeklyReportDraft = Omit<
@@ -89,10 +102,17 @@ function toDraft(entry: WeeklyProgressReportEntry): WeeklyReportDraft {
     preparedBy: entry.preparedBy ?? '',
     summaryNotes: entry.summaryNotes ?? '',
     nextWeekPlan: entry.nextWeekPlan ?? '',
+    nextWeekPlanDays: (entry.nextWeekPlanDays ?? []).map((d) => ({
+      ...d,
+      activities: d.activities.length > 0 ? [...d.activities] : [''],
+    })),
     activities:
       entry.activities.length > 0
         ? entry.activities.map((a) => ({ ...a }))
         : [createEmptyWeeklyActivity()],
+    centralMaterialPool: (entry.centralMaterialPool ?? []).map((p) => ({
+      ...p,
+    })),
     materialDeliveryItems: (entry.materialDeliveryItems ?? []).map((m) => ({
       ...m,
     })),
@@ -150,6 +170,9 @@ export function WeeklyProgressReportView({
   const [uploadingDocIdx, setUploadingDocIdx] = useState<number | null>(null);
   const [selectedMaterialFoundation, setSelectedMaterialFoundation] =
     useState<string>('__all__');
+  const [customMaterialRowIds, setCustomMaterialRowIds] = useState<
+    Record<string, boolean>
+  >({});
   const validationBannerRef = useRef<HTMLDivElement>(null);
 
   // Reset editor selection cleanly when switching active projects
@@ -231,6 +254,27 @@ export function WeeklyProgressReportView({
         { includeEmpty: true }
       ),
     [draft.materialDeliveryItems, project.foundations]
+  );
+
+  const centralPool = draft.centralMaterialPool ?? [];
+
+  const centralPoolBalances = useMemo(
+    () =>
+      computeCentralMaterialPoolBalances(
+        draft.centralMaterialPool,
+        draft.materialDeliveryItems
+      ),
+    [draft.centralMaterialPool, draft.materialDeliveryItems]
+  );
+
+  const centralPoolBalanceById = useMemo(
+    () => new Map(centralPoolBalances.map((b) => [b.poolItem.id, b])),
+    [centralPoolBalances]
+  );
+
+  const namedCentralPool = useMemo(
+    () => centralPool.filter((p) => p.materialName.trim().length > 0),
+    [centralPool]
   );
 
   const foundationMaterialStatsMap = useMemo(() => {
@@ -325,25 +369,45 @@ export function WeeklyProgressReportView({
 
   const handleDuplicateCurrent = () => {
     const nextWeekNo = getNextWeeklyReportNumber(project.weeklyReports);
+    const stamp = Date.now().toString(36);
     setSelectedReportId(null);
     setExplicitNewDraft(true);
-    setDraft((prev) => ({
-      ...prev,
-      weekNumber: nextWeekNo,
-      title: `Week ${nextWeekNo} Progress Report`,
-      activities: prev.activities.map((a, idx) => ({
-        ...a,
-        id: `wact-dup-${Date.now().toString(36)}-${idx}`,
-      })),
-      materialDeliveryItems: (prev.materialDeliveryItems ?? []).map((m, idx) => ({
-        ...m,
-        id: `wmat-dup-${Date.now().toString(36)}-${idx}`,
-      })),
-      documentationItems: prev.documentationItems.map((d, idx) => ({
-        ...d,
-        id: `wdoc-dup-${Date.now().toString(36)}-${idx}`,
-      })),
-    }));
+    setDraft((prev) => {
+      const poolIdMap = new Map<string, string>();
+      const nextPool = (prev.centralMaterialPool ?? []).map((p, idx) => {
+        const nextId = `wpool-dup-${stamp}-${idx}`;
+        poolIdMap.set(p.id, nextId);
+        return { ...p, id: nextId };
+      });
+      return {
+        ...prev,
+        weekNumber: nextWeekNo,
+        title: `Week ${nextWeekNo} Progress Report`,
+        nextWeekPlanDays: (prev.nextWeekPlanDays ?? []).map((d, idx) => ({
+          ...d,
+          id: `wplan-dup-${stamp}-${idx}`,
+          activities: [...d.activities],
+        })),
+        activities: prev.activities.map((a, idx) => ({
+          ...a,
+          id: `wact-dup-${stamp}-${idx}`,
+        })),
+        centralMaterialPool: nextPool,
+        materialDeliveryItems: (prev.materialDeliveryItems ?? []).map(
+          (m, idx) => ({
+            ...m,
+            id: `wmat-dup-${stamp}-${idx}`,
+            sourceMaterialId: m.sourceMaterialId
+              ? poolIdMap.get(m.sourceMaterialId) ?? m.sourceMaterialId
+              : undefined,
+          })
+        ),
+        documentationItems: prev.documentationItems.map((d, idx) => ({
+          ...d,
+          id: `wdoc-dup-${stamp}-${idx}`,
+        })),
+      };
+    });
     setIsDirty(true);
     setMode('edit');
     pushToast({
@@ -376,9 +440,18 @@ export function WeeklyProgressReportView({
       preparedBy: draft.preparedBy?.trim() || '',
       summaryNotes: draft.summaryNotes?.trim() || '',
       nextWeekPlan: draft.nextWeekPlan?.trim() || '',
+      nextWeekPlanDays: sortLookaheadDaysChronologically(
+        normalizeLookaheadDays(draft.nextWeekPlanDays)
+      ),
       materialDeliveryNotes: draft.materialDeliveryNotes?.trim() || '',
       activities: draft.activities.filter(
         (a) => a.description.trim().length > 0 || (a.remarks ?? '').trim().length > 0
+      ),
+      centralMaterialPool: (draft.centralMaterialPool ?? []).filter(
+        (p) =>
+          p.materialName.trim().length > 0 ||
+          (Number(p.stockyardQty) || 0) > 0 ||
+          (Number(p.siteQty) || 0) > 0
       ),
       materialDeliveryItems: (draft.materialDeliveryItems ?? []).filter(
         (m) =>
@@ -602,6 +675,135 @@ export function WeeklyProgressReportView({
     }
   };
 
+  // Central sitewide material pool handlers
+  const handleAddCentralPoolItem = () => {
+    patchDraft({
+      centralMaterialPool: [
+        ...(draft.centralMaterialPool ?? []),
+        createEmptyCentralMaterialPoolItem('', 'bags'),
+      ],
+    });
+  };
+
+  const handleAddStandardCentralPool = () => {
+    const existing = draft.centralMaterialPool ?? [];
+    const existingNames = new Set(
+      existing.map((p) => p.materialName.trim().toLowerCase())
+    );
+    const toAdd = buildDefaultCentralMaterialPool().filter(
+      (p) => !existingNames.has(p.materialName.trim().toLowerCase())
+    );
+    if (toAdd.length === 0) {
+      pushToast({
+        tone: 'info',
+        message:
+          'Standard sitewide materials (Cement, Sand, Gravel, Rebars) are already in the central source.',
+      });
+      return;
+    }
+    patchDraft({
+      centralMaterialPool: [...existing, ...toAdd],
+    });
+    pushToast({
+      tone: 'success',
+      message: `Added ${toAdd.length} standard sitewide ${toAdd.length === 1 ? 'material' : 'materials'} to the central source.`,
+    });
+  };
+
+  const handleUpdateCentralPoolItem = (
+    id: string,
+    patch: Partial<WeeklyReportCentralMaterialPoolItem>
+  ) => {
+    const nextPool = (draft.centralMaterialPool ?? []).map((p) =>
+      p.id === id ? { ...p, ...patch } : p
+    );
+    const syncedItems =
+      patch.materialName !== undefined || patch.unit !== undefined
+        ? (draft.materialDeliveryItems ?? []).map((m) =>
+            m.sourceMaterialId === id
+              ? {
+                  ...m,
+                  ...(patch.materialName !== undefined
+                    ? { materialName: patch.materialName }
+                    : {}),
+                  ...(patch.unit !== undefined ? { unit: patch.unit } : {}),
+                }
+              : m
+          )
+        : draft.materialDeliveryItems;
+
+    patchDraft({
+      centralMaterialPool: nextPool,
+      ...(syncedItems !== draft.materialDeliveryItems
+        ? { materialDeliveryItems: syncedItems }
+        : {}),
+    });
+  };
+
+  const handleRemoveCentralPoolItem = (id: string) => {
+    patchDraft({
+      centralMaterialPool: (draft.centralMaterialPool ?? []).filter(
+        (p) => p.id !== id
+      ),
+      materialDeliveryItems: (draft.materialDeliveryItems ?? []).map((m) =>
+        m.sourceMaterialId === id ? { ...m, sourceMaterialId: undefined } : m
+      ),
+    });
+  };
+
+  const handleImportProjectMaterials = () => {
+    const imported = buildCentralMaterialPoolFromProject(project);
+    if (imported.length === 0) {
+      pushToast({
+        tone: 'info',
+        message: 'No project materials configured in Hauling & Inventory yet.',
+      });
+      return;
+    }
+    const existing = (draft.centralMaterialPool ?? []).filter(
+      (p) =>
+        p.materialName.trim().length > 0 ||
+        (Number(p.stockyardQty) || 0) > 0 ||
+        (Number(p.siteQty) || 0) > 0
+    );
+    const byName = new Map(
+      existing.map((p) => [p.materialName.trim().toLowerCase(), p])
+    );
+    const merged: WeeklyReportCentralMaterialPoolItem[] = [...existing];
+    let updatedCount = 0;
+    let addedCount = 0;
+    for (const imp of imported) {
+      const key = imp.materialName.trim().toLowerCase();
+      const found = byName.get(key);
+      if (found) {
+        const idx = merged.findIndex((p) => p.id === found.id);
+        if (idx !== -1) {
+          merged[idx] = {
+            ...found,
+            unit: imp.unit || found.unit,
+            estimatedRequiredQty: imp.estimatedRequiredQty,
+            stockyardQty: imp.stockyardQty,
+            siteQty: imp.siteQty,
+          };
+          updatedCount += 1;
+        }
+      } else {
+        merged.push(imp);
+        addedCount += 1;
+      }
+    }
+    patchDraft({ centralMaterialPool: merged });
+    pushToast({
+      tone: 'success',
+      message:
+        addedCount > 0 && updatedCount > 0
+          ? `Added ${addedCount} and refreshed ${updatedCount} sitewide materials in the central source.`
+          : addedCount > 0
+            ? `Loaded ${addedCount} sitewide ${addedCount === 1 ? 'material' : 'materials'} from Hauling & Inventory into the central source.`
+            : `Refreshed ${updatedCount} sitewide ${updatedCount === 1 ? 'material' : 'materials'} from Hauling & Inventory.`,
+    });
+  };
+
   // Material delivery row handlers (per-foundation aware)
   const handleAddMaterialRow = (targetFoundationId?: string) => {
     let resolvedFoundationId: string | undefined;
@@ -630,10 +832,37 @@ export function WeeklyProgressReportView({
     });
   };
 
+  const handleAddFoundationMaterialFromPool = (
+    foundationId: string,
+    poolItem: WeeklyReportCentralMaterialPoolItem
+  ) => {
+    patchDraft({
+      materialDeliveryItems: [
+        ...(draft.materialDeliveryItems ?? []),
+        createEmptyWeeklyMaterialDelivery(
+          poolItem.materialName,
+          poolItem.unit || 'bags',
+          foundationId,
+          poolItem.id
+        ),
+      ],
+    });
+  };
+
   const handleAddStandardFoundationMaterials = (foundationId: string) => {
     const foundation = project.foundations.find((f) => f.id === foundationId);
     if (!foundation) return;
-    const standard = buildFoundationStandardMaterials(foundation);
+    const pool = draft.centralMaterialPool ?? [];
+    const standard = buildFoundationStandardMaterials(foundation).map((m) => {
+      const matched = findMatchingCentralPoolItem(m, pool);
+      return matched
+        ? {
+            ...m,
+            sourceMaterialId: matched.id,
+            unit: matched.unit?.trim() || m.unit,
+          }
+        : m;
+    });
     const existing = draft.materialDeliveryItems ?? [];
     const existingForPad = new Set(
       existing
@@ -659,6 +888,132 @@ export function WeeklyProgressReportView({
     });
   };
 
+  const handleSelectCentralSourceForRow = (rowId: string, value: string) => {
+    if (value === '__custom__') {
+      setCustomMaterialRowIds((prev) => ({ ...prev, [rowId]: true }));
+      handleUpdateMaterialById(rowId, {
+        sourceMaterialId: undefined,
+      });
+      return;
+    }
+    if (!value) return;
+    const poolItem = (draft.centralMaterialPool ?? []).find(
+      (p) => p.id === value
+    );
+    if (!poolItem) return;
+    setCustomMaterialRowIds((prev) => {
+      if (!prev[rowId]) return prev;
+      const next = { ...prev };
+      delete next[rowId];
+      return next;
+    });
+    handleUpdateMaterialById(rowId, {
+      sourceMaterialId: poolItem.id,
+      materialName: poolItem.materialName,
+      unit: poolItem.unit || 'bags',
+    });
+  };
+
+  const handleFillSingleMaterialFromCentral = (
+    rowId: string,
+    foundationLabel: string
+  ) => {
+    const res = allocateMaterialFromCentralPool(
+      draft.materialDeliveryItems ?? [],
+      draft.centralMaterialPool ?? [],
+      rowId
+    );
+
+    if (res.filledQty > 0) {
+      patchDraft({ materialDeliveryItems: res.items });
+    }
+
+    const unitSuffix = res.unit ? ` ${res.unit}` : '';
+    const matLabel = res.poolMaterialName || 'material';
+    if (res.status === 'filled') {
+      pushToast({
+        tone: 'success',
+        message: `Filled ${res.filledQty.toLocaleString()}${unitSuffix} of ${matLabel} for ${foundationLabel} from central source (${res.freeAfter.toLocaleString()}${unitSuffix} free left).`,
+      });
+    } else if (res.status === 'partial') {
+      pushToast({
+        tone: 'warning',
+        message: `Partially filled ${res.filledQty.toLocaleString()}${unitSuffix} of ${matLabel} for ${foundationLabel} — central source is now exhausted (${res.remainingNeeded.toLocaleString()}${unitSuffix} still needed).`,
+      });
+    } else if (res.status === 'no_free_stock') {
+      pushToast({
+        tone: 'warning',
+        message: `No free unused ${matLabel} left in the Central Sitewide Source.`,
+      });
+    } else if (res.status === 'no_source') {
+      pushToast({
+        tone: 'info',
+        message:
+          'Add a matching material to the Central Sitewide Material Source above first.',
+      });
+    } else if (res.status === 'no_required_qty') {
+      pushToast({
+        tone: 'info',
+        message: 'Enter a Required Qty above 0 before filling from the central source.',
+      });
+    } else if (res.status === 'already_full') {
+      pushToast({
+        tone: 'info',
+        message: `On-site quantity already meets the required amount for ${foundationLabel}.`,
+      });
+    }
+  };
+
+  const handleFillFoundationFromCentral = (foundationId: string) => {
+    const res = allocateFoundationFromCentralPool(
+      draft.materialDeliveryItems ?? [],
+      draft.centralMaterialPool ?? [],
+      foundationId
+    );
+    if (res.totalFilledQty > 0) {
+      patchDraft({ materialDeliveryItems: res.items });
+      const parts: string[] = [];
+      if (res.filledCount > 0) {
+        parts.push(
+          `${res.filledCount} filled to 100%`
+        );
+      }
+      if (res.partialCount > 0) {
+        parts.push(`${res.partialCount} partial (pool reached 0)`);
+      }
+      if (res.noFreeStockCount > 0) {
+        parts.push(`${res.noFreeStockCount} skipped (0 free in central source)`);
+      }
+      pushToast({
+        tone: res.partialCount > 0 || res.noFreeStockCount > 0 ? 'warning' : 'success',
+        message: `Filled ${foundationId} from central source: ${parts.join(', ')}.`,
+      });
+      return;
+    }
+
+    if (res.noFreeStockCount > 0) {
+      pushToast({
+        tone: 'warning',
+        message: `No free unused stock left in the Central Sitewide Source for ${foundationId}'s materials.`,
+      });
+    } else if (res.noSourceCount > 0) {
+      pushToast({
+        tone: 'info',
+        message: `No matching materials found in the Central Sitewide Material Source for ${foundationId}.`,
+      });
+    } else if (res.noRequiredQtyCount > 0 && res.alreadyFullCount === 0) {
+      pushToast({
+        tone: 'info',
+        message: `Enter Required Qty values for ${foundationId} before filling from the central source.`,
+      });
+    } else {
+      pushToast({
+        tone: 'info',
+        message: `All materials for ${foundationId} are already filled to their required quantities.`,
+      });
+    }
+  };
+
   const handleUpdateMaterialById = (
     id: string,
     patch: Partial<WeeklyReportMaterialDeliveryItem>
@@ -675,48 +1030,6 @@ export function WeeklyProgressReportView({
       materialDeliveryItems: (draft.materialDeliveryItems ?? []).filter(
         (row) => row.id !== id
       ),
-    });
-  };
-
-  const handleImportProjectMaterials = () => {
-    const imported = buildMaterialDeliveryItemsFromProject(project);
-    if (imported.length === 0) {
-      pushToast({
-        tone: 'info',
-        message: 'No project materials configured in Hauling & Inventory yet.',
-      });
-      return;
-    }
-    const existing = (draft.materialDeliveryItems ?? []).filter(
-      (m) =>
-        m.materialName.trim().length > 0 ||
-        (Number(m.estimatedRequiredQty) || 0) > 0 ||
-        (Number(m.stockyardQty) || 0) > 0 ||
-        (Number(m.siteQty) || 0) > 0
-    );
-    const existingGeneralNames = new Set(
-      existing
-        .filter((m) => !(m.foundationId?.trim()))
-        .map((m) => m.materialName.trim().toLowerCase())
-    );
-    const toAppend = imported.filter(
-      (m) => !existingGeneralNames.has(m.materialName.trim().toLowerCase())
-    );
-    if (toAppend.length === 0) {
-      const foundationScoped = existing.filter((m) => Boolean(m.foundationId?.trim()));
-      patchDraft({ materialDeliveryItems: [...foundationScoped, ...imported] });
-      pushToast({
-        tone: 'success',
-        message: `Refreshed ${imported.length} general material rows from Hauling & Inventory.`,
-      });
-      return;
-    }
-    patchDraft({
-      materialDeliveryItems: [...existing, ...toAppend],
-    });
-    pushToast({
-      tone: 'success',
-      message: `Imported ${toAppend.length} general material ${toAppend.length === 1 ? 'item' : 'items'} from Hauling & Inventory.`,
     });
   };
 
@@ -1263,7 +1576,7 @@ export function WeeklyProgressReportView({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+              <div className="space-y-3 pt-1">
                 <label className="block space-y-1">
                   <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
                     Weekly Executive Summary (optional)
@@ -1279,20 +1592,19 @@ export function WeeklyProgressReportView({
                   />
                 </label>
 
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
-                    Next Week Plan / Lookahead (optional)
-                  </span>
-                  <textarea
-                    rows={2}
-                    value={draft.nextWeekPlan ?? ''}
-                    onChange={(e) =>
-                      patchDraft({ nextWeekPlan: e.target.value })
-                    }
-                    placeholder="Planned works, upcoming inspections, material deliveries, or rigging targets..."
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
-                  />
-                </label>
+                <WeeklyLookaheadPlanEditor
+                  days={draft.nextWeekPlanDays ?? []}
+                  generalNotes={draft.nextWeekPlan ?? ''}
+                  weekEndDate={draft.weekEndDate}
+                  weekStartDay={effectiveWeekStartDay}
+                  extendToSunday={Boolean(draft.extendToSunday)}
+                  onChangeDays={(nextDays) =>
+                    patchDraft({ nextWeekPlanDays: nextDays })
+                  }
+                  onChangeGeneralNotes={(notes) =>
+                    patchDraft({ nextWeekPlan: notes })
+                  }
+                />
               </div>
             </div>
           </section>
@@ -1626,15 +1938,6 @@ export function WeeklyProgressReportView({
                 </label>
                 <button
                   type="button"
-                  onClick={handleImportProjectMaterials}
-                  className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-xs font-semibold text-sky-800 transition cursor-pointer"
-                  title="Load live general quantities from Hauling & Inventory"
-                >
-                  <FileDown className="w-3.5 h-3.5" />
-                  <span>Import from Inventory</span>
-                </button>
-                <button
-                  type="button"
                   onClick={() => handleAddMaterialRow()}
                   className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-2xs transition cursor-pointer"
                 >
@@ -1645,6 +1948,17 @@ export function WeeklyProgressReportView({
             </div>
 
             <div className="p-3 sm:p-4 space-y-3.5">
+              {/* Central Sitewide Material Pool */}
+              <WeeklyCentralMaterialPoolCard
+                pool={centralPool}
+                balances={centralPoolBalances}
+                onAddPoolItem={handleAddCentralPoolItem}
+                onAddStandardPool={handleAddStandardCentralPool}
+                onImportFromInventory={handleImportProjectMaterials}
+                onUpdatePoolItem={handleUpdateCentralPoolItem}
+                onRemovePoolItem={handleRemoveCentralPoolItem}
+              />
+
               {/* Foundation Filter / Picker Strip */}
               {project.foundations.length > 0 && (
                 <div className="space-y-1.5">
@@ -1866,6 +2180,23 @@ export function WeeklyProgressReportView({
                               )}
                             </div>
                             <div className="flex flex-wrap items-center gap-1.5">
+                              {isRealFoundation &&
+                                namedCentralPool.length > 0 &&
+                                group.items.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleFillFoundationFromCentral(
+                                        group.foundationId
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold shadow-2xs transition cursor-pointer"
+                                    title="Check the Central Sitewide Source for free unused materials and fill on-site quantities for this foundation"
+                                  >
+                                    <ArrowDownToLine className="w-3 h-3" />
+                                    <span>Fill All from Site</span>
+                                  </button>
+                                )}
                               {isRealFoundation && (
                                 <button
                                   type="button"
@@ -1894,6 +2225,67 @@ export function WeeklyProgressReportView({
                             </div>
                           </div>
 
+                          {/* Quick-Select Central Source Chips */}
+                          {isRealFoundation &&
+                            namedCentralPool.length > 0 &&
+                            (() => {
+                              const alreadyLinkedIds = new Set(
+                                group.items
+                                  .map(
+                                    (m) =>
+                                      findMatchingCentralPoolItem(
+                                        m,
+                                        centralPool
+                                      )?.id
+                                  )
+                                  .filter(Boolean)
+                              );
+                              const availablePoolChips = namedCentralPool.filter(
+                                (p) => !alreadyLinkedIds.has(p.id)
+                              );
+                              if (availablePoolChips.length === 0) return null;
+                              return (
+                                <div className="px-3 py-1.5 bg-sky-50/45 border-b border-slate-200/80 flex flex-wrap items-center gap-1.5 text-[11px]">
+                                  <span className="font-bold uppercase tracking-wider text-[10px] text-slate-500 mr-0.5">
+                                    Select from Central:
+                                  </span>
+                                  {availablePoolChips.map((poolItem) => {
+                                    const bal = centralPoolBalanceById.get(
+                                      poolItem.id
+                                    );
+                                    const free =
+                                      bal?.freeSiteQty ?? poolItem.siteQty;
+                                    return (
+                                      <button
+                                        key={poolItem.id}
+                                        type="button"
+                                        onClick={() =>
+                                          handleAddFoundationMaterialFromPool(
+                                            group.foundationId,
+                                            poolItem
+                                          )
+                                        }
+                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-sky-200 bg-white hover:bg-sky-50 hover:border-sky-400 text-slate-800 font-semibold transition cursor-pointer"
+                                      >
+                                        <Plus className="w-3 h-3 text-sky-600" />
+                                        <span>{poolItem.materialName}</span>
+                                        <span
+                                          className={`text-[10px] font-bold tabular-nums ${
+                                            free > 0
+                                              ? 'text-emerald-700'
+                                              : 'text-slate-400'
+                                          }`}
+                                        >
+                                          ({free.toLocaleString()}{' '}
+                                          {poolItem.unit?.trim() || 'free'})
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              );
+                            })()}
+
                           {/* Foundation Card Body */}
                           {group.items.length === 0 ? (
                             <div className="p-4 text-center space-y-2 bg-slate-50/40">
@@ -1903,6 +2295,9 @@ export function WeeklyProgressReportView({
                                   {group.label}
                                 </strong>{' '}
                                 yet.
+                                {isRealFoundation && namedCentralPool.length > 0
+                                  ? ' Pick from the Central Source above, add the standard set, or add a custom material.'
+                                  : ''}
                               </p>
                               <div className="flex flex-wrap items-center justify-center gap-2">
                                 {isRealFoundation && (
@@ -1942,6 +2337,36 @@ export function WeeklyProgressReportView({
                                     mat.estimatedRequiredQty,
                                     mat.siteQty
                                   );
+                                  const matchedPool = isRealFoundation
+                                    ? findMatchingCentralPoolItem(
+                                        mat,
+                                        centralPool
+                                      )
+                                    : undefined;
+                                  const poolBal = matchedPool
+                                    ? centralPoolBalanceById.get(matchedPool.id)
+                                    : undefined;
+                                  const freeInPool = poolBal?.freeSiteQty ?? 0;
+                                  const neededQty = Math.max(
+                                    0,
+                                    (Number(mat.estimatedRequiredQty) || 0) -
+                                      (Number(mat.siteQty) || 0)
+                                  );
+                                  const isAlreadyFull =
+                                    (Number(mat.estimatedRequiredQty) || 0) >
+                                      0 && neededQty <= 0;
+                                  const canFillNow =
+                                    Boolean(matchedPool) &&
+                                    neededQty > 0 &&
+                                    freeInPool > 0;
+                                  const useCentralSelect =
+                                    isRealFoundation &&
+                                    namedCentralPool.length > 0 &&
+                                    !customMaterialRowIds[mat.id] &&
+                                    (Boolean(mat.sourceMaterialId) ||
+                                      Boolean(matchedPool) ||
+                                      mat.materialName.trim() === '');
+
                                   return (
                                     <div
                                       key={mat.id}
@@ -1968,18 +2393,56 @@ export function WeeklyProgressReportView({
                                         </div>
                                       </div>
                                       <div className="grid grid-cols-3 gap-2">
-                                        <input
-                                          type="text"
-                                          list="weekly-foundation-material-suggestions"
-                                          value={mat.materialName}
-                                          onChange={(e) =>
-                                            handleUpdateMaterialById(mat.id, {
-                                              materialName: e.target.value,
-                                            })
-                                          }
-                                          placeholder="Material (e.g. Cement)"
-                                          className="col-span-2 h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
-                                        />
+                                        {useCentralSelect ? (
+                                          <select
+                                            value={matchedPool?.id ?? ''}
+                                            onChange={(e) =>
+                                              handleSelectCentralSourceForRow(
+                                                mat.id,
+                                                e.target.value
+                                              )
+                                            }
+                                            className="col-span-2 h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
+                                          >
+                                            {!matchedPool && (
+                                              <option value="">
+                                                Select material from central...
+                                              </option>
+                                            )}
+                                            {namedCentralPool.map((p) => {
+                                              const b =
+                                                centralPoolBalanceById.get(
+                                                  p.id
+                                                );
+                                              const f =
+                                                b?.freeSiteQty ?? p.siteQty;
+                                              return (
+                                                <option key={p.id} value={p.id}>
+                                                  {p.materialName} (
+                                                  {f.toLocaleString()}{' '}
+                                                  {p.unit || ''} free)
+                                                </option>
+                                              );
+                                            })}
+                                            <option value="__custom__">
+                                              + Custom material...
+                                            </option>
+                                          </select>
+                                        ) : (
+                                          <input
+                                            type="text"
+                                            list="weekly-foundation-material-suggestions"
+                                            value={mat.materialName}
+                                            onChange={(e) =>
+                                              handleUpdateMaterialById(mat.id, {
+                                                materialName: e.target.value,
+                                                sourceMaterialId: undefined,
+                                              })
+                                            }
+                                            placeholder="Material (e.g. Cement)"
+                                            className="col-span-2 h-8 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
+                                          />
+                                        )}
                                         <input
                                           type="text"
                                           value={mat.unit ?? ''}
@@ -2054,6 +2517,63 @@ export function WeeklyProgressReportView({
                                           />
                                         </label>
                                       </div>
+                                      {isRealFoundation &&
+                                        namedCentralPool.length > 0 && (
+                                          <div className="flex items-center justify-between gap-2 pt-0.5">
+                                            <span className="text-[10.5px] text-slate-600 tabular-nums">
+                                              {matchedPool ? (
+                                                <>
+                                                  Central{' '}
+                                                  <strong className="text-slate-800">
+                                                    {matchedPool.materialName}
+                                                  </strong>
+                                                  :{' '}
+                                                  <strong
+                                                    className={
+                                                      freeInPool > 0
+                                                        ? 'text-emerald-700'
+                                                        : 'text-amber-700'
+                                                    }
+                                                  >
+                                                    {freeInPool.toLocaleString()}{' '}
+                                                    {matchedPool.unit || ''} free
+                                                  </strong>
+                                                </>
+                                              ) : (
+                                                <span className="text-slate-400">
+                                                  Not linked to central source
+                                                </span>
+                                              )}
+                                            </span>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                handleFillSingleMaterialFromCentral(
+                                                  mat.id,
+                                                  group.label
+                                                )
+                                              }
+                                              className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                                                canFillNow
+                                                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                                  : isAlreadyFull
+                                                    ? 'bg-emerald-50 border border-emerald-200 text-emerald-700'
+                                                    : 'bg-slate-100 border border-slate-200 text-slate-600 hover:bg-slate-200/70'
+                                              }`}
+                                            >
+                                              {isAlreadyFull ? (
+                                                <Check className="w-3 h-3" />
+                                              ) : (
+                                                <ArrowDownToLine className="w-3 h-3" />
+                                              )}
+                                              <span>
+                                                {isAlreadyFull
+                                                  ? 'Filled'
+                                                  : 'Fill from Site'}
+                                              </span>
+                                            </button>
+                                          </div>
+                                        )}
                                       <input
                                         type="text"
                                         value={mat.remarks ?? ''}
@@ -2092,20 +2612,22 @@ export function WeeklyProgressReportView({
                                         #
                                       </th>
                                       <th className="py-1.5 px-1.5">Material</th>
-                                      <th className="py-1.5 px-1.5 w-20">Unit</th>
+                                      <th className="py-1.5 px-1.5 w-20 text-center">
+                                        Unit
+                                      </th>
                                       <th className="py-1.5 px-1.5 w-28 text-right">
                                         Est. Required Qty
                                       </th>
-                                      <th className="py-1.5 px-1.5 w-28 text-right">
+                                      <th className="py-1.5 px-1.5 w-24 text-right">
                                         Stockyard Qty
                                       </th>
-                                      <th className="py-1.5 px-1.5 w-28 text-right">
+                                      <th className="py-1.5 px-1.5 w-44 text-right">
                                         Site Qty
                                       </th>
                                       <th className="py-1.5 px-1.5 w-32 text-center">
                                         Delivery %
                                       </th>
-                                      <th className="py-1.5 px-1.5 w-44">
+                                      <th className="py-1.5 px-1.5 w-40">
                                         Remarks
                                       </th>
                                       <th className="py-1.5 pr-2 w-9 text-center" />
@@ -2127,6 +2649,39 @@ export function WeeklyProgressReportView({
                                           : pct >= 50
                                             ? 'bg-sky-600'
                                             : 'bg-amber-500';
+                                      const matchedPool = isRealFoundation
+                                        ? findMatchingCentralPoolItem(
+                                            mat,
+                                            centralPool
+                                          )
+                                        : undefined;
+                                      const poolBal = matchedPool
+                                        ? centralPoolBalanceById.get(
+                                            matchedPool.id
+                                          )
+                                        : undefined;
+                                      const freeInPool =
+                                        poolBal?.freeSiteQty ?? 0;
+                                      const neededQty = Math.max(
+                                        0,
+                                        (Number(mat.estimatedRequiredQty) ||
+                                          0) - (Number(mat.siteQty) || 0)
+                                      );
+                                      const isAlreadyFull =
+                                        (Number(mat.estimatedRequiredQty) ||
+                                          0) > 0 && neededQty <= 0;
+                                      const canFillNow =
+                                        Boolean(matchedPool) &&
+                                        neededQty > 0 &&
+                                        freeInPool > 0;
+                                      const showCentralSelect =
+                                        isRealFoundation &&
+                                        namedCentralPool.length > 0 &&
+                                        !customMaterialRowIds[mat.id] &&
+                                        (Boolean(mat.sourceMaterialId) ||
+                                          Boolean(matchedPool) ||
+                                          mat.materialName.trim() === '');
+
                                       return (
                                         <tr
                                           key={mat.id}
@@ -2136,22 +2691,85 @@ export function WeeklyProgressReportView({
                                             {idx + 1}
                                           </td>
                                           <td className="px-1.5 py-1.5">
-                                            <input
-                                              type="text"
-                                              list="weekly-foundation-material-suggestions"
-                                              aria-label={`${group.label} material name ${idx + 1}`}
-                                              value={mat.materialName}
-                                              onChange={(e) =>
-                                                handleUpdateMaterialById(
-                                                  mat.id,
-                                                  {
-                                                    materialName: e.target.value,
+                                            <div className="space-y-0.5">
+                                              {showCentralSelect ? (
+                                                <select
+                                                  aria-label={`${group.label} material selector ${idx + 1}`}
+                                                  value={matchedPool?.id ?? ''}
+                                                  onChange={(e) =>
+                                                    handleSelectCentralSourceForRow(
+                                                      mat.id,
+                                                      e.target.value
+                                                    )
                                                   }
-                                                )
-                                              }
-                                              placeholder="e.g. Portland Cement, Washed Sand, Rebars"
-                                              className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
-                                            />
+                                                  className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs font-medium text-slate-900 focus:border-sky-500 focus:outline-none cursor-pointer"
+                                                >
+                                                  {!matchedPool && (
+                                                    <option value="">
+                                                      Select material from central...
+                                                    </option>
+                                                  )}
+                                                  {namedCentralPool.map((p) => {
+                                                    const b =
+                                                      centralPoolBalanceById.get(
+                                                        p.id
+                                                      );
+                                                    const f =
+                                                      b?.freeSiteQty ??
+                                                      p.siteQty;
+                                                    return (
+                                                      <option
+                                                        key={p.id}
+                                                        value={p.id}
+                                                      >
+                                                        {p.materialName} (
+                                                        {f.toLocaleString()}{' '}
+                                                        {p.unit || ''} free)
+                                                      </option>
+                                                    );
+                                                  })}
+                                                  <option value="__custom__">
+                                                    + Custom material...
+                                                  </option>
+                                                </select>
+                                              ) : (
+                                                <input
+                                                  type="text"
+                                                  list="weekly-foundation-material-suggestions"
+                                                  aria-label={`${group.label} material name ${idx + 1}`}
+                                                  value={mat.materialName}
+                                                  onChange={(e) =>
+                                                    handleUpdateMaterialById(
+                                                      mat.id,
+                                                      {
+                                                        materialName:
+                                                          e.target.value,
+                                                        sourceMaterialId:
+                                                          undefined,
+                                                      }
+                                                    )
+                                                  }
+                                                  placeholder="e.g. Portland Cement, Washed Sand, Rebars"
+                                                  className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
+                                                />
+                                              )}
+                                              {isRealFoundation &&
+                                                matchedPool && (
+                                                  <div className="text-[10px] text-slate-500 pl-0.5 tabular-nums">
+                                                    Central free:{' '}
+                                                    <span
+                                                      className={
+                                                        freeInPool > 0
+                                                          ? 'font-bold text-emerald-700'
+                                                          : 'font-semibold text-amber-700'
+                                                      }
+                                                    >
+                                                      {freeInPool.toLocaleString()}{' '}
+                                                      {matchedPool.unit || ''}
+                                                    </span>
+                                                  </div>
+                                                )}
+                                            </div>
                                           </td>
                                           <td className="px-1.5 py-1.5">
                                             <input
@@ -2213,25 +2831,65 @@ export function WeeklyProgressReportView({
                                             />
                                           </td>
                                           <td className="px-1.5 py-1.5">
-                                            <input
-                                              type="number"
-                                              min={0}
-                                              step="any"
-                                              aria-label={`${group.label} site quantity for material ${idx + 1}`}
-                                              value={mat.siteQty}
-                                              onChange={(e) =>
-                                                handleUpdateMaterialById(
-                                                  mat.id,
-                                                  {
-                                                    siteQty: Math.max(
-                                                      0,
-                                                      Number(e.target.value) || 0
-                                                    ),
-                                                  }
-                                                )
-                                              }
-                                              className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-right font-semibold text-sky-800 tabular-nums focus:border-sky-500 focus:outline-none"
-                                            />
+                                            <div className="flex items-center gap-1">
+                                              <input
+                                                type="number"
+                                                min={0}
+                                                step="any"
+                                                aria-label={`${group.label} site quantity for material ${idx + 1}`}
+                                                value={mat.siteQty}
+                                                onChange={(e) =>
+                                                  handleUpdateMaterialById(
+                                                    mat.id,
+                                                    {
+                                                      siteQty: Math.max(
+                                                        0,
+                                                        Number(
+                                                          e.target.value
+                                                        ) || 0
+                                                      ),
+                                                    }
+                                                  )
+                                                }
+                                                className="w-full min-w-[4.25rem] rounded-md border border-slate-300 px-2 py-1.5 text-xs text-right font-semibold text-sky-800 tabular-nums focus:border-sky-500 focus:outline-none"
+                                              />
+                                              {isRealFoundation &&
+                                                namedCentralPool.length > 0 && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() =>
+                                                      handleFillSingleMaterialFromCentral(
+                                                        mat.id,
+                                                        group.label
+                                                      )
+                                                    }
+                                                    aria-label={`Fill ${mat.materialName || `material ${idx + 1}`} for ${group.label} from central source`}
+                                                    title={
+                                                      matchedPool
+                                                        ? isAlreadyFull
+                                                          ? 'Already at 100% of required quantity'
+                                                          : freeInPool > 0
+                                                            ? `Fill up to ${Math.min(neededQty, freeInPool).toLocaleString()} ${matchedPool.unit || ''} from Central ${matchedPool.materialName} (${freeInPool.toLocaleString()} free)`
+                                                            : `No free unused ${matchedPool.materialName} left in Central Source`
+                                                        : 'No matching material in Central Sitewide Source'
+                                                    }
+                                                    className={`shrink-0 inline-flex items-center gap-1 h-[30px] px-2 rounded-md text-[11px] font-semibold transition cursor-pointer ${
+                                                      canFillNow
+                                                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs'
+                                                        : isAlreadyFull
+                                                          ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-100/70'
+                                                          : 'bg-slate-100 border border-slate-200 text-slate-500 hover:bg-slate-200/70'
+                                                    }`}
+                                                  >
+                                                    {isAlreadyFull ? (
+                                                      <Check className="w-3 h-3" />
+                                                    ) : (
+                                                      <ArrowDownToLine className="w-3 h-3" />
+                                                    )}
+                                                    <span>Fill</span>
+                                                  </button>
+                                                )}
+                                            </div>
                                           </td>
                                           <td className="px-1.5 py-1.5">
                                             <div className="flex items-center gap-1.5">
