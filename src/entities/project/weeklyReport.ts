@@ -985,11 +985,31 @@ export function formatMaterialDeliveryPct(pct: number): string {
 }
 
 export interface WeeklyMaterialDeliverySummary {
+  /** Number of unique materials (deduplicated by normalized material name). */
   itemCount: number;
+  /** Total number of non-empty material rows across all foundations. */
+  entryCount: number;
   totalEstimatedRequired: number;
   totalStockyardQty: number;
   totalSiteQty: number;
   overallDeliveryPct: number;
+}
+
+/**
+ * Counts unique materials by normalized material name (case-insensitive, trimmed,
+ * collapsed whitespace) so the same material tracked across multiple foundations
+ * (e.g., Cement/Sand/Gravel/Rebars on 13 pads) is counted once instead of 52 times.
+ */
+export function countUniqueWeeklyMaterials(
+  items: readonly Pick<WeeklyReportMaterialDeliveryItem, 'id' | 'materialName'>[] | undefined
+): number {
+  if (!items || items.length === 0) return 0;
+  const seen = new Set<string>();
+  for (const item of items) {
+    const key = normalizeMaterialKey(item.materialName);
+    seen.add(key ? `name:${key}` : `id:${item.id}`);
+  }
+  return seen.size;
 }
 
 export function computeWeeklyMaterialDeliverySummary(
@@ -1019,7 +1039,8 @@ export function computeWeeklyMaterialDeliverySummary(
   totalSiteQty = round2(totalSiteQty);
 
   return {
-    itemCount: valid.length,
+    itemCount: countUniqueWeeklyMaterials(valid),
+    entryCount: valid.length,
     totalEstimatedRequired,
     totalStockyardQty,
     totalSiteQty,

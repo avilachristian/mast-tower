@@ -1,6 +1,9 @@
 import { FileDown, Plus, Trash2, Warehouse } from 'lucide-react';
 import type { WeeklyReportCentralMaterialPoolItem } from '@/entities/project/types';
-import type { CentralMaterialPoolBalance } from '@/entities/project/weeklyReport';
+import {
+  countUniqueWeeklyMaterials,
+  type CentralMaterialPoolBalance,
+} from '@/entities/project/weeklyReport';
 
 interface WeeklyCentralMaterialPoolCardProps {
   pool: readonly WeeklyReportCentralMaterialPoolItem[];
@@ -28,6 +31,7 @@ export function WeeklyCentralMaterialPoolCard({
   const totalSitePool = balances.reduce((sum, b) => sum + b.totalSiteQty, 0);
   const totalAllocated = balances.reduce((sum, b) => sum + b.allocatedSiteQty, 0);
   const totalFree = balances.reduce((sum, b) => sum + b.freeSiteQty, 0);
+  const uniquePoolCount = countUniqueWeeklyMaterials(pool);
 
   return (
     <div
@@ -43,9 +47,13 @@ export function WeeklyCentralMaterialPoolCard({
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-900">
                 Central Sitewide Material Source
               </h4>
-              {pool.length > 0 && (
-                <span className="px-1.5 py-0.5 rounded bg-white border border-sky-200 text-[10px] font-bold text-sky-900 tabular-nums">
-                  {pool.length} {pool.length === 1 ? 'Material' : 'Materials'}
+              {uniquePoolCount > 0 && (
+                <span
+                  data-testid="central-pool-unique-count"
+                  className="px-1.5 py-0.5 rounded bg-white border border-sky-200 text-[10px] font-bold text-sky-900 tabular-nums"
+                >
+                  {uniquePoolCount}{' '}
+                  {uniquePoolCount === 1 ? 'Material' : 'Materials'}
                 </span>
               )}
             </div>

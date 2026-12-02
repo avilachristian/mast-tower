@@ -287,7 +287,7 @@ export function WeeklyProgressReportView({
     const map = new Map<string, { count: number; pct: number }>();
     for (const group of materialGroupsAll) {
       map.set(group.foundationId, {
-        count: group.items.length,
+        count: group.summary.itemCount,
         pct: group.summary.overallDeliveryPct,
       });
     }
@@ -2813,7 +2813,10 @@ export function WeeklyProgressReportView({
                     {/* Overall Summary Strip across all foundations */}
                     {materialSummary.itemCount > 0 && (
                       <div className="rounded-lg border border-slate-300 bg-slate-100/90 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <div className="font-bold uppercase tracking-wider text-[11px] text-slate-700">
+                        <div
+                          data-testid="material-overall-summary"
+                          className="font-bold uppercase tracking-wider text-[11px] text-slate-700"
+                        >
                           Overall Site Material Delivery ({materialGroupsAll.length}{' '}
                           {materialGroupsAll.length === 1 ? 'Group' : 'Groups'} ·{' '}
                           {materialSummary.itemCount}{' '}

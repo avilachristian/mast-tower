@@ -438,7 +438,10 @@ export function WeeklyProgressReportSheet({
               {hasFoundationMaterialGroups ? ' by Foundation' : ''} — Week #
               {report.weekNumber}
             </span>
-            <span className="text-[11px] font-semibold text-slate-600 normal-case tabular-nums">
+            <span
+              data-testid="sheet-material-summary-header"
+              className="text-[11px] font-semibold text-slate-600 normal-case tabular-nums"
+            >
               {foundationMaterialGroupCount > 0 && (
                 <>
                   {foundationMaterialGroupCount}{' '}
@@ -519,8 +522,8 @@ export function WeeklyProgressReportSheet({
                           </div>
                         </td>
                         <td className="px-2 py-1.5 text-[10px] font-semibold text-slate-600 tabular-nums">
-                          {group.items.length}{' '}
-                          {group.items.length === 1 ? 'material' : 'materials'}
+                          {group.summary.itemCount}{' '}
+                          {group.summary.itemCount === 1 ? 'material' : 'materials'}
                         </td>
                       </tr>
                       {group.items.map((mat, idx) => {
@@ -637,7 +640,10 @@ export function WeeklyProgressReportSheet({
                       </span>
                     </div>
                   </td>
-                  <td className="px-2 py-1.5 text-[10px] font-medium text-slate-600">
+                  <td
+                    data-testid="sheet-material-summary-footer"
+                    className="px-2 py-1.5 text-[10px] font-medium text-slate-600"
+                  >
                     {foundationMaterialGroupCount > 0
                       ? `${foundationMaterialGroupCount} ${foundationMaterialGroupCount === 1 ? 'foundation' : 'foundations'} · `
                       : ''}

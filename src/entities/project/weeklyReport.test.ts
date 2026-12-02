@@ -18,6 +18,7 @@ import {
   computeWeeklyActivityStats,
   computeWeeklyMaterialDeliverySummary,
   countLookaheadActivities,
+  countUniqueWeeklyMaterials,
   createDefaultWeeklyReportDraft,
   findPrecedingWeeklyReportWithMaterials,
   formatMaterialDeliveryPct,
@@ -321,11 +322,68 @@ test('computeMaterialDeliveryPct and computeWeeklyMaterialDeliverySummary auto-c
 
   assert.deepEqual(summary, {
     itemCount: 2,
+    entryCount: 2,
     totalEstimatedRequired: 1000,
     totalStockyardQty: 250,
     totalSiteQty: 500,
     overallDeliveryPct: 50,
   });
+
+  // Duplicate material names across 13 foundations (52 rows) count as 4 unique materials, not 52
+  const foundations13 = [
+    'PF-0',
+    'I-A1', 'I-B1', 'I-B2', 'I-C1',
+    'II-A1', 'II-B1', 'II-B2', 'II-C1',
+    'III-A1', 'III-B1', 'III-B2', 'III-C1',
+  ];
+  const repeatedRows: WeeklyReportMaterialDeliveryItem[] = foundations13.flatMap(
+    (fid, fIdx) => [
+      {
+        id: `${fid}-cement`,
+        foundationId: fid,
+        materialName: fIdx % 2 === 0 ? 'Portland Cement' : '  portland   cement ',
+        unit: 'bags',
+        estimatedRequiredQty: 100,
+        stockyardQty: 10,
+        siteQty: 50,
+      },
+      {
+        id: `${fid}-sand`,
+        foundationId: fid,
+        materialName: 'Washed Sand',
+        unit: 'bags',
+        estimatedRequiredQty: 100,
+        stockyardQty: 0,
+        siteQty: 50,
+      },
+      {
+        id: `${fid}-gravel`,
+        foundationId: fid,
+        materialName: 'Crushed Gravel',
+        unit: 'bags',
+        estimatedRequiredQty: 100,
+        stockyardQty: 0,
+        siteQty: 50,
+      },
+      {
+        id: `${fid}-rebars`,
+        foundationId: fid,
+        materialName: 'Rebars',
+        unit: 'pcs',
+        estimatedRequiredQty: 100,
+        stockyardQty: 0,
+        siteQty: 50,
+      },
+    ]
+  );
+
+  const multiPadSummary = computeWeeklyMaterialDeliverySummary(repeatedRows);
+  assert.equal(multiPadSummary.itemCount, 4);
+  assert.equal(multiPadSummary.entryCount, 52);
+  assert.equal(multiPadSummary.totalEstimatedRequired, 5200);
+  assert.equal(multiPadSummary.totalSiteQty, 2600);
+  assert.equal(multiPadSummary.overallDeliveryPct, 50);
+  assert.equal(countUniqueWeeklyMaterials(repeatedRows), 4);
 });
 
 test('formatWeekRangeLabel formats both start and end dates with weekdays', () => {
