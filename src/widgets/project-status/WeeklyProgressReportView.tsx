@@ -39,6 +39,7 @@ import {
   buildCentralMaterialPoolFromProject,
   buildDefaultCentralMaterialPool,
   buildFoundationStandardMaterials,
+  cloneWeeklyReportMaterialConfiguration,
   collectActivitiesForDateFromDailyLogs,
   collectWeeklyEntriesFromDailyLogs,
   computeCentralMaterialPoolBalances,
@@ -50,6 +51,7 @@ import {
   createEmptyWeeklyDocumentation,
   createEmptyWeeklyMaterialDelivery,
   findMatchingCentralPoolItem,
+  findPrecedingWeeklyReportWithMaterials,
   formatMaterialDeliveryPct,
   formatWeekRangeLabel,
   getIsoDateWeekday,
@@ -266,6 +268,21 @@ export function WeeklyProgressReportView({
     [centralPool]
   );
 
+  const precedingMaterialReport = useMemo(
+    () =>
+      findPrecedingWeeklyReportWithMaterials(project.weeklyReports, {
+        excludeId: selectedReportId,
+        beforeWeekNumber: draft.weekNumber,
+        beforeWeekStartDate: draft.weekStartDate,
+      }),
+    [
+      project.weeklyReports,
+      selectedReportId,
+      draft.weekNumber,
+      draft.weekStartDate,
+    ]
+  );
+
   const foundationMaterialStatsMap = useMemo(() => {
     const map = new Map<string, { count: number; pct: number }>();
     for (const group of materialGroupsAll) {
@@ -332,28 +349,78 @@ export function WeeklyProgressReportView({
     setIsDirty(true);
   };
 
+  const startFreshWeeklyDraft = (switchToEdit: boolean) => {
+    const nextDraft = createDefaultWeeklyReportDraft(project);
+    const sourceWeek = findPrecedingWeeklyReportWithMaterials(
+      project.weeklyReports,
+      { beforeWeekNumber: nextDraft.weekNumber }
+    );
+    setSelectedReportId(null);
+    setExplicitNewDraft(true);
+    setSelectedMaterialFoundation('__all__');
+    setCustomMaterialRowIds({});
+    setDraft(nextDraft);
+    setIsDirty(false);
+    if (switchToEdit) {
+      setMode('edit');
+    }
+    if (sourceWeek) {
+      pushToast({
+        tone: 'info',
+        message: `Started Week #${nextDraft.weekNumber} with material configuration copied from Week #${sourceWeek.weekNumber}. Update quantities as needed.`,
+      });
+    }
+  };
+
   const handleSelectSavedReport = (id: string) => {
     if (id === '__new__') {
-      setSelectedReportId(null);
-      setExplicitNewDraft(true);
-      setDraft(createDefaultWeeklyReportDraft(project));
-      setIsDirty(false);
+      startFreshWeeklyDraft(false);
       return;
     }
     const found = sortedReports.find((r) => r.id === id);
     if (!found) return;
     setSelectedReportId(found.id);
     setExplicitNewDraft(false);
+    setSelectedMaterialFoundation('__all__');
+    setCustomMaterialRowIds({});
     setDraft(toDraft(found));
     setIsDirty(false);
   };
 
   const handleStartNewWeek = () => {
-    setSelectedReportId(null);
-    setExplicitNewDraft(true);
-    setDraft(createDefaultWeeklyReportDraft(project));
-    setIsDirty(false);
-    setMode('edit');
+    startFreshWeeklyDraft(true);
+  };
+
+  const handleCopyMaterialsFromPrecedingWeek = async () => {
+    if (!precedingMaterialReport) return;
+    const hasCurrentMaterials =
+      (draft.centralMaterialPool?.length ?? 0) > 0 ||
+      (draft.materialDeliveryItems?.length ?? 0) > 0;
+
+    if (hasCurrentMaterials) {
+      const ok = await requestConfirm({
+        title: `Copy Materials from Week #${precedingMaterialReport.weekNumber}?`,
+        message: `Replace this week's central sitewide materials and per-foundation material configuration with Week #${precedingMaterialReport.weekNumber}'s setup? You can update quantities afterward without affecting Week #${precedingMaterialReport.weekNumber}.`,
+        confirmLabel: `Copy from Week #${precedingMaterialReport.weekNumber}`,
+        tone: 'info',
+      });
+      if (!ok) return;
+    }
+
+    const cloned = cloneWeeklyReportMaterialConfiguration(
+      precedingMaterialReport
+    );
+    setSelectedMaterialFoundation('__all__');
+    setCustomMaterialRowIds({});
+    patchDraft({
+      centralMaterialPool: cloned.centralMaterialPool,
+      materialDeliveryItems: cloned.materialDeliveryItems,
+      showMaterialDeliveryOnPrint: cloned.showMaterialDeliveryOnPrint,
+    });
+    pushToast({
+      tone: 'success',
+      message: `Copied ${cloned.centralMaterialPool.length} central and ${cloned.materialDeliveryItems.length} foundation material row${cloned.materialDeliveryItems.length === 1 ? '' : 's'} from Week #${cloned.sourceWeekNumber}.`,
+    });
   };
 
   const handleDuplicateCurrent = () => {
@@ -1680,6 +1747,18 @@ export function WeeklyProgressReportView({
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {precedingMaterialReport && (
+                  <button
+                    type="button"
+                    data-testid="copy-preceding-materials-btn"
+                    onClick={handleCopyMaterialsFromPrecedingWeek}
+                    title={`Copy central source and per-foundation materials from Week #${precedingMaterialReport.weekNumber}`}
+                    className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-sky-200 bg-sky-50/80 hover:bg-sky-100/80 text-[11px] font-semibold text-sky-700 transition cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy from Week #{precedingMaterialReport.weekNumber}</span>
+                  </button>
+                )}
                 <label className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer select-none">
                   <input
                     type="checkbox"

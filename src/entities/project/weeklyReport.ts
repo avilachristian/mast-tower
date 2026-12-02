@@ -1058,6 +1058,112 @@ export function buildMaterialDeliveryItemsFromProject(
   }));
 }
 
+export interface ClonedWeeklyMaterialConfiguration {
+  sourceWeekNumber: number;
+  centralMaterialPool: WeeklyReportCentralMaterialPoolItem[];
+  materialDeliveryItems: WeeklyReportMaterialDeliveryItem[];
+  showMaterialDeliveryOnPrint: boolean;
+  showIndividualFoundationStatusOnPrint: boolean;
+}
+
+/**
+ * Finds the most recent saved weekly report that precedes the target week
+ * and has at least one central pool item or per-foundation material row configured.
+ */
+export function findPrecedingWeeklyReportWithMaterials(
+  weeklyReports: readonly WeeklyProgressReportEntry[] | undefined,
+  options?: {
+    excludeId?: string | null;
+    beforeWeekNumber?: number;
+    beforeWeekStartDate?: string;
+  }
+): WeeklyProgressReportEntry | null {
+  if (!weeklyReports || weeklyReports.length === 0) return null;
+
+  const excludeId = options?.excludeId ?? null;
+  const beforeWeekNumber = options?.beforeWeekNumber;
+  const beforeWeekStartDate = options?.beforeWeekStartDate?.trim() || '';
+
+  const candidates = sortWeeklyReportsNewestFirst(weeklyReports).filter(
+    (report) => {
+      if (excludeId && report.id === excludeId) return false;
+      const hasCentral = (report.centralMaterialPool?.length ?? 0) > 0;
+      const hasItems = (report.materialDeliveryItems?.length ?? 0) > 0;
+      return hasCentral || hasItems;
+    }
+  );
+
+  if (candidates.length === 0) return null;
+
+  const hasBoundary =
+    typeof beforeWeekNumber === 'number' || beforeWeekStartDate.length > 0;
+  if (!hasBoundary) {
+    return candidates[0];
+  }
+
+  const strictlyPreceding = candidates.find((report) => {
+    const earlierByWeek =
+      typeof beforeWeekNumber === 'number' &&
+      report.weekNumber < beforeWeekNumber;
+    const earlierByDate =
+      beforeWeekStartDate.length > 0 &&
+      Boolean(report.weekStartDate) &&
+      report.weekStartDate < beforeWeekStartDate;
+    return earlierByWeek || earlierByDate;
+  });
+
+  return strictlyPreceding ?? null;
+}
+
+/**
+ * Deep-clones a weekly report's central sitewide material pool and per-foundation
+ * material configuration with fresh unique IDs and remapped sourceMaterialId links
+ * so updating quantities in a succeeding week never mutates the preceding week.
+ */
+export function cloneWeeklyReportMaterialConfiguration(
+  source: Pick<
+    WeeklyProgressReportEntry,
+    | 'weekNumber'
+    | 'centralMaterialPool'
+    | 'materialDeliveryItems'
+    | 'showMaterialDeliveryOnPrint'
+    | 'showIndividualFoundationStatusOnPrint'
+  >
+): ClonedWeeklyMaterialConfiguration {
+  const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const poolIdMap = new Map<string, string>();
+
+  const centralMaterialPool: WeeklyReportCentralMaterialPoolItem[] = (
+    source.centralMaterialPool ?? []
+  ).map((item, idx) => {
+    const nextId = `wpool-carry-${stamp}-${idx}`;
+    poolIdMap.set(item.id, nextId);
+    return {
+      ...item,
+      id: nextId,
+    };
+  });
+
+  const materialDeliveryItems: WeeklyReportMaterialDeliveryItem[] = (
+    source.materialDeliveryItems ?? []
+  ).map((item, idx) => ({
+    ...item,
+    id: `wmat-carry-${stamp}-${idx}`,
+    sourceMaterialId: item.sourceMaterialId
+      ? poolIdMap.get(item.sourceMaterialId) ?? undefined
+      : undefined,
+  }));
+
+  return {
+    sourceWeekNumber: source.weekNumber,
+    centralMaterialPool,
+    materialDeliveryItems,
+    showMaterialDeliveryOnPrint: source.showMaterialDeliveryOnPrint !== false,
+    showIndividualFoundationStatusOnPrint:
+      source.showIndividualFoundationStatusOnPrint !== false,
+  };
+}
+
 export function createDefaultWeeklyReportDraft(
   project: Pick<
     MastProjectState,
@@ -1076,6 +1182,14 @@ export function createDefaultWeeklyReportDraft(
   const preparedBy =
     project.reportDetails?.preparedBy?.trim() || project.preparedBy?.trim() || '';
 
+  const precedingWithMaterials = findPrecedingWeeklyReportWithMaterials(
+    project.weeklyReports,
+    { beforeWeekNumber: weekNumber }
+  );
+  const carriedMaterials = precedingWithMaterials
+    ? cloneWeeklyReportMaterialConfiguration(precedingWithMaterials)
+    : null;
+
   return {
     weekNumber,
     title: `Week ${weekNumber} Progress Report`,
@@ -1088,11 +1202,13 @@ export function createDefaultWeeklyReportDraft(
     nextWeekPlan: '',
     nextWeekPlanDays: [],
     activities: [],
-    centralMaterialPool: [],
-    materialDeliveryItems: [],
+    centralMaterialPool: carriedMaterials?.centralMaterialPool ?? [],
+    materialDeliveryItems: carriedMaterials?.materialDeliveryItems ?? [],
     materialDeliveryNotes: '',
-    showMaterialDeliveryOnPrint: true,
-    showIndividualFoundationStatusOnPrint: true,
+    showMaterialDeliveryOnPrint:
+      carriedMaterials?.showMaterialDeliveryOnPrint ?? true,
+    showIndividualFoundationStatusOnPrint:
+      carriedMaterials?.showIndividualFoundationStatusOnPrint ?? true,
     documentationItems: [],
   };
 }

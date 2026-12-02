@@ -10,6 +10,7 @@ import {
   buildFoundationStandardMaterials,
   buildNextWeekLookaheadDays,
   buildWeekActivityDayDates,
+  cloneWeeklyReportMaterialConfiguration,
   collectActivitiesForDateFromDailyLogs,
   collectWeeklyEntriesFromDailyLogs,
   computeCentralMaterialPoolBalances,
@@ -18,6 +19,7 @@ import {
   computeWeeklyMaterialDeliverySummary,
   countLookaheadActivities,
   createDefaultWeeklyReportDraft,
+  findPrecedingWeeklyReportWithMaterials,
   formatMaterialDeliveryPct,
   formatWeekRangeLabel,
   getDefaultWeekBounds,
@@ -833,6 +835,147 @@ test('per-day weekly activities helpers group by date, generate week dates, and 
     ['2026-12-03', '2026-12-04', '2026-12-05']
   );
 });
+
+test('createDefaultWeeklyReportDraft automatically copies preceding week material configuration with isolated IDs and remapped pool links', () => {
+  const week1: WeeklyProgressReportEntry = {
+    id: 'wr-1',
+    weekNumber: 1,
+    title: 'Week 1 Progress Report',
+    weekStartDay: 1,
+    weekStartDate: '2026-11-23',
+    weekEndDate: '2026-11-28',
+    extendToSunday: false,
+    preparedBy: 'Engr. Cruz',
+    summaryNotes: 'Week 1 summary',
+    nextWeekPlan: '',
+    nextWeekPlanDays: [],
+    activities: [],
+    centralMaterialPool: [
+      {
+        id: 'pool-w1-sand',
+        materialName: 'Sand',
+        unit: 'bags',
+        stockyardQty: 40,
+        siteQty: 100,
+        remarks: 'River washed',
+      },
+      {
+        id: 'pool-w1-gravel',
+        materialName: 'Gravel',
+        unit: 'bags',
+        stockyardQty: 60,
+        siteQty: 150,
+      },
+    ],
+    materialDeliveryItems: [
+      {
+        id: 'mat-w1-pf0-sand',
+        foundationId: 'PF-0',
+        sourceMaterialId: 'pool-w1-sand',
+        materialName: 'Sand',
+        unit: 'bags',
+        estimatedRequiredQty: 60,
+        stockyardQty: 0,
+        siteQty: 60,
+        remarks: 'Complete for PF-0',
+      },
+      {
+        id: 'mat-w1-ia1-sand',
+        foundationId: 'I-A1',
+        sourceMaterialId: 'pool-w1-sand',
+        materialName: 'Sand',
+        unit: 'bags',
+        estimatedRequiredQty: 70,
+        stockyardQty: 0,
+        siteQty: 40,
+      },
+    ],
+    materialDeliveryNotes: 'Week 1 delivery note',
+    showMaterialDeliveryOnPrint: true,
+    showIndividualFoundationStatusOnPrint: false,
+    documentationItems: [],
+    createdAt: '2026-11-28T08:00:00Z',
+    updatedAt: '2026-11-28T08:00:00Z',
+  };
+
+  // Week 2 draft automatically carries over Week 1's materials
+  const week2Draft = createDefaultWeeklyReportDraft(
+    {
+      preparedBy: 'Engr. Cruz',
+      weeklyReports: [week1],
+      lastUpdated: '2026-12-02',
+      weeklyReportStartDay: 1,
+    },
+    '2026-12-02'
+  );
+
+  assert.equal(week2Draft.weekNumber, 2);
+  assert.equal(week2Draft.centralMaterialPool?.length, 2);
+  assert.equal(week2Draft.materialDeliveryItems?.length, 2);
+  assert.equal(week2Draft.showIndividualFoundationStatusOnPrint, false);
+  assert.equal(week2Draft.materialDeliveryNotes, '');
+
+  const w2SandPool = week2Draft.centralMaterialPool![0];
+  const w2Pf0Sand = week2Draft.materialDeliveryItems![0];
+  const w2Ia1Sand = week2Draft.materialDeliveryItems![1];
+
+  // Fresh IDs (never aliased to Week 1) and remapped sourceMaterialId
+  assert.notEqual(w2SandPool.id, 'pool-w1-sand');
+  assert.notEqual(w2Pf0Sand.id, 'mat-w1-pf0-sand');
+  assert.equal(w2Pf0Sand.sourceMaterialId, w2SandPool.id);
+  assert.equal(w2Ia1Sand.sourceMaterialId, w2SandPool.id);
+
+  // Updating Week 2 central stock and filling I-A1 works with remapped IDs and leaves Week 1 untouched
+  w2SandPool.siteQty = 150;
+  const fillRes = allocateMaterialFromCentralPool(
+    week2Draft.materialDeliveryItems!,
+    week2Draft.centralMaterialPool!,
+    w2Ia1Sand.id
+  );
+  assert.equal(fillRes.status, 'filled');
+  assert.equal(fillRes.filledQty, 30);
+  assert.equal(fillRes.items[1].siteQty, 70);
+
+  const w2Balances = computeCentralMaterialPoolBalances(
+    week2Draft.centralMaterialPool,
+    fillRes.items
+  );
+  assert.equal(w2Balances[0].allocatedSiteQty, 130);
+  assert.equal(w2Balances[0].freeSiteQty, 20);
+
+  // Week 1 remains completely unchanged
+  assert.equal(week1.centralMaterialPool![0].siteQty, 100);
+  assert.equal(week1.materialDeliveryItems![1].siteQty, 40);
+
+  // Preceding lookup skips an empty intermediate week and respects excludeId / beforeWeekNumber
+  const emptyWeek2: WeeklyProgressReportEntry = {
+    ...week1,
+    id: 'wr-2',
+    weekNumber: 2,
+    weekStartDate: '2026-11-30',
+    weekEndDate: '2026-12-05',
+    centralMaterialPool: [],
+    materialDeliveryItems: [],
+  };
+  const foundForWeek3 = findPrecedingWeeklyReportWithMaterials(
+    [week1, emptyWeek2],
+    { beforeWeekNumber: 3 }
+  );
+  assert.equal(foundForWeek3?.id, 'wr-1');
+
+  const foundForWeek1 = findPrecedingWeeklyReportWithMaterials(
+    [week1, emptyWeek2],
+    { excludeId: 'wr-1', beforeWeekNumber: 1 }
+  );
+  assert.equal(foundForWeek1, null);
+
+  // Direct clone helper preserves sourceWeekNumber and produces independent arrays
+  const cloned = cloneWeeklyReportMaterialConfiguration(week1);
+  assert.equal(cloned.sourceWeekNumber, 1);
+  assert.equal(cloned.centralMaterialPool.length, 2);
+  assert.equal(cloned.materialDeliveryItems.length, 2);
+});
+
 
 
 

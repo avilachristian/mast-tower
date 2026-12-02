@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import {
   CalendarPlus,
   ClipboardList,
@@ -15,8 +15,6 @@ import type {
   WeeklyReportActivityStatus,
 } from '@/entities/project/types';
 import type { buildVerticalMastOverviewData } from '@/entities/project/verticalMastCalculations';
-
-type VerticalMastOverviewData = ReturnType<typeof buildVerticalMastOverviewData>;
 import {
   WEEKLY_ACTIVITY_STATUS_OPTIONS,
   buildWeekActivityDayDates,
@@ -26,12 +24,69 @@ import {
   groupWeeklyActivitiesByDate,
 } from '@/entities/project/weeklyReport';
 
+type VerticalMastOverviewData = ReturnType<typeof buildVerticalMastOverviewData>;
+
 const ACTIVITY_STATUS_BADGE: Record<WeeklyReportActivityStatus, string> = {
   Completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   Ongoing: 'bg-sky-50 text-sky-700 border-sky-200',
   Pending: 'bg-slate-100 text-slate-700 border-slate-200',
   Delayed: 'bg-amber-50 text-amber-800 border-amber-200',
 };
+
+function AutoGrowTextarea({
+  textareaRef,
+  value,
+  onChange,
+  onKeyDown,
+  ariaLabel,
+  placeholder,
+}: {
+  textareaRef: (el: HTMLTextAreaElement | null) => void;
+  value: string;
+  onChange: (nextValue: string) => void;
+  onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
+  ariaLabel: string;
+  placeholder: string;
+}) {
+  const localRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const syncHeight = () => {
+    const el = localRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.max(34, el.scrollHeight)}px`;
+  };
+
+  useLayoutEffect(() => {
+    syncHeight();
+  }, [value]);
+
+  useEffect(() => {
+    const el = localRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      syncHeight();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <textarea
+      ref={(el) => {
+        localRef.current = el;
+        textareaRef(el);
+      }}
+      rows={1}
+      aria-label={ariaLabel}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={onKeyDown}
+      placeholder={placeholder}
+      className="w-full min-w-0 resize-none overflow-hidden rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none transition break-words"
+    />
+  );
+}
 
 interface WeeklyActivitiesPerDayEditorProps {
   activities: readonly WeeklyReportActivityItem[];
@@ -62,7 +117,7 @@ export function WeeklyActivitiesPerDayEditor({
   onImportAllFromDailyLogs,
   onImportDayFromDailyLogs,
 }: WeeklyActivitiesPerDayEditorProps) {
-  const inputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
+  const inputRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map());
   const pendingFocusIdRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -193,7 +248,6 @@ export function WeeklyActivitiesPerDayEditor({
       (item) => (item.date ?? '').trim() === normalized
     );
     if (dayItems.length <= 1) {
-      // Keep the day card intact with a single cleared row
       onChangeActivities(
         visibleActivities.map((item) =>
           item.id === itemId
@@ -255,12 +309,12 @@ export function WeeklyActivitiesPerDayEditor({
   return (
     <section
       data-testid="weekly-activities-per-day"
-      className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden"
+      className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden min-w-0"
     >
-      {/* Header */}
-      <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <ClipboardList className="w-4 h-4 text-sky-600 shrink-0" />
+      {/* Section Header */}
+      <div className="px-3.5 sm:px-4 py-2.5 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-start sm:items-center gap-2 min-w-0 flex-1">
+          <ClipboardList className="w-4 h-4 text-sky-600 shrink-0 mt-0.5 sm:mt-0" />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
@@ -281,14 +335,14 @@ export function WeeklyActivitiesPerDayEditor({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 max-w-full min-w-0">
           <button
             type="button"
             onClick={onImportAllFromDailyLogs}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-xs font-semibold text-sky-800 transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-xs font-semibold text-sky-800 transition cursor-pointer"
             title="Import per-day activities from Daily Logs within this reporting week"
           >
-            <FileDown className="w-3.5 h-3.5" />
+            <FileDown className="w-3.5 h-3.5 shrink-0" />
             <span>Import from Daily Logs ({matchingDailyLogCount})</span>
           </button>
           <button
@@ -297,7 +351,7 @@ export function WeeklyActivitiesPerDayEditor({
             className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer"
             title="Create day cards for every date in this reporting week"
           >
-            <CalendarPlus className="w-3.5 h-3.5" />
+            <CalendarPlus className="w-3.5 h-3.5 shrink-0" />
             <span>Generate Week Days</span>
           </button>
           <button
@@ -305,14 +359,14 @@ export function WeeklyActivitiesPerDayEditor({
             onClick={handleAddDay}
             className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-2xs transition cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5 shrink-0" />
             <span>Add Day</span>
           </button>
         </div>
       </div>
 
       {/* Body */}
-      <div className="p-3 sm:p-4 space-y-3">
+      <div className="p-3 sm:p-4 space-y-3 min-w-0">
         {dayGroups.length === 0 ? (
           <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50/60 px-4 py-5 text-center space-y-2.5">
             <p className="text-xs text-slate-600">
@@ -350,7 +404,7 @@ export function WeeklyActivitiesPerDayEditor({
             </div>
           </div>
         ) : (
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             {dayGroups.map((group, dayIdx) => {
               const filledCount = group.items.filter(
                 (i) => i.description.trim().length > 0
@@ -369,7 +423,7 @@ export function WeeklyActivitiesPerDayEditor({
                 <div
                   key={group.date || '__undated__'}
                   data-testid={`weekly-activity-day-${dayIdx}`}
-                  className="rounded-lg border border-slate-200 bg-white overflow-hidden"
+                  className="rounded-lg border border-slate-200 bg-white overflow-hidden min-w-0"
                 >
                   {/* Day Header */}
                   <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
@@ -381,22 +435,22 @@ export function WeeklyActivitiesPerDayEditor({
                         onChange={(e) =>
                           handleChangeGroupDate(group.date, e.target.value)
                         }
-                        className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-900 focus:border-sky-500 focus:outline-none"
+                        className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-900 focus:border-sky-500 focus:outline-none max-w-full"
                       />
                       <span
                         data-testid={`weekly-activity-day-label-${dayIdx}`}
-                        className="text-xs font-bold text-slate-800 truncate"
+                        className="text-xs font-bold text-slate-800 break-words"
                       >
                         {weekdayLabel}
                       </span>
-                      <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold text-slate-600 tabular-nums">
+                      <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold text-slate-600 tabular-nums shrink-0">
                         {filledCount}{' '}
                         {filledCount === 1 ? 'activity' : 'activities'}
                         {doneCount > 0 ? ` · ${doneCount} done` : ''}
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 max-w-full">
                       {hasMatchingDayLog && (
                         <button
                           type="button"
@@ -405,7 +459,7 @@ export function WeeklyActivitiesPerDayEditor({
                           className="inline-flex items-center gap-1 h-7 px-2 rounded-md border border-sky-200 bg-sky-50 hover:bg-sky-100 text-[11px] font-semibold text-sky-800 transition cursor-pointer"
                           title={`Pull activities from Daily Log dated ${group.date}`}
                         >
-                          <FileDown className="w-3 h-3" />
+                          <FileDown className="w-3 h-3 shrink-0" />
                           <span>Import Day Log</span>
                         </button>
                       )}
@@ -422,8 +476,8 @@ export function WeeklyActivitiesPerDayEditor({
                   </div>
 
                   {/* Per-Day Activity List */}
-                  <div className="p-2.5 space-y-1.5">
-                    <ul className="space-y-1.5">
+                  <div className="p-2.5 sm:p-3 space-y-2 min-w-0">
+                    <ul className="space-y-2">
                       {group.items.map((act, itemIdx) => {
                         const canRemove =
                           group.items.length > 1 ||
@@ -433,97 +487,49 @@ export function WeeklyActivitiesPerDayEditor({
                         return (
                           <li
                             key={act.id}
-                            className="flex flex-col md:flex-row md:items-center gap-1.5"
+                            className="rounded-lg border border-slate-200/80 bg-slate-50/45 p-2 sm:p-2.5 space-y-2 min-w-0"
                           >
-                            <div className="flex items-center gap-1.5 flex-1 min-w-0">
-                              <span className="w-5 text-right text-[11px] font-bold text-slate-400 tabular-nums shrink-0 select-none">
+                            {/* Row 1: Full-width auto-growing description + remove button */}
+                            <div className="flex items-start gap-2 min-w-0">
+                              <span className="w-5 pt-1.5 text-right text-[11px] font-bold text-slate-400 tabular-nums shrink-0 select-none">
                                 {itemIdx + 1}.
                               </span>
-                              <input
-                                ref={(el) => {
-                                  if (el) {
-                                    inputRefs.current.set(act.id, el);
-                                  } else {
-                                    inputRefs.current.delete(act.id);
+                              <div className="flex-1 min-w-0">
+                                <AutoGrowTextarea
+                                  textareaRef={(el) => {
+                                    if (el) {
+                                      inputRefs.current.set(act.id, el);
+                                    } else {
+                                      inputRefs.current.delete(act.id);
+                                    }
+                                  }}
+                                  ariaLabel={`Activity ${itemIdx + 1} description for day ${dayIdx + 1}`}
+                                  value={act.description}
+                                  onChange={(nextVal) =>
+                                    handleUpdateItem(act.id, {
+                                      description: nextVal,
+                                    })
                                   }
-                                }}
-                                type="text"
-                                aria-label={`Activity ${itemIdx + 1} description for day ${dayIdx + 1}`}
-                                value={act.description}
-                                onChange={(e) =>
-                                  handleUpdateItem(act.id, {
-                                    description: e.target.value,
-                                  })
-                                }
-                                onKeyDown={(e) => {
-                                  if (e.key === 'Enter') {
-                                    e.preventDefault();
-                                    handleInsertItemInDay(group.date, act.id);
-                                  } else if (
-                                    e.key === 'Backspace' &&
-                                    act.description === '' &&
-                                    group.items.length > 1
-                                  ) {
-                                    e.preventDefault();
-                                    handleRemoveItem(group.date, act.id);
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && !e.shiftKey) {
+                                      e.preventDefault();
+                                      handleInsertItemInDay(group.date, act.id);
+                                    } else if (
+                                      e.key === 'Backspace' &&
+                                      act.description === '' &&
+                                      group.items.length > 1
+                                    ) {
+                                      e.preventDefault();
+                                      handleRemoveItem(group.date, act.id);
+                                    }
+                                  }}
+                                  placeholder={
+                                    itemIdx === 0
+                                      ? 'Describe activity accomplished or in progress... (Press Enter to add next item)'
+                                      : 'Add another activity for this day...'
                                   }
-                                }}
-                                placeholder={
-                                  itemIdx === 0
-                                    ? 'Describe activity accomplished or in progress...'
-                                    : 'Add another activity for this day...'
-                                }
-                                className="flex-1 min-w-0 h-8 rounded-md border border-slate-200 bg-slate-50/40 focus:bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none transition"
-                              />
-                            </div>
-
-                            <div className="flex items-center gap-1.5 pl-6 md:pl-0 shrink-0">
-                              <select
-                                aria-label={`Activity ${itemIdx + 1} location for day ${dayIdx + 1}`}
-                                value={act.location ?? ''}
-                                onChange={(e) =>
-                                  handleUpdateItem(act.id, {
-                                    location: e.target.value,
-                                  })
-                                }
-                                className="h-8 w-28 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 focus:border-sky-500 focus:outline-none"
-                              >
-                                {renderLocationOptions(act.location)}
-                              </select>
-
-                              <select
-                                aria-label={`Activity ${itemIdx + 1} status for day ${dayIdx + 1}`}
-                                value={act.status}
-                                onChange={(e) =>
-                                  handleUpdateItem(act.id, {
-                                    status: e.target
-                                      .value as WeeklyReportActivityStatus,
-                                  })
-                                }
-                                className={`h-8 w-26 rounded-md border px-2 text-[11px] font-bold focus:outline-none ${
-                                  ACTIVITY_STATUS_BADGE[act.status]
-                                }`}
-                              >
-                                {WEEKLY_ACTIVITY_STATUS_OPTIONS.map((st) => (
-                                  <option key={st} value={st}>
-                                    {st}
-                                  </option>
-                                ))}
-                              </select>
-
-                              <input
-                                type="text"
-                                aria-label={`Activity ${itemIdx + 1} remarks for day ${dayIdx + 1}`}
-                                value={act.remarks ?? ''}
-                                onChange={(e) =>
-                                  handleUpdateItem(act.id, {
-                                    remarks: e.target.value,
-                                  })
-                                }
-                                placeholder="Remarks (optional)"
-                                className="h-8 flex-1 md:flex-none md:w-44 rounded-md border border-slate-200 bg-white px-2 text-[11px] text-slate-700 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none"
-                              />
-
+                                />
+                              </div>
                               {canRemove && (
                                 <button
                                   type="button"
@@ -532,18 +538,73 @@ export function WeeklyActivitiesPerDayEditor({
                                   }
                                   aria-label={`Remove activity ${itemIdx + 1} for day ${dayIdx + 1}`}
                                   title="Remove activity"
-                                  className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer shrink-0"
+                                  className="mt-1 p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer shrink-0"
                                 >
                                   <X className="w-3.5 h-3.5" />
                                 </button>
                               )}
+                            </div>
+
+                            {/* Row 2: Responsive metadata grid (Location, Status, Remarks) — strictly zero overflow */}
+                            <div className="pl-7 grid grid-cols-1 sm:grid-cols-12 gap-1.5 min-w-0">
+                              <div className="sm:col-span-4 md:col-span-3 min-w-0">
+                                <select
+                                  aria-label={`Activity ${itemIdx + 1} location for day ${dayIdx + 1}`}
+                                  value={act.location ?? ''}
+                                  onChange={(e) =>
+                                    handleUpdateItem(act.id, {
+                                      location: e.target.value,
+                                    })
+                                  }
+                                  className="w-full min-w-0 h-8 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 focus:border-sky-500 focus:outline-none truncate"
+                                >
+                                  {renderLocationOptions(act.location)}
+                                </select>
+                              </div>
+
+                              <div className="sm:col-span-4 md:col-span-3 min-w-0">
+                                <select
+                                  aria-label={`Activity ${itemIdx + 1} status for day ${dayIdx + 1}`}
+                                  value={act.status}
+                                  onChange={(e) =>
+                                    handleUpdateItem(act.id, {
+                                      status: e.target
+                                        .value as WeeklyReportActivityStatus,
+                                    })
+                                  }
+                                  className={`w-full min-w-0 h-8 rounded-md border px-2 text-[11px] font-bold focus:outline-none ${
+                                    ACTIVITY_STATUS_BADGE[act.status]
+                                  }`}
+                                >
+                                  {WEEKLY_ACTIVITY_STATUS_OPTIONS.map((st) => (
+                                    <option key={st} value={st}>
+                                      {st}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+
+                              <div className="sm:col-span-4 md:col-span-6 min-w-0">
+                                <input
+                                  type="text"
+                                  aria-label={`Activity ${itemIdx + 1} remarks for day ${dayIdx + 1}`}
+                                  value={act.remarks ?? ''}
+                                  onChange={(e) =>
+                                    handleUpdateItem(act.id, {
+                                      remarks: e.target.value,
+                                    })
+                                  }
+                                  placeholder="Remarks / field note (optional)"
+                                  className="w-full min-w-0 h-8 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] text-slate-700 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none"
+                                />
+                              </div>
                             </div>
                           </li>
                         );
                       })}
                     </ul>
 
-                    <div className="pl-6 pt-0.5">
+                    <div className="pl-1 pt-0.5">
                       <button
                         type="button"
                         onClick={() => handleInsertItemInDay(group.date)}

@@ -235,10 +235,10 @@ export function WeeklyProgressReportSheet({
           </div>
         )}
 
-        <table className="w-full text-left border-collapse">
+        <table className="w-full table-fixed text-left border-collapse">
           <thead>
             <tr className="border-b border-slate-900 bg-slate-50 text-[10.5px] font-bold uppercase text-slate-800">
-              <th className="px-2 py-1.5 border-r border-slate-900 text-center w-10">
+              <th className="px-2 py-1.5 border-r border-slate-900 text-center w-9">
                 #
               </th>
               <th className="px-2 py-1.5 border-r border-slate-900 w-28">
@@ -250,7 +250,7 @@ export function WeeklyProgressReportSheet({
               <th className="px-2 py-1.5 border-r border-slate-900 text-center w-28">
                 Status
               </th>
-              <th className="px-2 py-1.5 w-52">Remarks</th>
+              <th className="px-2 py-1.5 w-40">Remarks</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-300 text-[11px]">
@@ -273,7 +273,7 @@ export function WeeklyProgressReportSheet({
                     <tr className="bg-slate-100/90 border-t border-b border-slate-900 break-inside-avoid">
                       <td
                         colSpan={3}
-                        className="px-2.5 py-1.5 border-r border-slate-900 font-bold text-slate-900 text-[11px]"
+                        className="px-2.5 py-1.5 border-r border-slate-900 font-bold text-slate-900 text-[11px] break-words"
                       >
                         {group.date
                           ? formatDateWithWeekday(group.date)
@@ -293,18 +293,18 @@ export function WeeklyProgressReportSheet({
                         STATUS_STYLE[act.status] ?? STATUS_STYLE.Ongoing;
                       return (
                         <tr key={act.id} className="break-inside-avoid">
-                          <td className="px-2 py-1.5 border-r border-slate-900 text-center font-bold text-slate-700 tabular-nums">
+                          <td className="px-2 py-1.5 border-r border-slate-900 text-center align-top font-bold text-slate-700 tabular-nums">
                             {idx + 1}
                           </td>
-                          <td className="px-2 py-1.5 border-r border-slate-900 font-semibold text-slate-900 whitespace-nowrap">
+                          <td className="px-2 py-1.5 border-r border-slate-900 align-top font-semibold text-slate-900 break-words">
                             {act.location?.trim() || 'Site Wide'}
                           </td>
-                          <td className="px-2 py-1.5 border-r border-slate-900 text-slate-900">
+                          <td className="px-2 py-1.5 border-r border-slate-900 align-top text-slate-900 break-words">
                             {act.description.trim()}
                           </td>
-                          <td className="px-2 py-1.5 border-r border-slate-900 text-center whitespace-nowrap">
+                          <td className="px-2 py-1.5 border-r border-slate-900 text-center align-top">
                             <span
-                              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] font-bold ${style.badge}`}
+                              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] font-bold whitespace-nowrap ${style.badge}`}
                             >
                               <span
                                 className="w-2 h-2 rounded-full shrink-0"
@@ -313,7 +313,7 @@ export function WeeklyProgressReportSheet({
                               {act.status}
                             </span>
                           </td>
-                          <td className="px-2 py-1.5 text-[10.5px] text-slate-700">
+                          <td className="px-2 py-1.5 align-top text-[10.5px] text-slate-700 break-words">
                             {act.remarks?.trim() || '—'}
                           </td>
                         </tr>
@@ -327,18 +327,18 @@ export function WeeklyProgressReportSheet({
                 const style = STATUS_STYLE[act.status] ?? STATUS_STYLE.Ongoing;
                 return (
                   <tr key={act.id} className="break-inside-avoid">
-                    <td className="px-2 py-1.5 border-r border-slate-900 text-center font-bold text-slate-700 tabular-nums">
+                    <td className="px-2 py-1.5 border-r border-slate-900 text-center align-top font-bold text-slate-700 tabular-nums">
                       {idx + 1}
                     </td>
-                    <td className="px-2 py-1.5 border-r border-slate-900 font-semibold text-slate-900 whitespace-nowrap">
+                    <td className="px-2 py-1.5 border-r border-slate-900 align-top font-semibold text-slate-900 break-words">
                       {act.location?.trim() || 'Site Wide'}
                     </td>
-                    <td className="px-2 py-1.5 border-r border-slate-900 text-slate-900">
+                    <td className="px-2 py-1.5 border-r border-slate-900 align-top text-slate-900 break-words">
                       {act.description.trim()}
                     </td>
-                    <td className="px-2 py-1.5 border-r border-slate-900 text-center whitespace-nowrap">
+                    <td className="px-2 py-1.5 border-r border-slate-900 text-center align-top">
                       <span
-                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] font-bold ${style.badge}`}
+                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] font-bold whitespace-nowrap ${style.badge}`}
                       >
                         <span
                           className="w-2 h-2 rounded-full shrink-0"
@@ -347,7 +347,7 @@ export function WeeklyProgressReportSheet({
                         {act.status}
                       </span>
                     </td>
-                    <td className="px-2 py-1.5 text-[10.5px] text-slate-700">
+                    <td className="px-2 py-1.5 align-top text-[10.5px] text-slate-700 break-words">
                       {act.remarks?.trim() || '—'}
                     </td>
                   </tr>
