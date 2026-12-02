@@ -9,6 +9,8 @@ import {
   allocateMaterialFromCentralPool,
   buildFoundationStandardMaterials,
   buildNextWeekLookaheadDays,
+  buildWeekActivityDayDates,
+  collectActivitiesForDateFromDailyLogs,
   collectWeeklyEntriesFromDailyLogs,
   computeCentralMaterialPoolBalances,
   computeMaterialDeliveryPct,
@@ -20,10 +22,13 @@ import {
   formatWeekRangeLabel,
   getDefaultWeekBounds,
   getNextLookaheadDate,
+  getNextWeeklyActivityDate,
   getNextWeeklyReportNumber,
   getSaturdayOfWeek,
   getWeekMaxEndDate,
+  groupWeeklyActivitiesByDate,
   groupWeeklyMaterialsByFoundation,
+  mergeImportedWeeklyActivities,
   normalizeLookaheadDays,
   sortLookaheadDaysChronologically,
   sortWeeklyReportsNewestFirst,
@@ -730,6 +735,103 @@ test('per-day next week plan lookahead helpers compute dates, generate next week
     dayCount: 3,
     activityCount: 4,
   });
+});
+
+test('per-day weekly activities helpers group by date, generate week dates, and merge daily log imports cleanly', () => {
+  const logs: DailyActivityLogEntry[] = [
+    {
+      id: 'dl-mon',
+      date: '2026-11-30',
+      dayNumber: 10,
+      weather: 'Sunny',
+      activitiesSummary: 'Monday site works',
+      activities: [
+        { id: 'a1', foundationId: 'PF-0', description: 'Pour lean concrete', status: 'Completed', remarks: '50mm' },
+        { id: 'a2', foundationId: 'I-A1', description: 'Excavate anchor pit', status: 'Ongoing' },
+      ],
+      foundationsWorked: ['PF-0', 'I-A1'],
+      workers: [],
+      totalWorkers: 6,
+      totalManHours: 48,
+      cementUsedBags: 0,
+      sandUsedBags: 0,
+      gravelUsedBags: 0,
+      issuesOrDelays: '',
+    },
+    {
+      id: 'dl-wed',
+      date: '2026-12-02',
+      dayNumber: 12,
+      weather: 'Cloudy',
+      activitiesSummary: 'Rebar cage installation for I-B1',
+      foundationsWorked: ['I-B1'],
+      workers: [],
+      totalWorkers: 5,
+      totalManHours: 40,
+      cementUsedBags: 0,
+      sandUsedBags: 0,
+      gravelUsedBags: 0,
+      issuesOrDelays: '',
+    },
+  ];
+
+  // Importing weekly bundle attaches exact log dates to every activity
+  const imported = collectWeeklyEntriesFromDailyLogs(logs, '2026-11-30', '2026-12-05');
+  assert.equal(imported.matchedLogCount, 2);
+  assert.deepEqual(
+    imported.activities.map((a) => ({ date: a.date, description: a.description })),
+    [
+      { date: '2026-11-30', description: 'Pour lean concrete' },
+      { date: '2026-11-30', description: 'Excavate anchor pit' },
+      { date: '2026-12-02', description: 'Rebar cage installation for I-B1' },
+    ]
+  );
+
+  // Single-day import pulls only that date
+  const singleDay = collectActivitiesForDateFromDailyLogs(logs, '2026-12-02');
+  assert.equal(singleDay.matchedLogCount, 1);
+  assert.equal(singleDay.activities.length, 1);
+  assert.equal(singleDay.activities[0].date, '2026-12-02');
+
+  // Merge drops blank placeholder on imported date and deduplicates repeat imports
+  const existingWithPlaceholder = [
+    { id: 'blank-mon', date: '2026-11-30', description: '', status: 'Ongoing' as const },
+    { id: 'manual-tue', date: '2026-12-01', description: 'Formwork bracing', status: 'Completed' as const },
+    { id: 'legacy-undated', date: '', description: 'Site safety orientation', status: 'Completed' as const },
+  ];
+  const mergedFirst = mergeImportedWeeklyActivities(
+    existingWithPlaceholder,
+    imported.activities
+  );
+  assert.equal(mergedFirst.addedCount, 3);
+
+  const grouped = groupWeeklyActivitiesByDate(mergedFirst.merged);
+  assert.deepEqual(
+    grouped.map((g) => ({ date: g.date, count: g.items.length })),
+    [
+      { date: '2026-11-30', count: 2 },
+      { date: '2026-12-01', count: 1 },
+      { date: '2026-12-02', count: 1 },
+      { date: '', count: 1 },
+    ]
+  );
+
+  // Re-importing the exact same logs adds 0 duplicates
+  const mergedSecond = mergeImportedWeeklyActivities(
+    mergedFirst.merged,
+    imported.activities
+  );
+  assert.equal(mergedSecond.addedCount, 0);
+
+  // Next activity date and missing week dates
+  assert.equal(getNextWeeklyActivityDate([], '2026-11-30'), '2026-11-30');
+  assert.equal(getNextWeeklyActivityDate(mergedFirst.merged, '2026-11-30'), '2026-12-03');
+  assert.deepEqual(
+    buildWeekActivityDayDates('2026-11-30', '2026-12-05', {
+      existingActivities: mergedFirst.merged,
+    }),
+    ['2026-12-03', '2026-12-04', '2026-12-05']
+  );
 });
 
 

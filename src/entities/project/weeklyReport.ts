@@ -405,10 +405,12 @@ export function formatWeekRangeLabel(startDate: string, endDate: string): string
 }
 
 export function createEmptyWeeklyActivity(
-  location = ''
+  location = '',
+  date = ''
 ): WeeklyReportActivityItem {
   return {
     id: `wact-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    date: date.trim(),
     location,
     description: '',
     status: 'Ongoing',
@@ -1085,7 +1087,7 @@ export function createDefaultWeeklyReportDraft(
     summaryNotes: '',
     nextWeekPlan: '',
     nextWeekPlanDays: [],
-    activities: [createEmptyWeeklyActivity()],
+    activities: [],
     centralMaterialPool: [],
     materialDeliveryItems: [],
     materialDeliveryNotes: '',
@@ -1136,22 +1138,24 @@ export function collectWeeklyEntriesFromDailyLogs(
       for (const act of logActivities) {
         activities.push({
           id: `wact-imp-${log.id}-${act.id}`,
+          date: log.date,
           location: act.foundationId?.trim() || '',
           description: act.description.trim(),
           status: act.status,
-          remarks: act.remarks?.trim() || `Day #${log.dayNumber} (${log.date})`,
+          remarks: act.remarks?.trim() || `Day #${log.dayNumber}`,
         });
       }
     } else if (log.activitiesSummary.trim()) {
       activities.push({
         id: `wact-imp-sum-${log.id}`,
+        date: log.date,
         location:
           log.foundationsWorked.length === 1
             ? log.foundationsWorked[0]
             : log.foundationsWorked.join(', '),
         description: log.activitiesSummary.trim(),
         status: 'Completed',
-        remarks: `Day #${log.dayNumber} (${log.date})`,
+        remarks: `Day #${log.dayNumber}`,
       });
     }
 
@@ -1435,4 +1439,181 @@ export function countLookaheadActivities(
     activityCount,
   };
 }
+
+/* -------------------------------------------------------------------------- */
+/* Weekly Activities (Per-Day Grouping & Daily Log Import Helpers)            */
+/* -------------------------------------------------------------------------- */
+
+export interface WeeklyActivityDayGroup {
+  /** YYYY-MM-DD date string, or '' for undated / legacy activity entries. */
+  date: string;
+  items: WeeklyReportActivityItem[];
+}
+
+/**
+ * Groups weekly activities chronologically by their `date` (YYYY-MM-DD), preserving
+ * item order within each date and placing undated legacy items at the end.
+ */
+export function groupWeeklyActivitiesByDate(
+  activities: readonly WeeklyReportActivityItem[] | undefined
+): WeeklyActivityDayGroup[] {
+  if (!activities || activities.length === 0) return [];
+  const byDate = new Map<string, WeeklyReportActivityItem[]>();
+  for (const item of activities) {
+    const key = (item.date ?? '').trim();
+    const bucket = byDate.get(key);
+    if (bucket) {
+      bucket.push(item);
+    } else {
+      byDate.set(key, [item]);
+    }
+  }
+
+  const groups: WeeklyActivityDayGroup[] = Array.from(byDate.entries()).map(
+    ([date, items]) => ({ date, items })
+  );
+
+  groups.sort((a, b) => {
+    const aValid = parseIsoDateLocal(a.date) !== null;
+    const bValid = parseIsoDateLocal(b.date) !== null;
+    if (aValid && bValid) return a.date.localeCompare(b.date);
+    if (aValid) return -1;
+    if (bValid) return 1;
+    return a.date.localeCompare(b.date);
+  });
+
+  return groups;
+}
+
+/**
+ * Computes the suggested next date when clicking "+ Add Day" in Weekly Activities:
+ * - If existing activities have valid dates, advances +1 day past the latest date.
+ * - Otherwise starts at `weekStartDate` (or today if `weekStartDate` is invalid).
+ */
+export function getNextWeeklyActivityDate(
+  existingActivities: readonly WeeklyReportActivityItem[] | undefined,
+  weekStartDate: string
+): string {
+  const validDates = (existingActivities ?? [])
+    .map((a) => (a.date ?? '').trim())
+    .filter((iso) => parseIsoDateLocal(iso) !== null)
+    .sort();
+
+  if (validDates.length > 0) {
+    return addDaysToIsoDate(validDates[validDates.length - 1], 1);
+  }
+
+  if (parseIsoDateLocal(weekStartDate)) {
+    return weekStartDate.trim();
+  }
+
+  return todayLocalIso();
+}
+
+/**
+ * Returns missing YYYY-MM-DD dates spanning [weekStartDate, weekEndDate] (inclusive,
+ * capped at 14 days) so users can pre-create all day slots for the reporting week.
+ */
+export function buildWeekActivityDayDates(
+  weekStartDate: string,
+  weekEndDate: string,
+  options?: {
+    existingActivities?: readonly WeeklyReportActivityItem[];
+  }
+): string[] {
+  const start = parseIsoDateLocal(weekStartDate);
+  const end = parseIsoDateLocal(weekEndDate);
+  if (!start || !end || weekStartDate > weekEndDate) return [];
+
+  const existingDateSet = new Set(
+    (options?.existingActivities ?? [])
+      .map((a) => (a.date ?? '').trim())
+      .filter((iso) => iso.length > 0)
+  );
+
+  const dates: string[] = [];
+  const startIso = formatLocalIsoDate(start);
+  const endIso = formatLocalIsoDate(end);
+
+  for (let i = 0; i < 14; i++) {
+    const iso = addDaysToIsoDate(startIso, i);
+    if (!iso || iso > endIso) break;
+    if (!existingDateSet.has(iso)) {
+      dates.push(iso);
+    }
+  }
+
+  return dates;
+}
+
+/**
+ * Extracts weekly activity items for a single specific date (YYYY-MM-DD) from Daily Logs.
+ */
+export function collectActivitiesForDateFromDailyLogs(
+  dailyLogs: readonly DailyActivityLogEntry[] | undefined,
+  targetDateIso: string
+): { matchedLogCount: number; activities: WeeklyReportActivityItem[] } {
+  const target = targetDateIso.trim();
+  if (!target || !parseIsoDateLocal(target)) {
+    return { matchedLogCount: 0, activities: [] };
+  }
+  const bundle = collectWeeklyEntriesFromDailyLogs(dailyLogs, target, target, {
+    extendToSunday: true,
+  });
+  return {
+    matchedLogCount: bundle.matchedLogCount,
+    activities: bundle.activities,
+  };
+}
+
+/**
+ * Merges newly imported activities into existing activities, dropping empty blank rows
+ * on dates that receive imported items and deduplicating by (date, location, description).
+ */
+export function mergeImportedWeeklyActivities(
+  existing: readonly WeeklyReportActivityItem[] | undefined,
+  imported: readonly WeeklyReportActivityItem[]
+): { merged: WeeklyReportActivityItem[]; addedCount: number } {
+  const importedDates = new Set(
+    imported.map((a) => (a.date ?? '').trim()).filter((d) => d.length > 0)
+  );
+
+  const keptExisting = (existing ?? []).filter((a) => {
+    const hasContent =
+      a.description.trim().length > 0 || (a.remarks ?? '').trim().length > 0;
+    if (hasContent) return true;
+    const d = (a.date ?? '').trim();
+    // Drop blank undated rows and drop blank placeholders on dates receiving imports
+    return d.length > 0 && !importedDates.has(d);
+  });
+
+  const makeKey = (a: WeeklyReportActivityItem) =>
+    `${(a.date ?? '').trim()}::${(a.location ?? '').trim().toLowerCase()}::${a.description.trim().toLowerCase()}`;
+
+  const seen = new Set(
+    keptExisting
+      .filter((a) => a.description.trim().length > 0)
+      .map((a) => makeKey(a))
+  );
+
+  const uniqueIncoming: WeeklyReportActivityItem[] = [];
+  for (const act of imported) {
+    const key = makeKey(act);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    uniqueIncoming.push(act);
+  }
+
+  const grouped = groupWeeklyActivitiesByDate([
+    ...keptExisting,
+    ...uniqueIncoming,
+  ]);
+  const merged = grouped.flatMap((g) => g.items);
+
+  return {
+    merged,
+    addedCount: uniqueIncoming.length,
+  };
+}
+
 

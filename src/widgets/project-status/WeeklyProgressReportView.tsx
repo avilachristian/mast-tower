@@ -7,7 +7,6 @@ import {
   Camera,
   Check,
   CheckCircle2,
-  ClipboardList,
   Copy,
   Eye,
   FileDown,
@@ -27,15 +26,12 @@ import type {
   MastProjectState,
   WeekStartDay,
   WeeklyProgressReportEntry,
-  WeeklyReportActivityItem,
-  WeeklyReportActivityStatus,
   WeeklyReportCentralMaterialPoolItem,
   WeeklyReportDocumentationItem,
   WeeklyReportMaterialDeliveryItem,
 } from '@/entities/project/types';
 import { buildVerticalMastOverviewData } from '@/entities/project/verticalMastCalculations';
 import {
-  WEEKLY_ACTIVITY_STATUS_OPTIONS,
   WEEK_START_DAY_OPTIONS,
   adjustWeekDatesOnStartDayChange,
   allocateFoundationFromCentralPool,
@@ -43,6 +39,7 @@ import {
   buildCentralMaterialPoolFromProject,
   buildDefaultCentralMaterialPool,
   buildFoundationStandardMaterials,
+  collectActivitiesForDateFromDailyLogs,
   collectWeeklyEntriesFromDailyLogs,
   computeCentralMaterialPoolBalances,
   computeMaterialDeliveryPct,
@@ -50,7 +47,6 @@ import {
   computeWeeklyMaterialDeliverySummary,
   createDefaultWeeklyReportDraft,
   createEmptyCentralMaterialPoolItem,
-  createEmptyWeeklyActivity,
   createEmptyWeeklyDocumentation,
   createEmptyWeeklyMaterialDelivery,
   findMatchingCentralPoolItem,
@@ -61,7 +57,9 @@ import {
   getWeekMaxEndDate,
   getWeekMaxEndWeekday,
   getWeekdayShortLabel,
+  groupWeeklyActivitiesByDate,
   groupWeeklyMaterialsByFoundation,
+  mergeImportedWeeklyActivities,
   normalizeLookaheadDays,
   resolveWeekStartDay,
   sortLookaheadDaysChronologically,
@@ -75,6 +73,7 @@ import { useFeedbackStore } from '@/shared/state/feedbackStore';
 import { useProjectStore } from '@/shared/state/projectStore';
 import { useUiStore, type MastSelectionTarget } from '@/shared/state/uiStore';
 import { syncSingleProjectToCloud } from '@/shared/storage/cloudSync';
+import { WeeklyActivitiesPerDayEditor } from './WeeklyActivitiesPerDayEditor';
 import { WeeklyCentralMaterialPoolCard } from './WeeklyCentralMaterialPoolCard';
 import { WeeklyLookaheadPlanEditor } from './WeeklyLookaheadPlanEditor';
 import { WeeklyProgressReportSheet } from './WeeklyProgressReportSheet';
@@ -83,13 +82,6 @@ type WeeklyReportDraft = Omit<
   WeeklyProgressReportEntry,
   'id' | 'createdAt' | 'updatedAt'
 >;
-
-const ACTIVITY_STATUS_BADGE: Record<WeeklyReportActivityStatus, string> = {
-  Completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  Ongoing: 'bg-sky-50 text-sky-700 border-sky-200',
-  Pending: 'bg-slate-100 text-slate-700 border-slate-200',
-  Delayed: 'bg-amber-50 text-amber-800 border-amber-200',
-};
 
 function toDraft(entry: WeeklyProgressReportEntry): WeeklyReportDraft {
   return {
@@ -106,10 +98,7 @@ function toDraft(entry: WeeklyProgressReportEntry): WeeklyReportDraft {
       ...d,
       activities: d.activities.length > 0 ? [...d.activities] : [''],
     })),
-    activities:
-      entry.activities.length > 0
-        ? entry.activities.map((a) => ({ ...a }))
-        : [createEmptyWeeklyActivity()],
+    activities: entry.activities.map((a) => ({ ...a })),
     centralMaterialPool: (entry.centralMaterialPool ?? []).map((p) => ({
       ...p,
     })),
@@ -444,9 +433,12 @@ export function WeeklyProgressReportView({
         normalizeLookaheadDays(draft.nextWeekPlanDays)
       ),
       materialDeliveryNotes: draft.materialDeliveryNotes?.trim() || '',
-      activities: draft.activities.filter(
-        (a) => a.description.trim().length > 0 || (a.remarks ?? '').trim().length > 0
-      ),
+      activities: groupWeeklyActivitiesByDate(
+        draft.activities.filter(
+          (a) =>
+            a.description.trim().length > 0 || (a.remarks ?? '').trim().length > 0
+        )
+      ).flatMap((g) => g.items),
       centralMaterialPool: (draft.centralMaterialPool ?? []).filter(
         (p) =>
           p.materialName.trim().length > 0 ||
@@ -480,10 +472,6 @@ export function WeeklyProgressReportView({
 
     setDraft({
       ...cleanedPayload,
-      activities:
-        cleanedPayload.activities.length > 0
-          ? cleanedPayload.activities
-          : [createEmptyWeeklyActivity()],
     });
     setIsDirty(false);
 
@@ -564,20 +552,10 @@ export function WeeklyProgressReportView({
       return;
     }
 
-    const existingActivities = draft.activities.filter(
-      (a) => a.description.trim().length > 0
+    const { merged, addedCount } = mergeImportedWeeklyActivities(
+      draft.activities,
+      imported.activities
     );
-    const existingActKeys = new Set(
-      existingActivities.map(
-        (a) => `${(a.location ?? '').trim().toLowerCase()}::${a.description.trim().toLowerCase()}`
-      )
-    );
-    const newActivities = imported.activities.filter((a) => {
-      const key = `${(a.location ?? '').trim().toLowerCase()}::${a.description.trim().toLowerCase()}`;
-      if (existingActKeys.has(key)) return false;
-      existingActKeys.add(key);
-      return true;
-    });
 
     const existingDocKeys = new Set(
       draft.documentationItems.map(
@@ -591,7 +569,7 @@ export function WeeklyProgressReportView({
       return true;
     });
 
-    if (newActivities.length === 0 && newDocs.length === 0) {
+    if (addedCount === 0 && newDocs.length === 0) {
       pushToast({
         tone: 'info',
         message: `All entries from the ${imported.matchedLogCount} matching daily log${imported.matchedLogCount === 1 ? '' : 's'} are already in this weekly report.`,
@@ -599,44 +577,95 @@ export function WeeklyProgressReportView({
       return;
     }
 
-    const mergedActivities = [...existingActivities, ...newActivities];
     patchDraft({
-      activities:
-        mergedActivities.length > 0
-          ? mergedActivities
-          : [createEmptyWeeklyActivity()],
+      activities: merged,
       documentationItems: [...draft.documentationItems, ...newDocs],
     });
 
     pushToast({
       tone: 'success',
-      message: `Imported ${newActivities.length} activit${newActivities.length === 1 ? 'y' : 'ies'} and ${newDocs.length} photo${newDocs.length === 1 ? '' : 's'} from ${imported.matchedLogCount} daily log${imported.matchedLogCount === 1 ? '' : 's'}.`,
+      message: `Imported ${addedCount} activit${addedCount === 1 ? 'y' : 'ies'} and ${newDocs.length} photo${newDocs.length === 1 ? '' : 's'} from ${imported.matchedLogCount} daily log${imported.matchedLogCount === 1 ? '' : 's'}.`,
     });
   };
 
-  // Activity row handlers
-  const handleAddActivityRow = () => {
-    patchDraft({
-      activities: [...draft.activities, createEmptyWeeklyActivity()],
+  const handleImportActivitiesOnlyFromDailyLogs = () => {
+    if (
+      !draft.weekStartDate ||
+      !draft.weekEndDate ||
+      draft.weekStartDate > draft.weekEndDate
+    ) {
+      pushToast({
+        tone: 'warning',
+        message: 'Set a valid Week Start Date and Week End Date first.',
+      });
+      return;
+    }
+
+    const imported = collectWeeklyEntriesFromDailyLogs(
+      project.dailyLogs,
+      draft.weekStartDate,
+      draft.weekEndDate,
+      { extendToSunday: Boolean(draft.extendToSunday) }
+    );
+
+    if (imported.matchedLogCount === 0) {
+      pushToast({
+        tone: 'info',
+        message: `No daily logs found between ${draft.weekStartDate} and ${draft.weekEndDate}.`,
+      });
+      return;
+    }
+
+    const { merged, addedCount } = mergeImportedWeeklyActivities(
+      draft.activities,
+      imported.activities
+    );
+
+    if (addedCount === 0) {
+      pushToast({
+        tone: 'info',
+        message: `All activities from the ${imported.matchedLogCount} matching daily log${imported.matchedLogCount === 1 ? '' : 's'} are already listed.`,
+      });
+      return;
+    }
+
+    patchDraft({ activities: merged });
+    pushToast({
+      tone: 'success',
+      message: `Imported ${addedCount} activit${addedCount === 1 ? 'y' : 'ies'} from ${imported.matchedLogCount} daily log${imported.matchedLogCount === 1 ? '' : 's'} into their per-day schedules.`,
     });
   };
 
-  const handleUpdateActivityRow = (
-    idx: number,
-    patch: Partial<WeeklyReportActivityItem>
-  ) => {
-    patchDraft({
-      activities: draft.activities.map((row, i) =>
-        i === idx ? { ...row, ...patch } : row
-      ),
-    });
-  };
+  const handleImportSingleDayFromDailyLogs = (dateIso: string) => {
+    const imported = collectActivitiesForDateFromDailyLogs(
+      project.dailyLogs,
+      dateIso
+    );
+    if (imported.matchedLogCount === 0 || imported.activities.length === 0) {
+      pushToast({
+        tone: 'info',
+        message: `No daily log activities found for ${dateIso}.`,
+      });
+      return;
+    }
 
-  const handleRemoveActivityRow = (idx: number) => {
-    const remaining = draft.activities.filter((_, i) => i !== idx);
-    patchDraft({
-      activities:
-        remaining.length > 0 ? remaining : [createEmptyWeeklyActivity()],
+    const { merged, addedCount } = mergeImportedWeeklyActivities(
+      draft.activities,
+      imported.activities
+    );
+
+    if (addedCount === 0) {
+      pushToast({
+        tone: 'info',
+        message: `All activities from the ${dateIso} daily log are already listed.`,
+      });
+      return;
+    }
+
+    patchDraft({ activities: merged });
+    pushToast({
+      tone: 'success',
+      message: `Imported ${addedCount} activit${addedCount === 1 ? 'y' : 'ies'} from the ${dateIso} daily log.`,
     });
   };
 
@@ -1609,295 +1638,21 @@ export function WeeklyProgressReportView({
             </div>
           </section>
 
-          {/* Section 2: Activities for the Week & Status */}
-          <section className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <ClipboardList className="w-4 h-4 text-sky-600" />
-                <div>
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                    2. Activities for the Week &amp; Status
-                  </h3>
-                  <p className="text-[11px] text-slate-500">
-                    List each activity carried out this week with its current status and field remarks
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={handleAddActivityRow}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-2xs transition cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Activity</span>
-              </button>
-            </div>
-
-            <div className="p-3 sm:p-4">
-              {/* Mobile Stacked Activity Cards */}
-              <div className="md:hidden space-y-2.5">
-                {draft.activities.map((act, idx) => (
-                  <div
-                    key={act.id}
-                    className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-slate-500">
-                        Activity #{idx + 1}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveActivityRow(idx)}
-                        aria-label={`Remove weekly activity ${idx + 1}`}
-                        className="p-1.5 rounded-md text-rose-500 hover:bg-rose-50 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <select
-                        aria-label={`Location for activity ${idx + 1}`}
-                        value={act.location ?? ''}
-                        onChange={(e) =>
-                          handleUpdateActivityRow(idx, {
-                            location: e.target.value,
-                          })
-                        }
-                        className="h-9 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-800"
-                      >
-                        <option value="">Site Wide</option>
-                        {act.location &&
-                          !locationOptions.has(act.location) && (
-                            <option value={act.location}>{act.location}</option>
-                          )}
-                        {isVerticalMast && verticalMastOverview ? (
-                          <>
-                            <optgroup label="Guy Layers">
-                              {verticalMastOverview.vm.guyLayers.map((g) => (
-                                <option key={g.id} value={g.id}>
-                                  {g.id} (+{g.elevationM}m)
-                                </option>
-                              ))}
-                            </optgroup>
-                            <optgroup label="Tower Sections">
-                              {verticalMastOverview.vm.sections.map((s) => (
-                                <option key={s.id} value={s.id}>
-                                  {s.id} ({s.elevationFromM}–{s.elevationToM}m)
-                                </option>
-                              ))}
-                            </optgroup>
-                            <optgroup label="Ground Anchors">
-                              {project.foundations.map((f) => (
-                                <option key={f.id} value={f.id}>
-                                  {f.id}
-                                </option>
-                              ))}
-                            </optgroup>
-                          </>
-                        ) : (
-                          project.foundations.map((f) => (
-                            <option key={f.id} value={f.id}>
-                              {f.id}
-                            </option>
-                          ))
-                        )}
-                      </select>
-
-                      <select
-                        aria-label={`Status for activity ${idx + 1}`}
-                        value={act.status}
-                        onChange={(e) =>
-                          handleUpdateActivityRow(idx, {
-                            status: e.target.value as WeeklyReportActivityStatus,
-                          })
-                        }
-                        className={`h-9 rounded-lg border px-2 text-xs font-bold ${
-                          ACTIVITY_STATUS_BADGE[act.status]
-                        }`}
-                      >
-                        {WEEKLY_ACTIVITY_STATUS_OPTIONS.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <input
-                      type="text"
-                      aria-label={`Description for activity ${idx + 1}`}
-                      value={act.description}
-                      onChange={(e) =>
-                        handleUpdateActivityRow(idx, {
-                          description: e.target.value,
-                        })
-                      }
-                      placeholder="Describe activity accomplished or in progress..."
-                      className="w-full h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
-                    />
-                    <input
-                      type="text"
-                      aria-label={`Remarks for activity ${idx + 1}`}
-                      value={act.remarks ?? ''}
-                      onChange={(e) =>
-                        handleUpdateActivityRow(idx, {
-                          remarks: e.target.value,
-                        })
-                      }
-                      placeholder="Remarks / notes (optional)"
-                      className="w-full h-9 rounded-lg border border-slate-200 bg-white px-2.5 text-xs text-slate-700 focus:border-sky-500 focus:outline-none"
-                    />
-                  </div>
-                ))}
-              </div>
-
-              {/* Desktop Table */}
-              <div className="hidden md:block rounded-lg border border-slate-200 overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-[11px] text-slate-600 border-b border-slate-200">
-                    <tr>
-                      <th className="px-2.5 py-2 font-semibold w-10 text-center">
-                        #
-                      </th>
-                      <th className="px-2.5 py-2 font-semibold w-36">
-                        Location
-                      </th>
-                      <th className="px-2.5 py-2 font-semibold">
-                        Activity Description
-                      </th>
-                      <th className="px-2.5 py-2 font-semibold w-32">Status</th>
-                      <th className="px-2.5 py-2 font-semibold w-56">
-                        Remarks
-                      </th>
-                      <th className="w-9" />
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {draft.activities.map((act, idx) => (
-                      <tr key={act.id} className="hover:bg-slate-50/60">
-                        <td className="px-2.5 py-1.5 text-center font-bold text-slate-500 tabular-nums">
-                          {idx + 1}
-                        </td>
-                        <td className="px-1.5 py-1.5">
-                          <select
-                            aria-label={`Location for activity ${idx + 1}`}
-                            value={act.location ?? ''}
-                            onChange={(e) =>
-                              handleUpdateActivityRow(idx, {
-                                location: e.target.value,
-                              })
-                            }
-                            className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-800 focus:border-sky-500 focus:outline-none"
-                          >
-                            <option value="">Site Wide</option>
-                            {act.location &&
-                              !locationOptions.has(act.location) && (
-                                <option value={act.location}>
-                                  {act.location}
-                                </option>
-                              )}
-                            {isVerticalMast && verticalMastOverview ? (
-                              <>
-                                <optgroup label="Guy Layers">
-                                  {verticalMastOverview.vm.guyLayers.map(
-                                    (g) => (
-                                      <option key={g.id} value={g.id}>
-                                        {g.id} (+{g.elevationM}m)
-                                      </option>
-                                    )
-                                  )}
-                                </optgroup>
-                                <optgroup label="Tower Sections">
-                                  {verticalMastOverview.vm.sections.map((s) => (
-                                    <option key={s.id} value={s.id}>
-                                      {s.id} ({s.elevationFromM}–
-                                      {s.elevationToM}m)
-                                    </option>
-                                  ))}
-                                </optgroup>
-                                <optgroup label="Ground Anchors">
-                                  {project.foundations.map((f) => (
-                                    <option key={f.id} value={f.id}>
-                                      {f.id}
-                                    </option>
-                                  ))}
-                                </optgroup>
-                              </>
-                            ) : (
-                              project.foundations.map((f) => (
-                                <option key={f.id} value={f.id}>
-                                  {f.id}
-                                </option>
-                              ))
-                            )}
-                          </select>
-                        </td>
-                        <td className="px-1.5 py-1.5">
-                          <input
-                            type="text"
-                            aria-label={`Description for activity ${idx + 1}`}
-                            value={act.description}
-                            onChange={(e) =>
-                              handleUpdateActivityRow(idx, {
-                                description: e.target.value,
-                              })
-                            }
-                            placeholder="e.g. Completed excavation, lean concrete & rebar cage placement"
-                            className="w-full rounded-md border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
-                          />
-                        </td>
-                        <td className="px-1.5 py-1.5">
-                          <select
-                            aria-label={`Status for activity ${idx + 1}`}
-                            value={act.status}
-                            onChange={(e) =>
-                              handleUpdateActivityRow(idx, {
-                                status: e.target
-                                  .value as WeeklyReportActivityStatus,
-                              })
-                            }
-                            className={`w-full rounded-md border px-2 py-1.5 text-[11px] font-bold cursor-pointer ${
-                              ACTIVITY_STATUS_BADGE[act.status]
-                            }`}
-                          >
-                            {WEEKLY_ACTIVITY_STATUS_OPTIONS.map((st) => (
-                              <option key={st} value={st}>
-                                {st}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="px-1.5 py-1.5">
-                          <input
-                            type="text"
-                            aria-label={`Remarks for activity ${idx + 1}`}
-                            value={act.remarks ?? ''}
-                            onChange={(e) =>
-                              handleUpdateActivityRow(idx, {
-                                remarks: e.target.value,
-                              })
-                            }
-                            placeholder="Remarks / inspection note"
-                            className="w-full rounded-md border border-slate-200 px-2.5 py-1.5 text-[11px] text-slate-700 focus:border-sky-500 focus:outline-none"
-                          />
-                        </td>
-                        <td className="pr-2 py-1.5 text-center">
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveActivityRow(idx)}
-                            aria-label={`Remove weekly activity ${idx + 1}`}
-                            title="Remove activity"
-                            className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </section>
+          {/* Section 2: Activities for the Week (Per Day) */}
+          <WeeklyActivitiesPerDayEditor
+            activities={draft.activities}
+            weekStartDate={draft.weekStartDate}
+            weekEndDate={draft.weekEndDate}
+            matchingDailyLogCount={matchingDailyLogCount}
+            dailyLogs={project.dailyLogs}
+            foundations={project.foundations}
+            isVerticalMast={isVerticalMast}
+            verticalMastOverview={verticalMastOverview}
+            locationOptions={locationOptions}
+            onChangeActivities={(next) => patchDraft({ activities: next })}
+            onImportAllFromDailyLogs={handleImportActivitiesOnlyFromDailyLogs}
+            onImportDayFromDailyLogs={handleImportSingleDayFromDailyLogs}
+          />
 
           {/* Section 3: Material Delivery Progress (Per Foundation) */}
           <section className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden">

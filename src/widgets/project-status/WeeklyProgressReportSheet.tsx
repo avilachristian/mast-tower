@@ -16,6 +16,7 @@ import {
   countLookaheadActivities,
   formatMaterialDeliveryPct,
   formatWeekRangeLabel,
+  groupWeeklyActivitiesByDate,
   groupWeeklyMaterialsByFoundation,
   normalizeLookaheadDays,
   sortLookaheadDaysChronologically,
@@ -82,6 +83,16 @@ export function WeeklyProgressReportSheet({
   const validActivities = useMemo(
     () => (report.activities ?? []).filter((a) => a.description.trim().length > 0),
     [report.activities]
+  );
+
+  const activityDayGroups = useMemo(
+    () => groupWeeklyActivitiesByDate(validActivities),
+    [validActivities]
+  );
+
+  const hasDatedActivities = useMemo(
+    () => activityDayGroups.some((g) => g.date.length > 0),
+    [activityDayGroups]
   );
 
   const validLookaheadDays = useMemo(
@@ -252,6 +263,65 @@ export function WeeklyProgressReportSheet({
                   No weekly activities recorded for this reporting period.
                 </td>
               </tr>
+            ) : hasDatedActivities ? (
+              activityDayGroups.map((group) => {
+                const dayCompleted = group.items.filter(
+                  (a) => a.status === 'Completed'
+                ).length;
+                return (
+                  <Fragment key={group.date || '__undated__'}>
+                    <tr className="bg-slate-100/90 border-t border-b border-slate-900 break-inside-avoid">
+                      <td
+                        colSpan={3}
+                        className="px-2.5 py-1.5 border-r border-slate-900 font-bold text-slate-900 text-[11px]"
+                      >
+                        {group.date
+                          ? formatDateWithWeekday(group.date)
+                          : 'General / Unscheduled'}
+                      </td>
+                      <td
+                        colSpan={2}
+                        className="px-2.5 py-1.5 text-[10px] font-semibold text-slate-600 tabular-nums"
+                      >
+                        {group.items.length}{' '}
+                        {group.items.length === 1 ? 'activity' : 'activities'}
+                        {dayCompleted > 0 ? ` · ${dayCompleted} Completed` : ''}
+                      </td>
+                    </tr>
+                    {group.items.map((act, idx) => {
+                      const style =
+                        STATUS_STYLE[act.status] ?? STATUS_STYLE.Ongoing;
+                      return (
+                        <tr key={act.id} className="break-inside-avoid">
+                          <td className="px-2 py-1.5 border-r border-slate-900 text-center font-bold text-slate-700 tabular-nums">
+                            {idx + 1}
+                          </td>
+                          <td className="px-2 py-1.5 border-r border-slate-900 font-semibold text-slate-900 whitespace-nowrap">
+                            {act.location?.trim() || 'Site Wide'}
+                          </td>
+                          <td className="px-2 py-1.5 border-r border-slate-900 text-slate-900">
+                            {act.description.trim()}
+                          </td>
+                          <td className="px-2 py-1.5 border-r border-slate-900 text-center whitespace-nowrap">
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] font-bold ${style.badge}`}
+                            >
+                              <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{ backgroundColor: style.dot }}
+                              />
+                              {act.status}
+                            </span>
+                          </td>
+                          <td className="px-2 py-1.5 text-[10.5px] text-slate-700">
+                            {act.remarks?.trim() || '—'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </Fragment>
+                );
+              })
             ) : (
               validActivities.map((act, idx) => {
                 const style = STATUS_STYLE[act.status] ?? STATUS_STYLE.Ongoing;

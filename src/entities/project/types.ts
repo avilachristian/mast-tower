@@ -599,6 +599,8 @@ export type WeeklyReportActivityStatus = DailyLogActivityStatus;
 
 export interface WeeklyReportActivityItem {
   id: string;
+  /** Target or execution date in YYYY-MM-DD format for per-day grouping. */
+  date?: string;
   location?: string;
   description: string;
   status: WeeklyReportActivityStatus;

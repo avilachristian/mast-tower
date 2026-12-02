@@ -2185,6 +2185,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           .filter((d) => d.activities.length > 0),
         activities: (entry.activities ?? []).map((a) => ({
           ...a,
+          date: a.date?.trim() || undefined,
           location: a.location?.trim() || undefined,
           description: a.description.trim(),
           remarks: a.remarks?.trim() || undefined,
@@ -2271,6 +2272,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
                 ? {
                     activities: patch.activities.map((a) => ({
                       ...a,
+                      date: a.date?.trim() || undefined,
                       location: a.location?.trim() || undefined,
                       description: a.description.trim(),
                       remarks: a.remarks?.trim() || undefined,

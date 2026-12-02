@@ -1,0 +1,566 @@
+import { useEffect, useMemo, useRef } from 'react';
+import {
+  CalendarPlus,
+  ClipboardList,
+  FileDown,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { formatDateWithWeekday } from '@/shared/lib/dateUtils';
+import type {
+  DailyActivityLogEntry,
+  FoundationRecord,
+  WeeklyReportActivityItem,
+  WeeklyReportActivityStatus,
+} from '@/entities/project/types';
+import type { buildVerticalMastOverviewData } from '@/entities/project/verticalMastCalculations';
+
+type VerticalMastOverviewData = ReturnType<typeof buildVerticalMastOverviewData>;
+import {
+  WEEKLY_ACTIVITY_STATUS_OPTIONS,
+  buildWeekActivityDayDates,
+  computeWeeklyActivityStats,
+  createEmptyWeeklyActivity,
+  getNextWeeklyActivityDate,
+  groupWeeklyActivitiesByDate,
+} from '@/entities/project/weeklyReport';
+
+const ACTIVITY_STATUS_BADGE: Record<WeeklyReportActivityStatus, string> = {
+  Completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  Ongoing: 'bg-sky-50 text-sky-700 border-sky-200',
+  Pending: 'bg-slate-100 text-slate-700 border-slate-200',
+  Delayed: 'bg-amber-50 text-amber-800 border-amber-200',
+};
+
+interface WeeklyActivitiesPerDayEditorProps {
+  activities: readonly WeeklyReportActivityItem[];
+  weekStartDate: string;
+  weekEndDate: string;
+  matchingDailyLogCount: number;
+  dailyLogs: readonly DailyActivityLogEntry[];
+  foundations: readonly FoundationRecord[];
+  isVerticalMast: boolean;
+  verticalMastOverview: VerticalMastOverviewData | null;
+  locationOptions: ReadonlySet<string>;
+  onChangeActivities: (next: WeeklyReportActivityItem[]) => void;
+  onImportAllFromDailyLogs: () => void;
+  onImportDayFromDailyLogs: (dateIso: string) => void;
+}
+
+export function WeeklyActivitiesPerDayEditor({
+  activities,
+  weekStartDate,
+  weekEndDate,
+  matchingDailyLogCount,
+  dailyLogs,
+  foundations,
+  isVerticalMast,
+  verticalMastOverview,
+  locationOptions,
+  onChangeActivities,
+  onImportAllFromDailyLogs,
+  onImportDayFromDailyLogs,
+}: WeeklyActivitiesPerDayEditorProps) {
+  const inputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
+  const pendingFocusIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const id = pendingFocusIdRef.current;
+    if (!id) return;
+    const el = inputRefs.current.get(id);
+    if (el) {
+      el.focus();
+      pendingFocusIdRef.current = null;
+    }
+  }, [activities]);
+
+  // Treat purely blank undated placeholders as empty so the clean prompt shows initially
+  const visibleActivities = useMemo(() => {
+    const hasMeaningfulOrDated = activities.some(
+      (a) =>
+        (a.date ?? '').trim().length > 0 ||
+        a.description.trim().length > 0 ||
+        (a.remarks ?? '').trim().length > 0
+    );
+    return hasMeaningfulOrDated ? activities : [];
+  }, [activities]);
+
+  const dayGroups = useMemo(
+    () => groupWeeklyActivitiesByDate(visibleActivities),
+    [visibleActivities]
+  );
+
+  const stats = useMemo(
+    () => computeWeeklyActivityStats(visibleActivities),
+    [visibleActivities]
+  );
+
+  const dailyLogDateSet = useMemo(() => {
+    const dates = new Set<string>();
+    for (const log of dailyLogs) {
+      if (log.date?.trim()) dates.add(log.date.trim());
+    }
+    return dates;
+  }, [dailyLogs]);
+
+  const handleAddDay = () => {
+    const nextDate = getNextWeeklyActivityDate(
+      visibleActivities,
+      weekStartDate
+    );
+    const created = createEmptyWeeklyActivity('', nextDate);
+    pendingFocusIdRef.current = created.id;
+    onChangeActivities([...visibleActivities, created]);
+  };
+
+  const handleGenerateWeekDays = () => {
+    const missingDates = buildWeekActivityDayDates(weekStartDate, weekEndDate, {
+      existingActivities: visibleActivities,
+    });
+    if (missingDates.length === 0) return;
+    const created = missingDates.map((iso) =>
+      createEmptyWeeklyActivity('', iso)
+    );
+    pendingFocusIdRef.current = created[0].id;
+    const merged = groupWeeklyActivitiesByDate([
+      ...visibleActivities,
+      ...created,
+    ]).flatMap((g) => g.items);
+    onChangeActivities(merged);
+  };
+
+  const handleChangeGroupDate = (oldDate: string, nextDate: string) => {
+    const normalizedOld = oldDate.trim();
+    const normalizedNext = nextDate.trim();
+    const updated = visibleActivities.map((item) =>
+      (item.date ?? '').trim() === normalizedOld
+        ? { ...item, date: normalizedNext }
+        : item
+    );
+    onChangeActivities(
+      groupWeeklyActivitiesByDate(updated).flatMap((g) => g.items)
+    );
+  };
+
+  const handleRemoveDay = (dateKey: string) => {
+    const normalized = dateKey.trim();
+    onChangeActivities(
+      visibleActivities.filter((item) => (item.date ?? '').trim() !== normalized)
+    );
+  };
+
+  const handleUpdateItem = (
+    id: string,
+    patch: Partial<WeeklyReportActivityItem>
+  ) => {
+    onChangeActivities(
+      visibleActivities.map((item) =>
+        item.id === id ? { ...item, ...patch } : item
+      )
+    );
+  };
+
+  const handleInsertItemInDay = (dateKey: string, afterItemId?: string) => {
+    const created = createEmptyWeeklyActivity('', dateKey);
+    pendingFocusIdRef.current = created.id;
+
+    if (!afterItemId) {
+      const next = [...visibleActivities, created];
+      onChangeActivities(
+        groupWeeklyActivitiesByDate(next).flatMap((g) => g.items)
+      );
+      return;
+    }
+
+    const idx = visibleActivities.findIndex((item) => item.id === afterItemId);
+    if (idx === -1) {
+      const next = [...visibleActivities, created];
+      onChangeActivities(
+        groupWeeklyActivitiesByDate(next).flatMap((g) => g.items)
+      );
+      return;
+    }
+
+    const next = [...visibleActivities];
+    next.splice(idx + 1, 0, created);
+    onChangeActivities(next);
+  };
+
+  const handleRemoveItem = (dateKey: string, itemId: string) => {
+    const normalized = dateKey.trim();
+    const dayItems = visibleActivities.filter(
+      (item) => (item.date ?? '').trim() === normalized
+    );
+    if (dayItems.length <= 1) {
+      // Keep the day card intact with a single cleared row
+      onChangeActivities(
+        visibleActivities.map((item) =>
+          item.id === itemId
+            ? { ...item, description: '', location: '', remarks: '' }
+            : item
+        )
+      );
+      return;
+    }
+
+    const itemIdxInDay = dayItems.findIndex((i) => i.id === itemId);
+    const prevTarget = dayItems[Math.max(0, itemIdxInDay - 1)];
+    if (prevTarget && prevTarget.id !== itemId) {
+      pendingFocusIdRef.current = prevTarget.id;
+    }
+    onChangeActivities(visibleActivities.filter((item) => item.id !== itemId));
+  };
+
+  const renderLocationOptions = (currentLocation?: string) => (
+    <>
+      <option value="">Site Wide</option>
+      {currentLocation && !locationOptions.has(currentLocation) && (
+        <option value={currentLocation}>{currentLocation}</option>
+      )}
+      {isVerticalMast && verticalMastOverview ? (
+        <>
+          <optgroup label="Guy Layers">
+            {verticalMastOverview.vm.guyLayers.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.id} (+{g.elevationM}m)
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Tower Sections">
+            {verticalMastOverview.vm.sections.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.id} ({s.elevationFromM}–{s.elevationToM}m)
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Ground Anchors">
+            {foundations.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.id}
+              </option>
+            ))}
+          </optgroup>
+        </>
+      ) : (
+        foundations.map((f) => (
+          <option key={f.id} value={f.id}>
+            {f.id}
+          </option>
+        ))
+      )}
+    </>
+  );
+
+  return (
+    <section
+      data-testid="weekly-activities-per-day"
+      className="rounded-xl border border-slate-200 bg-white shadow-2xs overflow-hidden"
+    >
+      {/* Header */}
+      <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/80 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <ClipboardList className="w-4 h-4 text-sky-600 shrink-0" />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                2. Activities for the Week (Per Day)
+              </h3>
+              {stats.total > 0 && (
+                <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold text-slate-700 tabular-nums">
+                  {dayGroups.length}{' '}
+                  {dayGroups.length === 1 ? 'Day' : 'Days'} · {stats.total}{' '}
+                  {stats.total === 1 ? 'Activity' : 'Activities'} ·{' '}
+                  {stats.completed} Done
+                </span>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Record each day&apos;s site activities in list style (press Enter for next item) or import directly from Daily Logs
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onImportAllFromDailyLogs}
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-xs font-semibold text-sky-800 transition cursor-pointer"
+            title="Import per-day activities from Daily Logs within this reporting week"
+          >
+            <FileDown className="w-3.5 h-3.5" />
+            <span>Import from Daily Logs ({matchingDailyLogCount})</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleGenerateWeekDays}
+            className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer"
+            title="Create day cards for every date in this reporting week"
+          >
+            <CalendarPlus className="w-3.5 h-3.5" />
+            <span>Generate Week Days</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleAddDay}
+            className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-2xs transition cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Day</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Body */}
+      <div className="p-3 sm:p-4 space-y-3">
+        {dayGroups.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50/60 px-4 py-5 text-center space-y-2.5">
+            <p className="text-xs text-slate-600">
+              No daily activities recorded for this week yet. Import directly from your Daily Logs, generate this week&apos;s days, or add a day to start listing activities.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {matchingDailyLogCount > 0 && (
+                <button
+                  type="button"
+                  onClick={onImportAllFromDailyLogs}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+                >
+                  <FileDown className="w-3.5 h-3.5" />
+                  <span>
+                    Import from Daily Logs ({matchingDailyLogCount})
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleAddDay}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Activity Day</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleGenerateWeekDays}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                <CalendarPlus className="w-3.5 h-3.5" />
+                <span>Generate Week Days</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {dayGroups.map((group, dayIdx) => {
+              const filledCount = group.items.filter(
+                (i) => i.description.trim().length > 0
+              ).length;
+              const doneCount = group.items.filter(
+                (i) =>
+                  i.description.trim().length > 0 && i.status === 'Completed'
+              ).length;
+              const weekdayLabel = group.date
+                ? formatDateWithWeekday(group.date)
+                : 'General / Unscheduled';
+              const hasMatchingDayLog =
+                Boolean(group.date) && dailyLogDateSet.has(group.date);
+
+              return (
+                <div
+                  key={group.date || '__undated__'}
+                  data-testid={`weekly-activity-day-${dayIdx}`}
+                  className="rounded-lg border border-slate-200 bg-white overflow-hidden"
+                >
+                  {/* Day Header */}
+                  <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <input
+                        type="date"
+                        aria-label={`Activity date for day ${dayIdx + 1}`}
+                        value={group.date}
+                        onChange={(e) =>
+                          handleChangeGroupDate(group.date, e.target.value)
+                        }
+                        className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-900 focus:border-sky-500 focus:outline-none"
+                      />
+                      <span
+                        data-testid={`weekly-activity-day-label-${dayIdx}`}
+                        className="text-xs font-bold text-slate-800 truncate"
+                      >
+                        {weekdayLabel}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[10px] font-bold text-slate-600 tabular-nums">
+                        {filledCount}{' '}
+                        {filledCount === 1 ? 'activity' : 'activities'}
+                        {doneCount > 0 ? ` · ${doneCount} done` : ''}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {hasMatchingDayLog && (
+                        <button
+                          type="button"
+                          onClick={() => onImportDayFromDailyLogs(group.date)}
+                          aria-label={`Import daily log for ${group.date}`}
+                          className="inline-flex items-center gap-1 h-7 px-2 rounded-md border border-sky-200 bg-sky-50 hover:bg-sky-100 text-[11px] font-semibold text-sky-800 transition cursor-pointer"
+                          title={`Pull activities from Daily Log dated ${group.date}`}
+                        >
+                          <FileDown className="w-3 h-3" />
+                          <span>Import Day Log</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveDay(group.date)}
+                        aria-label={`Remove activity day ${dayIdx + 1}`}
+                        title="Remove day and its activities"
+                        className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Per-Day Activity List */}
+                  <div className="p-2.5 space-y-1.5">
+                    <ul className="space-y-1.5">
+                      {group.items.map((act, itemIdx) => {
+                        const canRemove =
+                          group.items.length > 1 ||
+                          act.description.trim().length > 0 ||
+                          (act.remarks ?? '').trim().length > 0;
+
+                        return (
+                          <li
+                            key={act.id}
+                            className="flex flex-col md:flex-row md:items-center gap-1.5"
+                          >
+                            <div className="flex items-center gap-1.5 flex-1 min-w-0">
+                              <span className="w-5 text-right text-[11px] font-bold text-slate-400 tabular-nums shrink-0 select-none">
+                                {itemIdx + 1}.
+                              </span>
+                              <input
+                                ref={(el) => {
+                                  if (el) {
+                                    inputRefs.current.set(act.id, el);
+                                  } else {
+                                    inputRefs.current.delete(act.id);
+                                  }
+                                }}
+                                type="text"
+                                aria-label={`Activity ${itemIdx + 1} description for day ${dayIdx + 1}`}
+                                value={act.description}
+                                onChange={(e) =>
+                                  handleUpdateItem(act.id, {
+                                    description: e.target.value,
+                                  })
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    handleInsertItemInDay(group.date, act.id);
+                                  } else if (
+                                    e.key === 'Backspace' &&
+                                    act.description === '' &&
+                                    group.items.length > 1
+                                  ) {
+                                    e.preventDefault();
+                                    handleRemoveItem(group.date, act.id);
+                                  }
+                                }}
+                                placeholder={
+                                  itemIdx === 0
+                                    ? 'Describe activity accomplished or in progress...'
+                                    : 'Add another activity for this day...'
+                                }
+                                className="flex-1 min-w-0 h-8 rounded-md border border-slate-200 bg-slate-50/40 focus:bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none transition"
+                              />
+                            </div>
+
+                            <div className="flex items-center gap-1.5 pl-6 md:pl-0 shrink-0">
+                              <select
+                                aria-label={`Activity ${itemIdx + 1} location for day ${dayIdx + 1}`}
+                                value={act.location ?? ''}
+                                onChange={(e) =>
+                                  handleUpdateItem(act.id, {
+                                    location: e.target.value,
+                                  })
+                                }
+                                className="h-8 w-28 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 focus:border-sky-500 focus:outline-none"
+                              >
+                                {renderLocationOptions(act.location)}
+                              </select>
+
+                              <select
+                                aria-label={`Activity ${itemIdx + 1} status for day ${dayIdx + 1}`}
+                                value={act.status}
+                                onChange={(e) =>
+                                  handleUpdateItem(act.id, {
+                                    status: e.target
+                                      .value as WeeklyReportActivityStatus,
+                                  })
+                                }
+                                className={`h-8 w-26 rounded-md border px-2 text-[11px] font-bold focus:outline-none ${
+                                  ACTIVITY_STATUS_BADGE[act.status]
+                                }`}
+                              >
+                                {WEEKLY_ACTIVITY_STATUS_OPTIONS.map((st) => (
+                                  <option key={st} value={st}>
+                                    {st}
+                                  </option>
+                                ))}
+                              </select>
+
+                              <input
+                                type="text"
+                                aria-label={`Activity ${itemIdx + 1} remarks for day ${dayIdx + 1}`}
+                                value={act.remarks ?? ''}
+                                onChange={(e) =>
+                                  handleUpdateItem(act.id, {
+                                    remarks: e.target.value,
+                                  })
+                                }
+                                placeholder="Remarks (optional)"
+                                className="h-8 flex-1 md:flex-none md:w-44 rounded-md border border-slate-200 bg-white px-2 text-[11px] text-slate-700 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none"
+                              />
+
+                              {canRemove && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleRemoveItem(group.date, act.id)
+                                  }
+                                  aria-label={`Remove activity ${itemIdx + 1} for day ${dayIdx + 1}`}
+                                  title="Remove activity"
+                                  className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer shrink-0"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+
+                    <div className="pl-6 pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => handleInsertItemInDay(group.date)}
+                        aria-label={`Add activity for day ${dayIdx + 1}`}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-sky-700 hover:bg-sky-50 transition cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Add activity</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
