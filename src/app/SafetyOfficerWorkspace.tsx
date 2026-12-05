@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  CheckCircle2,
-  CloudUpload,
+  AlertTriangle,
+  CloudOff,
   Loader2,
   LogOut,
   Plus,
@@ -11,37 +11,55 @@ import {
 } from 'lucide-react';
 import {
   countSafetyProjectReports,
-  createCleanSafetyOfficerProject,
   ensureSafetyData,
 } from '@/entities/project/safetyReports';
 import type {
-  MastProjectState,
   ReportDetailsSpec,
   SafetyOfficerWorkspaceData,
-  SavedProjectRecord,
 } from '@/entities/project/types';
-import { apiClient, ApiError } from '@/shared/api/client';
-import { todayLocalIso } from '@/shared/lib/dateUtils';
-import { uploadInlineImagesInProjectState } from '@/shared/lib/imageUpload';
 import { useAuthStore } from '@/shared/state/authStore';
 import { useFeedbackStore } from '@/shared/state/feedbackStore';
-import { useStorageQuotaStore } from '@/shared/state/storageQuotaStore';
+import {
+  flushSafetyLocalPersistence,
+  flushSafetyPendingDeletes,
+  hydrateSafetyCloudWorkspace,
+  resolveSafetyConflictOverwriteCloud,
+  resolveSafetyConflictUseCloud,
+  startSafetyCloudSyncLifecycle,
+  syncSafetyProjectToCloud,
+  useSafetyWorkspaceStore,
+} from '@/shared/storage/safetyCloudSync';
 import { SafetyOfficerReportsView } from '@/widgets/safety-officer/SafetyOfficerReportsView';
+import { R2StorageHeaderPill } from '@/widgets/storage/R2StorageStatusBadge';
+import { SafetyCloudSyncControls } from '@/widgets/storage/SafetyCloudSyncControls';
 
 export function SafetyOfficerWorkspace() {
   const user = useAuthStore((s) => s.user);
+  const offlineCached = useAuthStore((s) => s.offlineCached);
   const logout = useAuthStore((s) => s.logout);
   const pushToast = useFeedbackStore((s) => s.pushToast);
   const requestConfirm = useFeedbackStore((s) => s.requestConfirm);
 
-  const [projects, setProjects] = useState<SavedProjectRecord[]>([]);
-  const [activeId, setActiveId] = useState<string>('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const [dirty, setDirty] = useState(false);
-  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const projects = useSafetyWorkspaceStore((s) => s.projects);
+  const activeProjectId = useSafetyWorkspaceStore((s) => s.activeProjectId);
+  const storageHydrated = useSafetyWorkspaceStore((s) => s.storageHydrated);
+  const isSyncing = useSafetyWorkspaceStore((s) => s.isSyncing);
+  const lastError = useSafetyWorkspaceStore((s) => s.lastError);
+  const conflictProjectId = useSafetyWorkspaceStore((s) => s.conflictProjectId);
+  const setActiveProjectId = useSafetyWorkspaceStore((s) => s.setActiveProjectId);
+  const mutateActiveProject = useSafetyWorkspaceStore((s) => s.mutateActiveProject);
+  const createLocalSafetyProject = useSafetyWorkspaceStore(
+    (s) => s.createLocalSafetyProject
+  );
+  const deleteLocalSafetyProject = useSafetyWorkspaceStore(
+    (s) => s.deleteLocalSafetyProject
+  );
+  const clearError = useSafetyWorkspaceStore((s) => s.clearError);
+  const resetMemory = useSafetyWorkspaceStore((s) => s.resetMemory);
 
+  const [browserOnline, setBrowserOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false
+  );
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [newLocation, setNewLocation] = useState('');
@@ -49,119 +67,27 @@ export function SafetyOfficerWorkspace() {
   const [newIncludeStarters, setNewIncludeStarters] = useState(true);
   const [creating, setCreating] = useState(false);
 
-  const activeRecord = useMemo(
-    () => projects.find((p) => p.id === activeId) ?? projects[0] ?? null,
-    [projects, activeId]
-  );
+  const isOffline = offlineCached || !browserOnline;
 
-  const saveTimerRef = useRef<number | null>(null);
-
-  const loadProjects = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const res = await apiClient.listSafetyProjects();
-      useStorageQuotaStore.getState().applyStatus(res.storage, true);
-      setProjects(res.projects);
-      setActiveId((prev) =>
-        res.projects.some((p) => p.id === prev)
-          ? prev
-          : res.projects[0]?.id ?? ''
-      );
-      setDirty(false);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Unable to load Safety Officer projects.'
-      );
-    } finally {
-      setLoading(false);
-    }
+  useEffect(() => {
+    const onOnline = () => setBrowserOnline(true);
+    const onOffline = () => setBrowserOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
   }, []);
 
   useEffect(() => {
-    void loadProjects();
-    return () => {
-      if (saveTimerRef.current !== null) {
-        window.clearTimeout(saveTimerRef.current);
-      }
-    };
-  }, [loadProjects]);
+    if (!user?.id) return;
+    return startSafetyCloudSyncLifecycle(user.id);
+  }, [user?.id]);
 
-  const persistRecord = useCallback(
-    async (record: SavedProjectRecord, silent = false) => {
-      setSaving(true);
-      setError('');
-      try {
-        const { nextState } = await uploadInlineImagesInProjectState(
-          record.id,
-          record.state,
-          undefined,
-          { useSafetyEndpoint: true }
-        );
-        const res = await apiClient.saveSafetyProject(record.id, {
-          state: nextState,
-          expectedVersion: record.version,
-        });
-        useStorageQuotaStore.getState().applyStatus(res.storage, true);
-        setProjects((prev) =>
-          prev.map((p) => (p.id === res.project.id ? res.project : p))
-        );
-        setDirty(false);
-        setLastSavedAt(new Date().toLocaleTimeString());
-        if (!silent) {
-          pushToast({
-            tone: 'success',
-            title: 'Safety Project Saved',
-            message: `${res.project.state.reportDetails?.projectName || res.project.state.projectName} synced to server.`,
-          });
-        }
-      } catch (err) {
-        if (err instanceof ApiError && err.code === 'VERSION_CONFLICT') {
-          setError(
-            'This safety project was updated in another session. Click Reload to fetch the latest version.'
-          );
-        } else {
-          setError(
-            err instanceof Error
-              ? err.message
-              : 'Failed to save safety project.'
-          );
-        }
-      } finally {
-        setSaving(false);
-      }
-    },
-    [pushToast]
-  );
-
-  const mutateActiveProject = useCallback(
-    (updater: (prev: MastProjectState) => MastProjectState) => {
-      if (!activeRecord) return;
-      const updatedState: MastProjectState = {
-        ...updater(activeRecord.state),
-        projectType: 'safety_officer',
-        lastUpdated: todayLocalIso(),
-      };
-      const updatedRecord: SavedProjectRecord = {
-        ...activeRecord,
-        state: updatedState,
-        updatedAt: new Date().toISOString(),
-      };
-      setProjects((prev) =>
-        prev.map((p) => (p.id === updatedRecord.id ? updatedRecord : p))
-      );
-      setDirty(true);
-
-      if (saveTimerRef.current !== null) {
-        window.clearTimeout(saveTimerRef.current);
-      }
-      saveTimerRef.current = window.setTimeout(() => {
-        void persistRecord(updatedRecord, true);
-      }, 1800);
-    },
-    [activeRecord, persistRecord]
+  const activeRecord = useMemo(
+    () => projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? null,
+    [projects, activeProjectId]
   );
 
   const handleUpdateSafetyData = useCallback(
@@ -207,35 +133,42 @@ export function SafetyOfficerWorkspace() {
     e.preventDefault();
     if (!newName.trim()) return;
     setCreating(true);
-    setError('');
+    clearError();
     try {
-      const state = createCleanSafetyOfficerProject({
+      const created = createLocalSafetyProject({
         projectName: newName.trim(),
         location: newLocation.trim() || 'Project Site',
         contractor: newContractor.trim() || 'Contractor',
         preparedBy: user?.displayName || user?.username || 'Safety Officer',
         includeStarterReports: newIncludeStarters,
       });
-      const res = await apiClient.createSafetyProject({ state });
-      useStorageQuotaStore.getState().applyStatus(res.storage, true);
-      setProjects((prev) => [res.project, ...prev]);
-      setActiveId(res.project.id);
+      await flushSafetyLocalPersistence();
+
       setCreateOpen(false);
       setNewName('');
       setNewLocation('');
       setNewContractor('');
-      setDirty(false);
-      pushToast({
-        tone: 'success',
-        title: 'Safety Project Created',
-        message: `${state.projectName} is ready for HIRAC, SHES, TBM, and WAIR reports.`,
-      });
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Failed to create safety project.'
-      );
+
+      if (!isOffline) {
+        const synced = await syncSafetyProjectToCloud(created.id, {
+          silent: true,
+        });
+        pushToast({
+          tone: synced ? 'success' : 'info',
+          title: synced
+            ? 'Safety Project Created & Synced'
+            : 'Safety Project Saved Locally',
+          message: synced
+            ? `${created.state.projectName} is ready for HIRAC, SHES, TBM, and WAIR reports.`
+            : `${created.state.projectName} was saved locally in IndexedDB and will sync automatically once connected.`,
+        });
+      } else {
+        pushToast({
+          tone: 'info',
+          title: 'Safety Project Saved Locally (Offline)',
+          message: `${created.state.projectName} is ready offline and will sync to Cloudflare D1 once you reconnect.`,
+        });
+      }
     } finally {
       setCreating(false);
     }
@@ -254,34 +187,44 @@ export function SafetyOfficerWorkspace() {
     });
     if (!ok) return;
 
-    try {
-      const res = await apiClient.deleteSafetyProject(activeRecord.id);
-      useStorageQuotaStore.getState().applyStatus(res.storage, true);
-      setProjects((prev) => {
-        const next = prev.filter((p) => p.id !== activeRecord.id);
-        setActiveId(next[0]?.id ?? '');
-        return next;
-      });
-      pushToast({
-        tone: 'info',
-        title: 'Safety Project Deleted',
-        message: `"${name}" has been removed.`,
-      });
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Unable to delete safety project.'
-      );
+    const deleted = deleteLocalSafetyProject(activeRecord.id);
+    if (!deleted) return;
+    await flushSafetyLocalPersistence();
+
+    if (deleted.existedOnCloud && !isOffline) {
+      await flushSafetyPendingDeletes();
     }
+
+    pushToast({
+      tone: 'info',
+      title: 'Safety Project Deleted',
+      message:
+        deleted.existedOnCloud && isOffline
+          ? `"${deleted.deletedName}" removed locally and queued for cloud deletion when back online.`
+          : `"${deleted.deletedName}" has been removed.`,
+    });
+  };
+
+  const handleSignOut = async () => {
+    await flushSafetyLocalPersistence();
+    resetMemory();
+    await logout();
   };
 
   const activeCounts = activeRecord
     ? countSafetyProjectReports(activeRecord.state)
     : null;
 
+  const conflictProject = conflictProjectId
+    ? projects.find((p) => p.id === conflictProjectId)
+    : null;
+
+  const showInitialLoading = !storageHydrated && projects.length === 0;
+
   return (
     <div className="min-h-dvh h-dvh flex flex-col bg-slate-50 overflow-hidden">
       {/* Safety Officer Portal Header */}
-      <header className="shrink-0 bg-white border-b border-slate-200 px-3 sm:px-5 py-2.5 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 shadow-2xs print:hidden">
+      <header className="relative z-30 shrink-0 bg-white border-b border-slate-200 px-3 sm:px-5 py-2.5 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 shadow-2xs print:hidden">
         <div className="flex items-center gap-2.5 min-w-0 w-full sm:w-auto sm:flex-1">
           <div className="w-9 h-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0 shadow-xs">
             <ShieldCheck className="w-5 h-5" />
@@ -301,21 +244,28 @@ export function SafetyOfficerWorkspace() {
                 <select
                   aria-label="Select Safety Project"
                   value={activeRecord?.id ?? ''}
-                  onChange={(e) => {
-                    if (saveTimerRef.current !== null && activeRecord && dirty) {
-                      window.clearTimeout(saveTimerRef.current);
-                      void persistRecord(activeRecord, true);
-                    }
-                    setActiveId(e.target.value);
-                  }}
+                  onChange={(e) => setActiveProjectId(e.target.value)}
                   className="w-full sm:w-auto max-w-full sm:max-w-sm h-8 sm:h-7 rounded-md border border-slate-300 bg-slate-50 px-2 text-xs font-bold text-slate-900 focus:border-emerald-600 focus:outline-none cursor-pointer truncate"
                 >
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.state.reportDetails?.projectName?.trim() ||
-                        p.state.projectName}
-                    </option>
-                  ))}
+                  {projects.map((p) => {
+                    const label =
+                      p.state.reportDetails?.projectName?.trim() ||
+                      p.state.projectName;
+                    const suffix =
+                      p.syncStatus === 'conflict'
+                        ? ' • Conflict'
+                        : p.syncStatus === 'local_only'
+                          ? ' • Local'
+                          : p.syncStatus === 'pending'
+                            ? ' • Unsynced'
+                            : '';
+                    return (
+                      <option key={p.id} value={p.id}>
+                        {label}
+                        {suffix}
+                      </option>
+                    );
+                  })}
                 </select>
                 {activeCounts && (
                   <span className="hidden lg:inline text-[11px] text-slate-500 shrink-0">
@@ -336,49 +286,27 @@ export function SafetyOfficerWorkspace() {
           <button
             type="button"
             onClick={() => setCreateOpen((v) => !v)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer shadow-2xs"
+            className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer shadow-2xs"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>New Project</span>
           </button>
 
-          {activeRecord && (
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => void persistRecord(activeRecord, false)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer border transition ${
-                dirty
-                  ? 'bg-sky-600 hover:bg-sky-700 text-white border-sky-600'
-                  : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
-              }`}
-            >
-              {saving ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : dirty ? (
-                <CloudUpload className="w-3.5 h-3.5" />
-              ) : (
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              )}
-              <span>
-                {saving
-                  ? 'Saving...'
-                  : dirty
-                    ? 'Save Changes'
-                    : lastSavedAt
-                      ? `Saved ${lastSavedAt}`
-                      : 'Synced'}
-              </span>
-            </button>
-          )}
+          <SafetyCloudSyncControls />
+
+          <div className="hidden xl:block">
+            <R2StorageHeaderPill showAlways />
+          </div>
 
           <button
             type="button"
-            onClick={() => void loadProjects()}
-            title="Reload Safety Projects"
-            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+            disabled={isSyncing || isOffline}
+            onClick={() => void hydrateSafetyCloudWorkspace({ manual: true })}
+            title="Pull Latest Safety Projects from Cloud"
+            aria-label="Pull Latest Safety Projects from Cloud"
+            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50 text-slate-700 text-xs font-semibold cursor-pointer"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
           </button>
 
           {activeRecord && (
@@ -386,6 +314,7 @@ export function SafetyOfficerWorkspace() {
               type="button"
               onClick={() => void handleDeleteActiveProject()}
               title="Delete Current Safety Project"
+              aria-label="Delete Current Safety Project"
               className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 text-xs font-semibold cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -394,8 +323,10 @@ export function SafetyOfficerWorkspace() {
 
           <button
             type="button"
-            onClick={() => void logout()}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-700 hover:text-rose-700 text-xs font-semibold cursor-pointer"
+            onClick={() => void handleSignOut()}
+            title="Sign Out"
+            aria-label="Sign Out"
+            className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-700 hover:text-rose-700 text-xs font-semibold cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Sign Out</span>
@@ -403,13 +334,60 @@ export function SafetyOfficerWorkspace() {
         </div>
       </header>
 
+      {/* Offline Banner */}
+      {isOffline && (
+        <div className="shrink-0 bg-amber-50 border-b border-amber-200 px-4 py-1.5 text-xs font-medium text-amber-900 flex items-center justify-between gap-2 print:hidden">
+          <div className="flex items-center gap-2">
+            <CloudOff className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+            <span>
+              <strong>Offline Mode:</strong> All HIRAC, SHES, TBM, WAIR edits,
+              new projects, and photos are saved locally and will sync
+              automatically when you reconnect.
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Conflict Resolution Banner */}
+      {conflictProject && (
+        <div className="shrink-0 bg-amber-100/90 border-b border-amber-300 px-4 py-2 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2 print:hidden">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>
+              <strong>Cloud Sync Conflict</strong> on{' '}
+              <em>
+                {conflictProject.state.reportDetails?.projectName ||
+                  conflictProject.state.projectName}
+              </em>
+              . Another update exists on the server.
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void resolveSafetyConflictUseCloud()}
+              className="px-2.5 py-1 rounded-md border border-amber-400 bg-white hover:bg-amber-50 text-amber-900 font-semibold cursor-pointer"
+            >
+              Use Cloud Version
+            </button>
+            <button
+              type="button"
+              onClick={() => void resolveSafetyConflictOverwriteCloud()}
+              className="px-2.5 py-1 rounded-md bg-amber-700 hover:bg-amber-800 text-white font-semibold cursor-pointer"
+            >
+              Keep My Local Copy
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Alerts / Error Banner */}
-      {error && (
+      {lastError && !conflictProject && (
         <div className="shrink-0 bg-rose-50 border-b border-rose-200 px-4 py-2 text-xs font-medium text-rose-800 flex items-center justify-between gap-2 print:hidden">
-          <span>{error}</span>
+          <span>{lastError}</span>
           <button
             type="button"
-            onClick={() => setError('')}
+            onClick={clearError}
             className="text-rose-700 underline font-semibold cursor-pointer"
           >
             Dismiss
@@ -482,7 +460,7 @@ export function SafetyOfficerWorkspace() {
                 ) : (
                   <Plus className="w-3.5 h-3.5" />
                 )}
-                Create Safety Project
+                {isOffline ? 'Create Offline Project' : 'Create Safety Project'}
               </button>
             </div>
           </div>
@@ -491,7 +469,7 @@ export function SafetyOfficerWorkspace() {
 
       {/* Workspace Body */}
       <main className="flex-1 overflow-hidden">
-        {loading ? (
+        {showInitialLoading ? (
           <div className="h-full flex items-center justify-center p-6">
             <div className="rounded-xl border border-slate-200 bg-white px-6 py-5 text-center space-y-2 shadow-2xs">
               <Loader2 className="w-6 h-6 text-emerald-600 animate-spin mx-auto" />
@@ -511,7 +489,7 @@ export function SafetyOfficerWorkspace() {
                   No Safety Officer Projects Yet
                 </h2>
                 <p className="text-xs text-slate-500 mt-1">
-                  Create your first Safety Officer project to configure Project Info and start logging HIRAC, SHES, Toolbox Meetings, and Incident/WAIR reports.
+                  Create your first Safety Officer project to configure Project Info and start logging HIRAC, SHES, Toolbox Meetings, and Incident/WAIR reports. Works offline too.
                 </p>
               </div>
               <button

@@ -12,6 +12,10 @@ interface CachedAdminSession {
   cachedAt: string;
 }
 
+function isOfflineGraceRole(role: AdminUserDto['role'] | undefined): boolean {
+  return role === 'super_admin' || role === 'safety_officer';
+}
+
 function readCachedAdminSession(): CachedAdminSession | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -21,7 +25,7 @@ function readCachedAdminSession(): CachedAdminSession | null {
     if (
       parsed?.user?.id &&
       parsed?.user?.username &&
-      parsed.user.role === 'super_admin' &&
+      isOfflineGraceRole(parsed.user.role) &&
       parsed.user.isActive
     ) {
       const parsedTime = parsed.cachedAt
@@ -48,7 +52,7 @@ function readCachedAdminSession(): CachedAdminSession | null {
 function writeCachedAdminSession(user: AdminUserDto | null): void {
   if (typeof window === 'undefined') return;
   try {
-    if (!user || user.role !== 'super_admin') {
+    if (!user || !isOfflineGraceRole(user.role)) {
       window.localStorage.removeItem(ADMIN_SESSION_CACHE_KEY);
     } else {
       window.localStorage.setItem(
@@ -110,17 +114,21 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch (err) {
       if (err instanceof ApiError && err.code === 'SESSION_CHANGED')
         return get().status === 'authenticated';
-      // Offline grace: allow an already authenticated field engineer to work offline and sync later
+      // Offline grace: allow an already authenticated field engineer or safety officer to work offline and sync later
       const cached = readCachedAdminSession();
       const isNetworkIssue =
         !(err instanceof ApiError) ||
+        err.code === 'REQUEST_TIMEOUT' ||
         (typeof navigator !== 'undefined' && !navigator.onLine);
       if (
         isNetworkIssue &&
         get().status === 'authenticated' &&
-        get().user?.role === 'staff'
+        (get().user?.role === 'staff' || get().user?.role === 'safety_officer')
       ) {
-        set({ checking: false, offlineCached: false });
+        set({
+          checking: false,
+          offlineCached: get().user?.role === 'safety_officer',
+        });
         return true;
       }
       if (isNetworkIssue && cached) {
