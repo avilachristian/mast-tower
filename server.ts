@@ -59,21 +59,28 @@ function createSqliteD1(dbPath: string, migrationsDir: string): { db: D1Database
       .readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
       .sort();
-    for (const file of files) {
-      if (applied.has(file)) continue;
-      const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
-      sqlite.exec('BEGIN');
+    const pendingFiles = files.filter((file) => !applied.has(file));
+    if (pendingFiles.length > 0) {
+      sqlite.exec('PRAGMA foreign_keys = OFF');
       try {
-        sqlite.exec(sql);
-        sqlite
-          .prepare(
-            'INSERT INTO _applied_migrations (name, applied_at) VALUES (?, ?)'
-          )
-          .run(file, new Date().toISOString());
-        sqlite.exec('COMMIT');
-      } catch (err) {
-        sqlite.exec('ROLLBACK');
-        throw err;
+        for (const file of pendingFiles) {
+          const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+          sqlite.exec('BEGIN');
+          try {
+            sqlite.exec(sql);
+            sqlite
+              .prepare(
+                'INSERT INTO _applied_migrations (name, applied_at) VALUES (?, ?)'
+              )
+              .run(file, new Date().toISOString());
+            sqlite.exec('COMMIT');
+          } catch (err) {
+            sqlite.exec('ROLLBACK');
+            throw err;
+          }
+        }
+      } finally {
+        sqlite.exec('PRAGMA foreign_keys = ON');
       }
     }
   }
@@ -346,7 +353,9 @@ async function startServer(): Promise<void> {
   loadEnvFile(path.join(rootDir, '.env'));
   loadEnvFile(path.join(rootDir, '.dev.vars'));
 
-  const dataDir = path.join(rootDir, '.data');
+  const dataDir = process.env.DATA_DIR
+    ? path.resolve(process.env.DATA_DIR)
+    : path.join(rootDir, '.data');
   fs.mkdirSync(dataDir, { recursive: true });
 
   const { db, close: closeDb } = createSqliteD1(
@@ -361,6 +370,9 @@ async function startServer(): Promise<void> {
     ADMIN_USERNAME: process.env.ADMIN_USERNAME || 'admin',
     ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || 'admin',
     ADMIN_DISPLAY_NAME: process.env.ADMIN_DISPLAY_NAME || 'Project Admin',
+    SAFETY_OFFICER_USERNAME: process.env.SAFETY_OFFICER_USERNAME,
+    SAFETY_OFFICER_PASSWORD: process.env.SAFETY_OFFICER_PASSWORD,
+    SAFETY_OFFICER_DISPLAY_NAME: process.env.SAFETY_OFFICER_DISPLAY_NAME,
     R2_QUOTA_BYTES: process.env.R2_QUOTA_BYTES || '10000000000',
     R2_WARN_REMAINING_BYTES: process.env.R2_WARN_REMAINING_BYTES || '1000000000',
     R2_BLOCK_REMAINING_BYTES: process.env.R2_BLOCK_REMAINING_BYTES || '100000000',

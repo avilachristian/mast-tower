@@ -19,6 +19,10 @@ import {
   resolveFoundationSpec,
 } from '@/entities/project/mast2Baseline';
 import {
+  createCleanSafetyOfficerProject,
+  ensureSafetyData,
+} from '@/entities/project/safetyReports';
+import {
   createCleanVerticalMastProject,
   createInitialVerticalMastState,
   createSampleVerticalMastProject,
@@ -85,6 +89,7 @@ import type {
   ProjectSyncStatus,
   ProjectType,
   ReportDetailsSpec,
+  SafetyOfficerWorkspaceData,
   SavedProjectRecord,
   SectorId,
   SiteEquipmentItem,
@@ -185,8 +190,14 @@ function buildSavedRecord(
 
 function isValidProjectState(value: unknown): value is MastProjectState {
   const candidate = value as Partial<MastProjectState> | null | undefined;
+  if (!candidate || typeof candidate !== 'object') return false;
+  if (candidate.projectType === 'safety_officer') {
+    return (
+      typeof candidate.projectName === 'string' &&
+      Array.isArray(candidate.foundations)
+    );
+  }
   return Boolean(
-    candidate &&
     Array.isArray(candidate.foundations) &&
     candidate.foundations.length > 0
   );
@@ -867,6 +878,9 @@ interface ProjectStore {
     patch: Partial<Pick<MastProjectState, 'projectName' | 'location' | 'preparedBy' | 'contractor'>>
   ) => void;
   updateReportDetails: (patch: Partial<ReportDetailsSpec>) => void;
+  updateSafetyData: (
+    updater: (current: SafetyOfficerWorkspaceData) => SafetyOfficerWorkspaceData
+  ) => void;
   updateInventoryItem: (
     id: string,
     patch: Partial<Pick<SiteEquipmentItem, 'onHandQty' | 'deliveredQty' | 'remarks'>>
@@ -1103,32 +1117,42 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       const s = get();
       const projectType: ProjectType = options.projectType ?? 'foundation';
       const base =
-        projectType === 'vertical_mast'
-          ? options.template === 'sample'
-            ? createSampleVerticalMastProject()
-            : createCleanVerticalMastProject()
-          : options.template === 'sample'
-            ? createSampleMast2Project()
-            : (() => {
-              const clean = createCleanBaselineProject();
-              return {
-                ...clean,
-                foundations: clean.foundations.map((f) => ({
-                  ...f,
-                  status: 'not_started' as const,
-                  checklist: emptyChecklist(),
-                  notes: '',
-                })),
-              };
-            })();
+        projectType === 'safety_officer'
+          ? createCleanSafetyOfficerProject({
+              projectName: options.projectName,
+              location: options.location,
+              contractor: options.contractor,
+              preparedBy: options.preparedBy,
+              includeStarterReports: options.template === 'sample',
+            })
+          : projectType === 'vertical_mast'
+            ? options.template === 'sample'
+              ? createSampleVerticalMastProject()
+              : createCleanVerticalMastProject()
+            : options.template === 'sample'
+              ? createSampleMast2Project()
+              : (() => {
+                const clean = createCleanBaselineProject();
+                return {
+                  ...clean,
+                  foundations: clean.foundations.map((f) => ({
+                    ...f,
+                    status: 'not_started' as const,
+                    checklist: emptyChecklist(),
+                    notes: '',
+                  })),
+                };
+              })();
       const projectName = options.projectName?.trim() || `Project ${s.projects.length + 1}`;
       const location = options.location?.trim() || base.location;
       const contractor = options.contractor?.trim() || base.contractor;
       const preparedBy = options.preparedBy?.trim() || base.preparedBy;
       const towerHeightM =
-        typeof options.towerHeightM === 'number' && options.towerHeightM > 0
-          ? options.towerHeightM
-          : base.towerHeightM;
+        projectType === 'safety_officer'
+          ? 0
+          : typeof options.towerHeightM === 'number' && options.towerHeightM > 0
+            ? options.towerHeightM
+            : base.towerHeightM;
       const inheritedLogos =
         options.copyLogosFromCurrent && s.project.reportDetails?.logos
           ? cloneProjectState(s.project).reportDetails?.logos
@@ -1136,7 +1160,12 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       const nextState: MastProjectState = {
         ...base,
         projectType,
-        verticalMast: base.verticalMast ?? createInitialVerticalMastState(),
+        ...(projectType === 'safety_officer'
+          ? {}
+          : {
+              verticalMast:
+                base.verticalMast ?? createInitialVerticalMastState(),
+            }),
         projectName,
         location,
         contractor,
@@ -1149,6 +1178,9 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           projectLocation: location,
           contractor,
           preparedBy,
+          ...(projectType === 'safety_officer'
+            ? { safetyOfficerBy: preparedBy }
+            : {}),
           ...(options.referenceNo?.trim()
             ? { referenceNo: options.referenceNo.trim() }
             : {}),
@@ -2395,6 +2427,18 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           ...(patch.preparedBy?.trim() ? { preparedBy: patch.preparedBy.trim() } : {}),
           ...(patch.contractor?.trim() ? { contractor: patch.contractor.trim() } : {}),
           reportDetails: merged,
+        };
+        return commitActiveProject(s, next);
+      }),
+
+    updateSafetyData: (updater) =>
+      set((s) => {
+        const current = ensureSafetyData(s.project.safetyData);
+        const nextSafetyData = updater(current);
+        const next: MastProjectState = {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          safetyData: nextSafetyData,
         };
         return commitActiveProject(s, next);
       }),

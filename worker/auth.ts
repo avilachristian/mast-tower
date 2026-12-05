@@ -10,6 +10,7 @@ export const MAX_FAILED_IP_ATTEMPTS = 24;
 const LOCKOUT_MS = 15 * 60 * 1000;
 
 const seededDbs = new WeakSet<object>();
+const seededSafetyFingerprints = new WeakMap<object, string>();
 
 function toHex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
@@ -153,6 +154,74 @@ export async function ensureSeededAdminUser(env: Env): Promise<void> {
     .run();
 
   seededDbs.add(dbKey);
+}
+
+/**
+ * Provisions or syncs the dedicated Safety Officer account when
+ * SAFETY_OFFICER_USERNAME and SAFETY_OFFICER_PASSWORD secrets are configured.
+ * Never overwrites an existing super_admin or staff account.
+ */
+export async function ensureSeededSafetyOfficerUser(env: Env): Promise<void> {
+  const username = env.SAFETY_OFFICER_USERNAME?.trim().toLowerCase();
+  const password = env.SAFETY_OFFICER_PASSWORD;
+  if (!username || !password) return;
+
+  const displayName =
+    env.SAFETY_OFFICER_DISPLAY_NAME?.trim() || 'Safety Officer';
+  const dbKey = env.DB as unknown as object;
+  const fingerprint = `${username}\u0000${displayName}\u0000${await sha256Hex(password)}`;
+  if (seededSafetyFingerprints.get(dbKey) === fingerprint) return;
+
+  const existing = await env.DB.prepare(
+    'SELECT id, role, display_name, password_hash, is_active FROM admin_users WHERE LOWER(username) = ?'
+  )
+    .bind(username)
+    .first<{
+      id: string;
+      role: string;
+      display_name: string;
+      password_hash: string;
+      is_active: number;
+    }>();
+
+  const now = new Date().toISOString();
+
+  if (!existing) {
+    const passwordHash = await hashPassword(password);
+    const id = `so-${crypto.randomUUID()}`;
+    await env.DB.prepare(
+      `INSERT OR IGNORE INTO admin_users (id, username, display_name, password_hash, created_at, updated_at, role, permissions_json, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, 'safety_officer', '[]', 1)`
+    )
+      .bind(id, username, displayName, passwordHash, now, now)
+      .run();
+    seededSafetyFingerprints.set(dbKey, fingerprint);
+    return;
+  }
+
+  // Never downgrade or overwrite a super_admin or staff user with the same username
+  if (existing.role !== 'safety_officer') {
+    seededSafetyFingerprints.set(dbKey, fingerprint);
+    return;
+  }
+
+  const passwordMatches = await verifyPassword(password, existing.password_hash);
+  if (
+    !passwordMatches ||
+    existing.display_name !== displayName ||
+    existing.is_active !== 1
+  ) {
+    const nextHash = passwordMatches
+      ? existing.password_hash
+      : await hashPassword(password);
+    await env.DB.prepare(
+      'UPDATE admin_users SET display_name = ?, password_hash = ?, is_active = 1, updated_at = ? WHERE id = ?'
+    )
+      .bind(displayName, nextHash, now, existing.id)
+      .run();
+  }
+
+  seededSafetyFingerprints.set(dbKey, fingerprint);
 }
 
 export async function checkLoginRateLimit(
@@ -319,6 +388,7 @@ export async function authenticateAdminCredentials(
   password: string
 ): Promise<AdminSessionUser | null> {
   await ensureSeededAdminUser(env);
+  await ensureSeededSafetyOfficerUser(env);
   const username = usernameRaw.trim().toLowerCase();
   if (!username || !password) return null;
 
@@ -381,7 +451,12 @@ export async function sessionDto(
     id: row.id,
     username: row.username,
     displayName: row.display_name,
-    role: row.role === 'super_admin' ? 'super_admin' : 'staff',
+    role:
+      row.role === 'super_admin'
+        ? 'super_admin'
+        : row.role === 'safety_officer'
+          ? 'safety_officer'
+          : 'staff',
     permissions,
     projectIds: assigned.results.map((r) => r.project_id),
     isActive: row.is_active === 1,

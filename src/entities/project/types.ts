@@ -1,4 +1,4 @@
-export type ProjectType = 'foundation' | 'vertical_mast';
+export type ProjectType = 'foundation' | 'vertical_mast' | 'safety_officer';
 
 export type FoundationType = 'principal' | 'anchor_a' | 'anchor_b' | 'anchor_c';
 
@@ -683,6 +683,238 @@ export interface WeeklyProgressReportEntry {
   updatedAt: string;
 }
 
+export type HiracRiskLevel = 'Low' | 'Medium' | 'High' | 'Extreme';
+
+export type HiracHazardCategory =
+  | 'Physical'
+  | 'Working at Heights'
+  | 'Electrical'
+  | 'Mechanical'
+  | 'Chemical'
+  | 'Ergonomic'
+  | 'Fire / Hot Works'
+  | 'Environmental'
+  | 'Biological';
+
+export type HiracControlHierarchy =
+  | 'Elimination'
+  | 'Substitution'
+  | 'Engineering'
+  | 'Administrative'
+  | 'PPE'
+  | 'Combined';
+
+export type SafetyActionStatus = 'Open' | 'Ongoing' | 'Closed';
+
+export interface SafetyReportPhotoItem {
+  id: string;
+  caption: string;
+  location?: string;
+  date?: string;
+  remarks?: string;
+  photoDataUrl?: string;
+  photoName?: string;
+}
+
+export interface HiracHazardRow {
+  id: string;
+  workActivity: string;
+  hazardCategory: HiracHazardCategory;
+  hazardDescription: string;
+  possibleEffects: string;
+  existingControls: string;
+  likelihood: 1 | 2 | 3 | 4 | 5;
+  severity: 1 | 2 | 3 | 4 | 5;
+  controlHierarchy: HiracControlHierarchy;
+  proposedControls: string;
+  residualLikelihood: 1 | 2 | 3 | 4 | 5;
+  residualSeverity: 1 | 2 | 3 | 4 | 5;
+  personInCharge: string;
+  targetDate: string;
+  status: SafetyActionStatus;
+}
+
+export interface HiracReportEntry {
+  id: string;
+  documentNo: string;
+  revision: string;
+  assessmentDate: string;
+  workScope: string;
+  locationArea: string;
+  assessedBy: string;
+  reviewedBy: string;
+  approvedBy: string;
+  notes?: string;
+  showResidualRiskOnPrint?: boolean;
+  showPhotosOnPrint?: boolean;
+  rows: HiracHazardRow[];
+  photos: SafetyReportPhotoItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ShesToolboxRow {
+  id: string;
+  date: string;
+  time: string;
+  tradeOrCrew: string;
+  topic: string;
+  attendeesCount: number;
+  conductedBy: string;
+}
+
+export interface ShesPpeRow {
+  id: string;
+  ppeType: string;
+  totalInspected: number;
+  goodCount: number;
+  damagedCount: number;
+  actionTaken: string;
+}
+
+export interface ShesHazardLogRow {
+  id: string;
+  areaLocation: string;
+  observation: string;
+  category: 'Unsafe Act' | 'Unsafe Condition' | 'Environmental' | 'Housekeeping';
+  riskLevel: HiracRiskLevel;
+  correctiveAction: string;
+  personResponsible: string;
+  targetDate: string;
+  status: SafetyActionStatus;
+}
+
+export type DoleWairClassification =
+  | 'Nil / Zero Incident'
+  | 'Near Miss'
+  | 'First Aid'
+  | 'Medical Treatment'
+  | 'Temporary Disability'
+  | 'Permanent Disability'
+  | 'Fatal';
+
+export type DoleErsFilingStatus =
+  | 'Not Applicable'
+  | 'Pending Filing'
+  | 'Filed with DOLE';
+
+export interface ShesWairRow {
+  id: string;
+  incidentNo: string;
+  dateTime: string;
+  involvedPerson: string;
+  natureOfInjury: string;
+  classification: DoleWairClassification;
+  rootCause: string;
+  doleErsStatus: DoleErsFilingStatus;
+}
+
+export interface ShesReportEntry {
+  id: string;
+  reportNo: string;
+  reportingPeriodType: 'Daily' | 'Weekly' | 'Monthly';
+  periodStartDate: string;
+  periodEndDate: string;
+  preparedBy: string;
+  manpowerCount: number;
+  manHoursPeriod: number;
+  cumulativeSafeManHours: number;
+  ltiCount: number;
+  nearMissCount: number;
+  firstAidCount: number;
+  medicalTreatmentCount: number;
+  propertyDamageCount: number;
+  toolboxMeetings: ShesToolboxRow[];
+  ppeInspections: ShesPpeRow[];
+  ehsHazards: ShesHazardLogRow[];
+  wairSummary: ShesWairRow[];
+  remarks?: string;
+  showPhotosOnPrint?: boolean;
+  photos: SafetyReportPhotoItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ToolboxAttendeeRow {
+  id: string;
+  name: string;
+  designation: string;
+  company: string;
+  ppeVerified: boolean;
+  remarks?: string;
+}
+
+export interface ToolboxMeetingReportEntry {
+  id: string;
+  tbmNo: string;
+  date: string;
+  timeStart: string;
+  timeEnd: string;
+  location: string;
+  tradeOrCrew: string;
+  topic: string;
+  conductedBy: string;
+  safetyReminders: string[];
+  attendees: ToolboxAttendeeRow[];
+  remarks?: string;
+  showPhotosOnPrint?: boolean;
+  photos: SafetyReportPhotoItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SafetyIncidentRecordType =
+  | 'Incident / WAIR'
+  | 'Near Miss'
+  | 'Site Safety Inspection'
+  | 'Permit to Work (PTW)';
+
+export interface SafetyInvolvedPersonRow {
+  id: string;
+  name: string;
+  role: string;
+  injuryOrInvolvement: string;
+  medicalAction: string;
+}
+
+export interface SafetyCorrectiveActionRow {
+  id: string;
+  action: string;
+  responsible: string;
+  targetDate: string;
+  status: SafetyActionStatus;
+}
+
+export interface SafetyIncidentWairEntry {
+  id: string;
+  reportNo: string;
+  recordType: SafetyIncidentRecordType;
+  date: string;
+  time: string;
+  location: string;
+  severity: HiracRiskLevel;
+  title: string;
+  reportedBy: string;
+  doleErsStatus: DoleErsFilingStatus;
+  description: string;
+  rootCause: string;
+  immediateAction: string;
+  involvedPersons: SafetyInvolvedPersonRow[];
+  correctiveActions: SafetyCorrectiveActionRow[];
+  remarks?: string;
+  showPhotosOnPrint?: boolean;
+  photos: SafetyReportPhotoItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SafetyOfficerWorkspaceData {
+  hiracReports: HiracReportEntry[];
+  shesReports: ShesReportEntry[];
+  toolboxReports: ToolboxMeetingReportEntry[];
+  incidentReports: SafetyIncidentWairEntry[];
+}
+
 export interface MastProjectState {
   projectType?: ProjectType;
   projectName: string;
@@ -708,6 +940,8 @@ export interface MastProjectState {
   /** Project-level default start weekday for new Weekly Progress Reports (defaults to 1 = Monday). */
   weeklyReportStartDay?: WeekStartDay;
   inventory: SiteEquipmentItem[];
+  /** Safety Officer OSH reports (HIRAC, SHES, Toolbox Meetings, Incident/WAIR & Site Safety Inspections). */
+  safetyData?: SafetyOfficerWorkspaceData;
 }
 
 export type ClientShowcasePhaseMode = 'both' | 'foundation' | 'vertical_mast';

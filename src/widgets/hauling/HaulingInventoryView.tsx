@@ -67,7 +67,7 @@ export function HaulingInventoryView() {
   const [newMatTarget, setNewMatTarget] = useState('0');
   const [newMatYardStock, setNewMatYardStock] = useState('0');
   const [newMatCategory, setNewMatCategory] = useState<'foundation' | 'vertical_mast' | 'shared'>(
-    activePhase
+    activePhase === 'vertical_mast' ? 'vertical_mast' : 'foundation'
   );
 
   const centralMaterials = useMemo(
@@ -418,7 +418,7 @@ export function HaulingInventoryView() {
             <button
               type="button"
               onClick={() => {
-                setNewMatCategory(activePhase);
+                setNewMatCategory(activePhase === 'vertical_mast' ? 'vertical_mast' : 'foundation');
                 setAddMaterialOpen((v) => !v);
               }}
               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-bold cursor-pointer"

@@ -146,7 +146,13 @@ export function estimateInlineImagesUsage(
 export async function uploadOrStageProjectImage(params: {
   file: File;
   projectId: string;
-  category: 'inspection' | 'daily_log' | 'weekly_report' | 'logo' | 'signature';
+  category:
+    | 'inspection'
+    | 'daily_log'
+    | 'weekly_report'
+    | 'safety_report'
+    | 'logo'
+    | 'signature';
   maxDimension?: number;
   quality?: number;
 }): Promise<UploadedImageResult | null> {
@@ -232,7 +238,8 @@ export async function uploadInlineImagesInProjectState<
 >(
   projectId: string,
   state: T,
-  uploadedUrlMap?: Map<string, string>
+  uploadedUrlMap?: Map<string, string>,
+  options?: { useSafetyEndpoint?: boolean }
 ): Promise<{ nextState: T; uploadedCount: number }> {
   const cloned = JSON.parse(JSON.stringify(state)) as T;
   const refs = collectInlineImageRefs(cloned);
@@ -246,12 +253,22 @@ export async function uploadInlineImagesInProjectState<
     let uploadedUrl = cache.get(value);
     if (!uploadedUrl) {
       const blob = await dataUrlToBlob(value);
-      const uploaded = await apiClient.uploadImageToR2({
-        blob,
-        filename: ref.nameHint,
-        projectId,
-        category: ref.category,
-      });
+      const uploaded = options?.useSafetyEndpoint
+        ? await apiClient.uploadSafetyImageToR2({
+            blob,
+            filename: ref.nameHint,
+            projectId,
+            category:
+              ref.category === 'logo' || ref.category === 'signature'
+                ? ref.category
+                : 'safety_report',
+          })
+        : await apiClient.uploadImageToR2({
+            blob,
+            filename: ref.nameHint,
+            projectId,
+            category: ref.category,
+          });
       useStorageQuotaStore.getState().applyStatus(uploaded.storage, true);
       uploadedUrl = uploaded.url;
       cache.set(value, uploadedUrl);

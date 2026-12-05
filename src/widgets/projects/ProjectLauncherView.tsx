@@ -16,11 +16,13 @@ import {
   MapPin,
   Plus,
   Search,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { computeProjectMetrics, formatDateWithWeekday } from '@/entities/project/calculations';
+import { countSafetyProjectReports } from '@/entities/project/safetyReports';
 import type { ProjectSyncStatus, ProjectType, SavedProjectRecord } from '@/entities/project/types';
 import { resolveReportLogos } from '@/shared/assets/defaultLogos';
 import { todayLocalIso } from '@/shared/lib/dateUtils';
@@ -117,6 +119,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
         const displayRef = state.reportDetails?.referenceNo?.trim() || '';
         const metrics = computeProjectMetrics(state);
         const mastMetrics: VerticalMastMetrics = computeVerticalMastMetrics(state);
+        const safetyCounts = countSafetyProjectReports(state);
         return {
           record,
           projectType,
@@ -126,6 +129,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
           displayRef,
           metrics,
           mastMetrics,
+          safetyCounts,
         };
       })
       .filter((item) => {
@@ -373,8 +377,8 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
               </button>
             </div>
 
-            {/* Starting Phase Selector */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* Project Type Selector */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <button
                 type="button"
                 onClick={() => setNewProjectType('foundation')}
@@ -384,16 +388,16 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                     : 'border-slate-200 hover:border-slate-300 bg-white'
                 }`}
               >
-                <div className="font-bold text-slate-900 flex items-center justify-between">
-                  <span>Start on Foundation Phase</span>
+                <div className="font-bold text-slate-900 flex items-center justify-between gap-1">
+                  <span>Foundation Phase</span>
                   {newProjectType === 'foundation' && (
-                    <span className="text-[10px] font-bold text-sky-700 bg-sky-100 px-1.5 py-0.5 rounded">
-                      Starting Phase
+                    <span className="text-[10px] font-bold text-sky-700 bg-sky-100 px-1.5 py-0.5 rounded shrink-0">
+                      Selected
                     </span>
                   )}
                 </div>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Opens on Civil Works (13 foundation pads PF-0 + anchors). Vertical Mast Phase remains ready to toggle.
+                  Civil Works (13 foundation pads PF-0 + anchors). Vertical Mast Phase remains ready to toggle.
                 </p>
               </button>
 
@@ -406,16 +410,41 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                     : 'border-slate-200 hover:border-slate-300 bg-white'
                 }`}
               >
-                <div className="font-bold text-slate-900 flex items-center justify-between">
-                  <span>Start on Vertical Mast Phase</span>
+                <div className="font-bold text-slate-900 flex items-center justify-between gap-1">
+                  <span>Vertical Mast Phase</span>
                   {newProjectType === 'vertical_mast' && (
-                    <span className="text-[10px] font-bold text-teal-700 bg-teal-100 px-1.5 py-0.5 rounded">
-                      Starting Phase
+                    <span className="text-[10px] font-bold text-teal-700 bg-teal-100 px-1.5 py-0.5 rounded shrink-0">
+                      Selected
                     </span>
                   )}
                 </div>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Opens on Tower Erection (S01–S41 legs &amp; L01–L16 guys). Foundation Phase remains ready to toggle.
+                  Tower Erection (S01–S41 legs &amp; L01–L16 guys). Foundation Phase remains ready to toggle.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setNewProjectType('safety_officer')}
+                className={`text-left rounded-lg border p-3 transition cursor-pointer ${
+                  newProjectType === 'safety_officer'
+                    ? 'border-emerald-600 bg-emerald-50/70 ring-1 ring-emerald-600'
+                    : 'border-slate-200 hover:border-slate-300 bg-white'
+                }`}
+              >
+                <div className="font-bold text-slate-900 flex items-center justify-between gap-1">
+                  <span className="inline-flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    Safety Officer / OSH
+                  </span>
+                  {newProjectType === 'safety_officer' && (
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded shrink-0">
+                      Selected
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Dedicated OSH project for HIRAC, SHES, Toolbox Meetings, and Incident / WAIR table reports with optional photos.
                 </p>
               </button>
             </div>
@@ -476,30 +505,38 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
 
               <label className="block">
                 <span className="block font-semibold text-slate-700 mb-1">
-                  Prepared By (Site Engineer)
+                  {newProjectType === 'safety_officer'
+                    ? 'Prepared By (Safety Officer)'
+                    : 'Prepared By (Site Engineer)'}
                 </span>
                 <input
                   type="text"
                   value={newPreparedBy}
                   onChange={(e) => setNewPreparedBy(e.target.value)}
-                  placeholder="Lead engineer name"
+                  placeholder={
+                    newProjectType === 'safety_officer'
+                      ? 'Safety Officer name'
+                      : 'Lead engineer name'
+                  }
                   className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-slate-900 focus:border-sky-500 focus:outline-none"
                 />
               </label>
 
-              <label className="block">
-                <span className="block font-semibold text-slate-700 mb-1">
-                  Tower Height (m)
-                </span>
-                <input
-                  type="number"
-                  min={1}
-                  step="1"
-                  value={newHeightM}
-                  onChange={(e) => setNewHeightM(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-slate-900 focus:border-sky-500 focus:outline-none"
-                />
-              </label>
+              {newProjectType !== 'safety_officer' && (
+                <label className="block">
+                  <span className="block font-semibold text-slate-700 mb-1">
+                    Tower Height (m)
+                  </span>
+                  <input
+                    type="number"
+                    min={1}
+                    step="1"
+                    value={newHeightM}
+                    onChange={(e) => setNewHeightM(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-slate-900 focus:border-sky-500 focus:outline-none"
+                  />
+                </label>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -521,9 +558,11 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                   )}
                 </div>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  {newProjectType === 'vertical_mast'
-                    ? 'All 41 sections and 16 guy layers start pending (0%) with empty logs and clean checklists.'
-                    : 'All 13 foundations start pending (0%) with empty daily logs and clean checklists.'}
+                  {newProjectType === 'safety_officer'
+                    ? 'Starts with empty HIRAC, SHES, Toolbox Meeting, and Incident / WAIR registers ready to log.'
+                    : newProjectType === 'vertical_mast'
+                      ? 'All 41 sections and 16 guy layers start pending (0%) with empty logs and clean checklists.'
+                      : 'All 13 foundations start pending (0%) with empty daily logs and clean checklists.'}
                 </p>
               </button>
 
@@ -539,7 +578,9 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                 <div className="font-bold text-slate-900 flex items-center justify-between">
                   <span className="inline-flex items-center gap-1">
                     <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                    Sample Demo Data
+                    {newProjectType === 'safety_officer'
+                      ? 'Starter OSH Templates'
+                      : 'Sample Demo Data'}
                   </span>
                   {newTemplate === 'sample' && (
                     <span className="text-[10px] font-bold text-sky-700 bg-sky-100 px-1.5 py-0.5 rounded">
@@ -548,7 +589,9 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                   )}
                 </div>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Pre-populated example progress, pours, and sample daily worker logs for testing.
+                  {newProjectType === 'safety_officer'
+                    ? 'Pre-loaded construction HIRAC risk matrix, DOLE SHES PPE checklist, and Toolbox Meeting template.'
+                    : 'Pre-populated example progress, pours, and sample daily worker logs for testing.'}
                 </p>
               </button>
             </div>
@@ -615,8 +658,10 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
               displayRef,
               metrics,
               mastMetrics,
+              safetyCounts,
             }) => {
               const isActive = record.id === activeProjectId;
+              const isSafety = projectType === 'safety_officer';
               const cardProgressPct =
                 projectType === 'vertical_mast'
                   ? mastMetrics.overallProgressPct
@@ -640,34 +685,43 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                         </h3>
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           <span
-                            className={`inline-block text-[10px] font-semibold px-1.5 py-0.2 rounded border ${
-                              projectType === 'vertical_mast'
-                                ? 'text-teal-700 bg-teal-50 border-teal-200'
-                                : 'text-amber-700 bg-amber-50 border-amber-200'
+                            className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.2 rounded border ${
+                              isSafety
+                                ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                                : projectType === 'vertical_mast'
+                                  ? 'text-teal-700 bg-teal-50 border-teal-200'
+                                  : 'text-amber-700 bg-amber-50 border-amber-200'
                             }`}
                           >
-                            {projectType === 'vertical_mast'
-                              ? 'Vertical Mast Phase'
-                              : 'Foundation Phase'}
+                            {isSafety && <ShieldCheck className="w-2.5 h-2.5" />}
+                            {isSafety
+                              ? 'Safety Officer / OSH'
+                              : projectType === 'vertical_mast'
+                                ? 'Vertical Mast Phase'
+                                : 'Foundation Phase'}
                           </span>
-                          <span className="inline-block text-[10px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 px-1.5 py-0.2 rounded">
-                            {record.state.towerHeightM}m Tower
-                          </span>
+                          {!isSafety && (
+                            <span className="inline-block text-[10px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 px-1.5 py-0.2 rounded">
+                              {record.state.towerHeightM}m Tower
+                            </span>
+                          )}
                           {displayRef && (
                             <span className="inline-block text-[10px] font-semibold text-slate-500 bg-slate-100 border border-slate-200 px-1.5 py-0.2 rounded">
                               {displayRef}
                             </span>
                           )}
-                          {record.clientSettings?.enabled ? (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded">
-                              <Eye className="w-2.5 h-2.5" />
-                              Visible to Client
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 bg-slate-100 border border-slate-200 px-1.5 py-0.2 rounded">
-                              <EyeOff className="w-2.5 h-2.5" />
-                              Private
-                            </span>
+                          {!isSafety && (
+                            record.clientSettings?.enabled ? (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded">
+                                <Eye className="w-2.5 h-2.5" />
+                                Visible to Client
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 bg-slate-100 border border-slate-200 px-1.5 py-0.2 rounded">
+                                <EyeOff className="w-2.5 h-2.5" />
+                                Private
+                              </span>
+                            )
                           )}
                           {(() => {
                             const syncState: ProjectSyncStatus = record.syncStatus ?? 'local_only';
@@ -726,46 +780,79 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                     </div>
 
                     {/* Progress Bar & Counters */}
-                    <div className="space-y-1.5 pt-1">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="font-semibold text-slate-700">
-                          Overall Progress
-                        </span>
-                        <span className="font-bold text-slate-900">
-                          {cardProgressPct}%
-                        </span>
-                      </div>
-                      <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all ${
-                            projectType === 'vertical_mast'
-                              ? 'bg-teal-600'
-                              : 'bg-sky-600'
-                          }`}
-                          style={{ width: `${cardProgressPct}%` }}
-                        />
-                      </div>
-                      <div className="grid grid-cols-3 gap-1.5 pt-1 text-center text-[10px]">
-                        <div className="rounded-md bg-slate-50 border border-slate-200 py-1 px-1.5">
-                          <div className="font-bold text-slate-900">
-                            {metrics.completedCount}/{record.state.foundations.length}
-                          </div>
-                          <div className="text-slate-500">Foundations</div>
+                    {isSafety ? (
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-semibold text-slate-700">
+                            OSH Safety Reports Logged
+                          </span>
+                          <span className="font-bold text-emerald-700">
+                            {safetyCounts.total}
+                          </span>
                         </div>
-                        <div className="rounded-md bg-slate-50 border border-slate-200 py-1 px-1.5">
-                          <div className="font-bold text-slate-900">
-                            {mastMetrics.erectedSections}/{mastMetrics.totalSections}
+                        <div className="grid grid-cols-3 gap-1.5 pt-0.5 text-center text-[10px]">
+                          <div className="rounded-md bg-emerald-50/70 border border-emerald-200 py-1 px-1.5">
+                            <div className="font-bold text-slate-900">
+                              {safetyCounts.hirac}
+                            </div>
+                            <div className="text-slate-600">HIRAC</div>
                           </div>
-                          <div className="text-slate-500">Mast Sec.</div>
-                        </div>
-                        <div className="rounded-md bg-slate-50 border border-slate-200 py-1 px-1.5">
-                          <div className="font-bold text-slate-900">
-                            {record.state.dailyLogs.length}
+                          <div className="rounded-md bg-emerald-50/70 border border-emerald-200 py-1 px-1.5">
+                            <div className="font-bold text-slate-900">
+                              {safetyCounts.shes}
+                            </div>
+                            <div className="text-slate-600">SHES</div>
                           </div>
-                          <div className="text-slate-500">Daily Logs</div>
+                          <div className="rounded-md bg-emerald-50/70 border border-emerald-200 py-1 px-1.5">
+                            <div className="font-bold text-slate-900">
+                              {safetyCounts.tbm + safetyCounts.incidents}
+                            </div>
+                            <div className="text-slate-600">TBM / WAIR</div>
+                          </div>
                         </div>
                       </div>
-                    </div>
+                    ) : (
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-semibold text-slate-700">
+                            Overall Progress
+                          </span>
+                          <span className="font-bold text-slate-900">
+                            {cardProgressPct}%
+                          </span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all ${
+                              projectType === 'vertical_mast'
+                                ? 'bg-teal-600'
+                                : 'bg-sky-600'
+                            }`}
+                            style={{ width: `${cardProgressPct}%` }}
+                          />
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5 pt-1 text-center text-[10px]">
+                          <div className="rounded-md bg-slate-50 border border-slate-200 py-1 px-1.5">
+                            <div className="font-bold text-slate-900">
+                              {metrics.completedCount}/{record.state.foundations.length}
+                            </div>
+                            <div className="text-slate-500">Foundations</div>
+                          </div>
+                          <div className="rounded-md bg-slate-50 border border-slate-200 py-1 px-1.5">
+                            <div className="font-bold text-slate-900">
+                              {mastMetrics.erectedSections}/{mastMetrics.totalSections}
+                            </div>
+                            <div className="text-slate-500">Mast Sec.</div>
+                          </div>
+                          <div className="rounded-md bg-slate-50 border border-slate-200 py-1 px-1.5">
+                            <div className="font-bold text-slate-900">
+                              {record.state.dailyLogs.length}
+                            </div>
+                            <div className="text-slate-500">Daily Logs</div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Card Footer */}

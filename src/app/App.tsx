@@ -31,6 +31,12 @@ const StaffWorkspace = lazy(() =>
   import('./StaffWorkspace').then((m) => ({ default: m.StaffWorkspace }))
 );
 
+const SafetyOfficerWorkspace = lazy(() =>
+  import('./SafetyOfficerWorkspace').then((m) => ({
+    default: m.SafetyOfficerWorkspace,
+  }))
+);
+
 function OwnerWorkspace() {
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -122,6 +128,8 @@ export function App() {
         >
           {user?.role === 'super_admin' ? (
             <OwnerWorkspace key={user.id} />
+          ) : user?.role === 'safety_officer' ? (
+            <SafetyOfficerWorkspace key={user.id} />
           ) : (
             <StaffWorkspace key={JSON.stringify(user)} />
           )}

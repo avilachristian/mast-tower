@@ -27,6 +27,7 @@ export type MediaCategory =
   | 'inspection'
   | 'daily_log'
   | 'weekly_report'
+  | 'safety_report'
   | 'logo'
   | 'signature';
 
@@ -158,6 +159,30 @@ export function extractMediaKeysFromProjectState(
   for (const report of state.weeklyReports ?? []) {
     for (const doc of report.documentationItems ?? []) {
       collectUrl(doc.photoDataUrl);
+    }
+  }
+
+  for (const report of state.safetyData?.hiracReports ?? []) {
+    for (const photo of report.photos ?? []) {
+      collectUrl(photo.photoDataUrl);
+    }
+  }
+
+  for (const report of state.safetyData?.shesReports ?? []) {
+    for (const photo of report.photos ?? []) {
+      collectUrl(photo.photoDataUrl);
+    }
+  }
+
+  for (const report of state.safetyData?.toolboxReports ?? []) {
+    for (const photo of report.photos ?? []) {
+      collectUrl(photo.photoDataUrl);
+    }
+  }
+
+  for (const report of state.safetyData?.incidentReports ?? []) {
+    for (const photo of report.photos ?? []) {
+      collectUrl(photo.photoDataUrl);
     }
   }
 

@@ -194,6 +194,11 @@ export function accessRoutes(
     if (!row) throw new CommandError('Account not found.', 404);
     if (row.role === 'super_admin')
       throw new CommandError('The Site Engineer account is protected.', 403);
+    if (row.role === 'safety_officer')
+      throw new CommandError(
+        'The Safety Officer account is managed via server secrets.',
+        403
+      );
     const body = object(await c.req.json());
     exact(body, ['displayName', 'permissions', 'projectIds', 'isActive']);
     const before = await sessionDto(c.env, row),
@@ -257,6 +262,11 @@ export function accessRoutes(
     if (!row) throw new CommandError('Account not found.', 404);
     if (row.role === 'super_admin')
       throw new CommandError('The Site Engineer account is protected.', 403);
+    if (row.role === 'safety_officer')
+      throw new CommandError(
+        'The Safety Officer account password is managed via server secrets.',
+        403
+      );
     const body = object(await c.req.json());
     exact(body, ['password']);
     const password = str(body.password, 200);

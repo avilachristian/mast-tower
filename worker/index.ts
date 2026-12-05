@@ -401,9 +401,14 @@ function extractClientDtoFromRow(row: ProjectRow): {
 
 function isValidProjectStatePayload(value: unknown): value is MastProjectState {
   const candidate = value as Partial<MastProjectState> | null | undefined;
+  if (!candidate || typeof candidate !== 'object') return false;
+  if (candidate.projectType === 'safety_officer') {
+    return (
+      typeof candidate.projectName === 'string' &&
+      Array.isArray(candidate.foundations)
+    );
+  }
   return Boolean(
-    candidate &&
-    typeof candidate === 'object' &&
     Array.isArray(candidate.foundations) &&
     candidate.foundations.length > 0
   );
@@ -825,6 +830,483 @@ export function createWorkerApp(options?: WorkerAppOptions) {
         )
     )
   );
+  // ---------------------------------------------------------------------------
+  // Safety Officer Scoped Routes (accessible to safety_officer & super_admin)
+  // ---------------------------------------------------------------------------
+  app.use('/api/admin/safety/*', async (c, next) => {
+    const role = c.get('adminUser')?.role;
+    if (role !== 'safety_officer' && role !== 'super_admin') {
+      return c.json(
+        { error: 'Safety Officer access required.', code: 'FORBIDDEN' },
+        403
+      );
+    }
+    await next();
+  });
+
+  app.get('/api/admin/safety/projects', async (c) => {
+    const storage = await getR2StorageStatus(c.env);
+    const rows = await c.env.DB.prepare(
+      "SELECT * FROM projects WHERE project_type = 'safety_officer' ORDER BY updated_at DESC"
+    ).all<ProjectRow>();
+    const projects = (rows.results ?? []).map(rowToSavedProjectRecord);
+    return c.json({ projects, storage }, 200, { 'Cache-Control': 'no-store' });
+  });
+
+  app.get('/api/admin/safety/projects/:id', async (c) => {
+    const id = c.req.param('id');
+    const row = await c.env.DB.prepare(
+      "SELECT * FROM projects WHERE id = ? AND project_type = 'safety_officer'"
+    )
+      .bind(id)
+      .first<ProjectRow>();
+    if (!row) {
+      return c.json(
+        { error: 'Safety project not found.', code: 'PROJECT_NOT_FOUND' },
+        404
+      );
+    }
+    return c.json(
+      { project: rowToSavedProjectRecord(row) },
+      200,
+      { 'Cache-Control': 'no-store' }
+    );
+  });
+
+  app.post('/api/admin/safety/projects', async (c) => {
+    const body = await c.req
+      .json<{
+        id?: string;
+        state?: MastProjectState;
+        createdAt?: string;
+        updatedAt?: string;
+      }>()
+      .catch(() => null);
+
+    if (!body?.state || typeof body.state !== 'object') {
+      return c.json(
+        { error: 'Invalid safety project payload.', code: 'INVALID_PROJECT' },
+        400
+      );
+    }
+
+    if (body.state.projectType !== 'safety_officer') {
+      return c.json(
+        {
+          error: 'Safety Officer routes only accept safety_officer projects.',
+          code: 'INVALID_PROJECT_TYPE',
+        },
+        400
+      );
+    }
+
+    const safetyState: MastProjectState = {
+      ...body.state,
+      projectType: 'safety_officer',
+      foundations: Array.isArray(body.state.foundations)
+        ? body.state.foundations
+        : [],
+    };
+
+    if (!isValidProjectStatePayload(safetyState)) {
+      return c.json(
+        { error: 'Invalid safety project payload.', code: 'INVALID_PROJECT' },
+        400
+      );
+    }
+
+    const id =
+      body.id?.trim() ||
+      `osh-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const now = new Date().toISOString();
+    const createdAt = body.createdAt || now;
+    const updatedAt = body.updatedAt || now;
+
+    const existing = await c.env.DB.prepare('SELECT id FROM projects WHERE id = ?')
+      .bind(id)
+      .first<{ id: string }>();
+    if (existing) {
+      return c.json(
+        {
+          error: 'A project with this ID already exists.',
+          code: 'DUPLICATE_ID',
+        },
+        409
+      );
+    }
+
+    const meta = deriveClientMetaFromState(id, safetyState, {
+      enabled: false,
+      featured: false,
+      phaseMode: 'foundation',
+      showPhotos: false,
+      showReports: false,
+      show3DModel: false,
+    });
+    const uniqueSlug = await ensureUniqueSlug(
+      c.env,
+      meta.settings.slug || meta.name,
+      id
+    );
+    const finalSettings: ClientShowcaseSettings = {
+      ...meta.settings,
+      enabled: false,
+      featured: false,
+      slug: uniqueSlug,
+    };
+    const clientDtoJson = buildPrecomputedClientDtoJson({
+      id,
+      createdAt,
+      updatedAt,
+      version: 1,
+      clientSettings: finalSettings,
+      state: safetyState,
+    });
+
+    await auditedWrite(
+      c.env,
+      c.env.DB.prepare(
+        `INSERT INTO projects (
+         id, slug, name, project_type, client_visible, client_featured,
+         client_settings_json, state_json, client_dto_json, version, created_at, updated_at
+       ) VALUES (?, ?, ?, 'safety_officer', 0, 0, ?, ?, ?, 1, ?, ?)`
+      ).bind(
+        id,
+        uniqueSlug,
+        meta.name,
+        JSON.stringify(finalSettings),
+        JSON.stringify(safetyState),
+        clientDtoJson,
+        createdAt,
+        updatedAt
+      ),
+      c.get('adminUser')!,
+      id,
+      null,
+      safetyState,
+      null,
+      1
+    );
+
+    await linkProjectMediaKeys(
+      c.env,
+      id,
+      extractMediaKeysFromProjectState(safetyState)
+    );
+
+    const createdProject: SavedProjectRecord = {
+      id,
+      createdAt,
+      updatedAt,
+      version: 1,
+      syncStatus: 'synced',
+      clientSettings: finalSettings,
+      state: safetyState,
+    };
+    const storage = await getR2StorageStatus(c.env);
+    return c.json({ project: createdProject, storage }, 201);
+  });
+
+  app.put('/api/admin/safety/projects/:id', async (c) => {
+    const id = c.req.param('id');
+    const body = await c.req
+      .json<{
+        state?: MastProjectState;
+        expectedVersion?: number;
+      }>()
+      .catch(() => null);
+
+    if (!body?.state || typeof body.state !== 'object') {
+      return c.json(
+        { error: 'Invalid safety project payload.', code: 'INVALID_PROJECT' },
+        400
+      );
+    }
+
+    const safetyState: MastProjectState = {
+      ...body.state,
+      projectType: 'safety_officer',
+      foundations: Array.isArray(body.state.foundations)
+        ? body.state.foundations
+        : [],
+    };
+    if (!isValidProjectStatePayload(safetyState)) {
+      return c.json(
+        { error: 'Invalid safety project payload.', code: 'INVALID_PROJECT' },
+        400
+      );
+    }
+
+    const existing = await c.env.DB.prepare(
+      'SELECT * FROM projects WHERE id = ?'
+    )
+      .bind(id)
+      .first<ProjectRow>();
+
+    if (!existing) {
+      return c.json(
+        { error: 'Safety project not found.', code: 'PROJECT_NOT_FOUND' },
+        404
+      );
+    }
+
+    if (existing.project_type !== 'safety_officer') {
+      return c.json(
+        {
+          error: 'Safety Officer accounts can only modify Safety Officer projects.',
+          code: 'FORBIDDEN',
+        },
+        403
+      );
+    }
+
+    if (
+      typeof body.expectedVersion === 'number' &&
+      existing.version !== body.expectedVersion
+    ) {
+      return c.json(
+        {
+          error: 'Safety project was updated elsewhere. Reload before saving.',
+          code: 'VERSION_CONFLICT',
+          serverProject: rowToSavedProjectRecord(existing),
+        },
+        409
+      );
+    }
+
+    const now = new Date().toISOString();
+    const prevRecord = rowToSavedProjectRecord(existing);
+    const prevMediaKeys = extractMediaKeysFromProjectState(prevRecord.state);
+    const nextMediaKeys = extractMediaKeysFromProjectState(safetyState);
+    const removedKeys = Array.from(prevMediaKeys).filter(
+      (k) => !nextMediaKeys.has(k)
+    );
+
+    const existingSettings = parseJsonSafe<ClientShowcaseSettings>(
+      existing.client_settings_json,
+      {
+        enabled: false,
+        featured: false,
+        phaseMode: 'foundation',
+        showPhotos: false,
+        showReports: false,
+        show3DModel: false,
+      }
+    );
+    const meta = deriveClientMetaFromState(id, safetyState, {
+      ...existingSettings,
+      enabled: false,
+      featured: false,
+    });
+    const nextVersion = existing.version + 1;
+    const clientDtoJson = buildPrecomputedClientDtoJson({
+      id,
+      createdAt: existing.created_at,
+      updatedAt: now,
+      version: nextVersion,
+      clientSettings: meta.settings,
+      state: safetyState,
+    });
+
+    const updated = await auditedWrite(
+      c.env,
+      c.env.DB.prepare(
+        `UPDATE projects
+         SET name = ?, state_json = ?, client_dto_json = ?, version = ?, updated_at = ?
+         WHERE id = ? AND version = ? AND project_type = 'safety_officer'`
+      ).bind(
+        meta.name,
+        JSON.stringify(safetyState),
+        clientDtoJson,
+        nextVersion,
+        now,
+        id,
+        existing.version
+      ),
+      c.get('adminUser')!,
+      id,
+      prevRecord.state,
+      safetyState,
+      existing.version,
+      nextVersion
+    );
+
+    if (!updated) {
+      const latest = await c.env.DB.prepare(
+        "SELECT * FROM projects WHERE id = ? AND project_type = 'safety_officer'"
+      )
+        .bind(id)
+        .first<ProjectRow>();
+      return c.json(
+        {
+          error: 'Safety project changed. Reload before saving.',
+          code: 'VERSION_CONFLICT',
+          ...(latest ? { serverProject: rowToSavedProjectRecord(latest) } : {}),
+        },
+        409
+      );
+    }
+
+    await linkProjectMediaKeys(c.env, id, nextMediaKeys);
+    if (removedKeys.length > 0) {
+      await cleanupOrphanedMediaKeys(c.env, removedKeys);
+    }
+
+    const savedProject: SavedProjectRecord = {
+      id,
+      createdAt: existing.created_at,
+      updatedAt: now,
+      version: nextVersion,
+      syncStatus: 'synced',
+      clientSettings: meta.settings,
+      state: safetyState,
+    };
+    const storage = await getR2StorageStatus(c.env);
+    return c.json({ project: savedProject, storage });
+  });
+
+  app.delete('/api/admin/safety/projects/:id', async (c) => {
+    const id = c.req.param('id');
+    const existing = await c.env.DB.prepare(
+      'SELECT * FROM projects WHERE id = ?'
+    )
+      .bind(id)
+      .first<ProjectRow>();
+
+    if (!existing) {
+      return c.json({ error: 'Safety project not found.' }, 404);
+    }
+    if (existing.project_type !== 'safety_officer') {
+      return c.json(
+        {
+          error: 'Safety Officer accounts can only delete Safety Officer projects.',
+          code: 'FORBIDDEN',
+        },
+        403
+      );
+    }
+
+    const record = rowToSavedProjectRecord(existing);
+    const candidateKeys = extractMediaKeysFromProjectState(record.state);
+    const deletion = await c.env.DB.batch([
+      c.env.DB.prepare(
+        'DELETE FROM project_media WHERE project_id = ? AND EXISTS (SELECT 1 FROM projects WHERE id = ? AND version = ?)'
+      ).bind(id, id, existing.version),
+      c.env.DB.prepare(
+        'UPDATE media_objects SET project_id = NULL WHERE project_id = ? AND EXISTS (SELECT 1 FROM projects WHERE id = ? AND version = ?)'
+      ).bind(id, id, existing.version),
+      c.env.DB.prepare(
+        "DELETE FROM projects WHERE id = ? AND version = ? AND project_type = 'safety_officer'"
+      ).bind(id, existing.version),
+      auditStatement(
+        c.env,
+        c.get('adminUser')!,
+        id,
+        [
+          {
+            domain: 'project',
+            entity: 'project',
+            entityId: id,
+            action: 'DELETE',
+            diff: { name: { old: existing.name, new: null } },
+          },
+        ],
+        crypto.randomUUID(),
+        existing.version,
+        null
+      ),
+    ]);
+
+    if (deletion[2].meta.changes !== 1) {
+      return c.json(
+        {
+          error: 'Safety project changed. Reload before deleting.',
+          code: 'VERSION_CONFLICT',
+        },
+        409
+      );
+    }
+
+    const deletedMediaCount = await cleanupOrphanedMediaKeys(
+      c.env,
+      candidateKeys
+    );
+    const storage = await getR2StorageStatus(c.env);
+    return c.json({ ok: true, deletedMediaCount, storage });
+  });
+
+  app.post('/api/admin/safety/images/upload', async (c) => {
+    try {
+      const formData = await c.req.formData();
+      const file = formData.get('file');
+      const projectId = String(formData.get('projectId') || 'unassigned');
+      const categoryRaw = String(formData.get('category') || 'safety_report');
+      const category: MediaCategory =
+        categoryRaw === 'safety_report' ||
+        categoryRaw === 'logo' ||
+        categoryRaw === 'signature'
+          ? categoryRaw
+          : 'safety_report';
+
+      if (projectId !== 'unassigned') {
+        const target = await c.env.DB.prepare(
+          'SELECT project_type FROM projects WHERE id = ?'
+        )
+          .bind(projectId)
+          .first<{ project_type: string }>();
+        if (target && target.project_type !== 'safety_officer') {
+          return c.json(
+            {
+              error: 'Cannot upload safety media to a non-safety project.',
+              code: 'FORBIDDEN',
+            },
+            403
+          );
+        }
+      }
+
+      if (!file || typeof file === 'string') {
+        return c.json(
+          { error: 'Image file field is required.', code: 'MISSING_FILE' },
+          400
+        );
+      }
+
+      const uploadedFile = file as File;
+      const bytes = await uploadedFile.arrayBuffer();
+      const result = await uploadImageToR2(c.env, {
+        projectId,
+        category,
+        contentType: uploadedFile.type || 'image/jpeg',
+        originalName: uploadedFile.name,
+        bytes,
+      });
+
+      return c.json(result, 201);
+    } catch (err) {
+      if (err instanceof R2UploadRejectedError) {
+        return c.json(
+          {
+            error: err.message,
+            code: err.code,
+            storage: err.storage,
+          },
+          err.statusCode
+        );
+      }
+      return c.json(
+        {
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Failed to upload safety image.',
+          code: 'UPLOAD_FAILED',
+        },
+        500
+      );
+    }
+  });
+
   app.use('/api/admin/*', async (c, next) => {
     if (c.get('adminUser')?.role !== 'super_admin')
       return c.json(
@@ -1527,6 +2009,7 @@ export function createWorkerApp(options?: WorkerAppOptions) {
         categoryRaw === 'inspection' ||
         categoryRaw === 'daily_log' ||
         categoryRaw === 'weekly_report' ||
+        categoryRaw === 'safety_report' ||
         categoryRaw === 'logo' ||
         categoryRaw === 'signature'
           ? categoryRaw

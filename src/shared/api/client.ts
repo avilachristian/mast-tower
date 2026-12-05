@@ -223,11 +223,89 @@ export const apiClient = {
       method: 'POST',
     }),
 
+  // Safety Officer Scoped Projects & Images
+  listSafetyProjects: () =>
+    requestJson<{
+      projects: SavedProjectRecord[];
+      storage: R2StorageStatus;
+    }>('/api/admin/safety/projects'),
+
+  getSafetyProject: (id: string) =>
+    requestJson<{ project: SavedProjectRecord }>(
+      `/api/admin/safety/projects/${encodeURIComponent(id)}`
+    ),
+
+  createSafetyProject: (payload: {
+    id?: string;
+    state: MastProjectState;
+    createdAt?: string;
+    updatedAt?: string;
+  }) =>
+    requestJson<{ project: SavedProjectRecord; storage: R2StorageStatus }>(
+      '/api/admin/safety/projects',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  saveSafetyProject: (
+    id: string,
+    payload: {
+      state: MastProjectState;
+      expectedVersion?: number;
+    }
+  ) =>
+    requestJson<{ project: SavedProjectRecord; storage: R2StorageStatus }>(
+      `/api/admin/safety/projects/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  deleteSafetyProject: (id: string) =>
+    requestJson<{
+      ok: boolean;
+      deletedMediaCount: number;
+      storage: R2StorageStatus;
+    }>(`/api/admin/safety/projects/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  uploadSafetyImageToR2: (params: {
+    blob: Blob;
+    filename: string;
+    projectId: string;
+    category: 'safety_report' | 'logo' | 'signature';
+  }) => {
+    const formData = new FormData();
+    formData.append('file', params.blob, params.filename);
+    formData.append('projectId', params.projectId);
+    formData.append('category', params.category);
+
+    return requestJson<{
+      objectKey: string;
+      url: string;
+      sizeBytes: number;
+      storage: R2StorageStatus;
+    }>('/api/admin/safety/images/upload', {
+      method: 'POST',
+      body: formData,
+    });
+  },
+
   uploadImageToR2: (params: {
     blob: Blob;
     filename: string;
     projectId: string;
-    category: 'inspection' | 'daily_log' | 'weekly_report' | 'logo' | 'signature';
+    category:
+      | 'inspection'
+      | 'daily_log'
+      | 'weekly_report'
+      | 'safety_report'
+      | 'logo'
+      | 'signature';
   }) => {
     const formData = new FormData();
     formData.append('file', params.blob, params.filename);

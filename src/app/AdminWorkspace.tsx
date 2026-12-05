@@ -93,6 +93,11 @@ const ProjectReportDetailsPanel = lazy(() =>
     default: m.ProjectReportDetailsPanel,
   }))
 );
+const SafetyOfficerReportsView = lazy(() =>
+  import('@/widgets/safety-officer/SafetyOfficerReportsView').then((m) => ({
+    default: m.SafetyOfficerReportsView,
+  }))
+);
 const HaulingInventoryView = lazy(() =>
   import('@/widgets/hauling/HaulingInventoryView').then((m) => ({
     default: m.HaulingInventoryView,
@@ -226,6 +231,7 @@ export function AdminWorkspace() {
     switchProject,
     setProjectPhase,
     updateReportDetails,
+    updateSafetyData,
     resetCleanBaseline,
     exportProjectJson,
     importProjectJson,
@@ -239,6 +245,7 @@ export function AdminWorkspace() {
       switchProject: s.switchProject,
       setProjectPhase: s.setProjectPhase,
       updateReportDetails: s.updateReportDetails,
+      updateSafetyData: s.updateSafetyData,
       resetCleanBaseline: s.resetCleanBaseline,
       exportProjectJson: s.exportProjectJson,
       importProjectJson: s.importProjectJson,
@@ -409,6 +416,7 @@ export function AdminWorkspace() {
   const requestConfirm = useFeedbackStore((s) => s.requestConfirm);
 
   const isVerticalMast = project.projectType === 'vertical_mast';
+  const isSafetyProject = project.projectType === 'safety_officer';
   const updateAvailable = usePwaStore((s) => s.updateAvailable);
   const isUpdating = usePwaStore((s) => s.isUpdating);
   const applyUpdate = usePwaStore((s) => s.applyUpdate);
@@ -818,10 +826,19 @@ export function AdminWorkspace() {
   );
 
   const mainContentElement = (
-    <main className={`flex-1 ${!projectBrowserOpen ? 'pb-20 md:pb-0' : ''} ${anyPrintModalOpen ? 'print:hidden' : ''}`}>
+    <main className={`flex-1 ${!projectBrowserOpen && !isSafetyProject ? 'pb-20 md:pb-0' : ''} ${anyPrintModalOpen ? 'print:hidden' : ''}`}>
       <Suspense fallback={<WorkspaceTabFallback />}>
         {projectBrowserOpen ? (
           <ProjectLauncherView onClose={() => setProjectBrowserOpen(false)} />
+        ) : isSafetyProject ? (
+          <SafetyOfficerReportsView
+            key={activeProjectId}
+            project={project}
+            projectId={activeProjectId}
+            onUpdateSafetyData={updateSafetyData}
+            onUpdateReportDetails={updateReportDetails}
+            showProjectInfoTab
+          />
         ) : activeAppTab === 'project_status' ? (
           isVerticalMast ? (
             <VerticalMastStatusView />
@@ -1073,28 +1090,36 @@ export function AdminWorkspace() {
                   )}
 
                   {!projectBrowserOpen && (
-                    <div className="flex items-center justify-between gap-2 pt-1 text-[11px] font-mono text-neutral-600 tabular-nums">
-                      <span>
-                        Found:{' '}
-                        <strong className={!isVerticalMast ? 'text-neutral-950' : ''}>
-                          {completedCount}/{project.foundations.length}
-                        </strong>
-                      </span>
-                      <span>
-                        Mast:{' '}
-                        <strong className={isVerticalMast ? 'text-neutral-950' : ''}>
-                          {verticalMastMetrics
-                            ? `${verticalMastMetrics.erectedSections}/${verticalMastMetrics.totalSections}`
-                            : '0/41'}
-                        </strong>{' '}
-                        Sec
-                      </span>
-                    </div>
+                    isSafetyProject ? (
+                      <div className="pt-1">
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-100 border border-emerald-300 text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-800">
+                          Safety Officer / OSH
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2 pt-1 text-[11px] font-mono text-neutral-600 tabular-nums">
+                        <span>
+                          Found:{' '}
+                          <strong className={!isVerticalMast ? 'text-neutral-950' : ''}>
+                            {completedCount}/{project.foundations.length}
+                          </strong>
+                        </span>
+                        <span>
+                          Mast:{' '}
+                          <strong className={isVerticalMast ? 'text-neutral-950' : ''}>
+                            {verticalMastMetrics
+                              ? `${verticalMastMetrics.erectedSections}/${verticalMastMetrics.totalSections}`
+                              : '0/41'}
+                          </strong>{' '}
+                          Sec
+                        </span>
+                      </div>
+                    )
                   )}
                 </div>
 
                 {/* Engineering Phase Toggle */}
-                {!projectBrowserOpen && (
+                {!projectBrowserOpen && !isSafetyProject && (
                   <div className="space-y-1.5 pt-3 border-t border-stone-300">
                     <div className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
                       Engineering Phase
@@ -1131,7 +1156,7 @@ export function AdminWorkspace() {
                 )}
 
                 {/* 01..07 Module Navigation */}
-                {!projectBrowserOpen && (
+                {!projectBrowserOpen && !isSafetyProject && (
                   <nav className="space-y-1 pt-3 border-t border-stone-300 text-[11px] font-mono uppercase tracking-wider">
                     <div className="text-[10px] text-neutral-500 mb-1.5">Modules</div>
                     {workspaceTabs.map((tab) => {
@@ -1404,15 +1429,21 @@ export function AdminWorkspace() {
                 )}
 
                 {!projectBrowserOpen && (
-                  <span className="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[11px] text-slate-600 shrink-0">
-                    <span className={!isVerticalMast ? 'font-bold text-sky-700' : ''}>
-                      Foundation: {completedCount}/{project.foundations.length}
+                  isSafetyProject ? (
+                    <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-700 shrink-0">
+                      Safety Officer / OSH
                     </span>
-                    <span className="text-slate-300">·</span>
-                    <span className={isVerticalMast ? 'font-bold text-teal-700' : ''}>
-                      Mast: {verticalMastMetrics ? `${verticalMastMetrics.erectedSections}/${verticalMastMetrics.totalSections}` : '0/41'} Sec
+                  ) : (
+                    <span className="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[11px] text-slate-600 shrink-0">
+                      <span className={!isVerticalMast ? 'font-bold text-sky-700' : ''}>
+                        Foundation: {completedCount}/{project.foundations.length}
+                      </span>
+                      <span className="text-slate-300">·</span>
+                      <span className={isVerticalMast ? 'font-bold text-teal-700' : ''}>
+                        Mast: {verticalMastMetrics ? `${verticalMastMetrics.erectedSections}/${verticalMastMetrics.totalSections}` : '0/41'} Sec
+                      </span>
                     </span>
-                  </span>
+                  )
                 )}
               </div>
 
@@ -1433,142 +1464,144 @@ export function AdminWorkspace() {
                         <span>{isUpdating ? 'Updating...' : 'Update'}</span>
                       </button>
                     )}
-                    <div ref={reportsMenuRef} className="relative inline-flex items-center">
-                      <button
-                        type="button"
-                        onClick={handleOpenReport}
-                        title="Open Report Preview for current tab"
-                        aria-label="Open Report Preview"
-                        className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-l-md bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition cursor-pointer shadow-xs whitespace-nowrap"
-                      >
-                        <FileText className="w-3.5 h-3.5 shrink-0" />
-                        <span>Report</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setReportsMenuOpen((v) => !v)}
-                        aria-expanded={reportsMenuOpen}
-                        aria-haspopup="menu"
-                        aria-label="Print Reports menu"
-                        title="Print Reports menu"
-                        className="inline-flex items-center justify-center px-1.5 py-1.5 rounded-r-md bg-sky-600 hover:bg-sky-700 border-l border-sky-500 text-white text-xs font-semibold transition cursor-pointer shadow-xs"
-                      >
-                        <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-                      </button>
-
-                      {reportsMenuOpen && (
-                        <div
-                          role="menu"
-                          aria-label="Print Reports"
-                          className="absolute left-0 top-full mt-1.5 w-60 rounded-lg border border-slate-200 bg-white py-1 shadow-xl z-50 text-xs"
+                    {!isSafetyProject && (
+                      <div ref={reportsMenuRef} className="relative inline-flex items-center">
+                        <button
+                          type="button"
+                          onClick={handleOpenReport}
+                          title="Open Report Preview for current tab"
+                          aria-label="Open Report Preview"
+                          className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-l-md bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition cursor-pointer shadow-xs whitespace-nowrap"
                         >
-                          <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                            Print Reports
-                          </div>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setReportsMenuOpen(false);
-                              setMaterialsReportOpen(true, 'active');
-                            }}
-                            className="w-full px-3 py-1.5 text-left text-slate-700 hover:bg-sky-50 hover:text-sky-800 flex items-center gap-2 font-semibold cursor-pointer"
+                          <FileText className="w-3.5 h-3.5 shrink-0" />
+                          <span>Report</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setReportsMenuOpen((v) => !v)}
+                          aria-expanded={reportsMenuOpen}
+                          aria-haspopup="menu"
+                          aria-label="Print Reports menu"
+                          title="Print Reports menu"
+                          className="inline-flex items-center justify-center px-1.5 py-1.5 rounded-r-md bg-sky-600 hover:bg-sky-700 border-l border-sky-500 text-white text-xs font-semibold transition cursor-pointer shadow-xs"
+                        >
+                          <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                        </button>
+
+                        {reportsMenuOpen && (
+                          <div
+                            role="menu"
+                            aria-label="Print Reports"
+                            className="absolute left-0 top-full mt-1.5 w-60 rounded-lg border border-slate-200 bg-white py-1 shadow-xl z-50 text-xs"
                           >
-                            <Package className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                            <span>Materials Inventory Report</span>
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setReportsMenuOpen(false);
-                              setOverallReportOpen(true);
-                            }}
-                            className="w-full px-3 py-1.5 text-left text-slate-700 hover:bg-sky-50 hover:text-sky-800 flex items-center gap-2 cursor-pointer"
-                          >
-                            <BarChart3 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                            <span>Overall Project Status Report</span>
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setReportsMenuOpen(false);
-                              setWeeklyReportPrintId('__latest__');
-                            }}
-                            className="w-full px-3 py-1.5 text-left text-slate-700 hover:bg-sky-50 hover:text-sky-800 flex items-center gap-2 font-semibold cursor-pointer"
-                          >
-                            <CalendarRange className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                            <span>Weekly Progress Report</span>
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setReportsMenuOpen(false);
-                              setReportOpen(true);
-                            }}
-                            className="w-full px-3 py-1.5 text-left text-slate-700 hover:bg-sky-50 hover:text-sky-800 flex items-center gap-2 cursor-pointer"
-                          >
-                            <Layers className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                            <span>
-                              {isVerticalMast ? 'Vertical Mast Erection Report' : 'Foundation Activity Report'}
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setReportsMenuOpen(false);
-                              setInspectionReportOpen(true);
-                            }}
-                            className="w-full px-3 py-1.5 text-left text-slate-700 hover:bg-sky-50 hover:text-sky-800 flex items-center gap-2 cursor-pointer"
-                          >
-                            <ClipboardCheck className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                            <span>Inspection Report</span>
-                          </button>
-                          {project.dailyLogs.length > 0 && (
+                            <div className="px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                              Print Reports
+                            </div>
                             <button
                               type="button"
                               role="menuitem"
                               onClick={() => {
                                 setReportsMenuOpen(false);
-                                setDailyLogPrintId(project.dailyLogs[0].id);
+                                setMaterialsReportOpen(true, 'active');
+                              }}
+                              className="w-full px-3 py-1.5 text-left text-slate-700 hover:bg-sky-50 hover:text-sky-800 flex items-center gap-2 font-semibold cursor-pointer"
+                            >
+                              <Package className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                              <span>Materials Inventory Report</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setReportsMenuOpen(false);
+                                setOverallReportOpen(true);
                               }}
                               className="w-full px-3 py-1.5 text-left text-slate-700 hover:bg-sky-50 hover:text-sky-800 flex items-center gap-2 cursor-pointer"
                             >
-                              <ClipboardList className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                              <span>Daily Construction Log</span>
+                              <BarChart3 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                              <span>Overall Project Status Report</span>
                             </button>
-                          )}
-                          <div className="my-1 border-t border-slate-100" />
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setReportsMenuOpen(false);
-                              setPayrollPrintTarget({ kind: 'civil' });
-                            }}
-                            className="w-full px-3 py-1.5 text-left text-slate-700 hover:bg-sky-50 hover:text-sky-800 flex items-center gap-2 cursor-pointer"
-                          >
-                            <Users className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                            <span>Civil Works Payroll</span>
-                          </button>
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setReportsMenuOpen(false);
-                              setPayrollPrintTarget({ kind: 'hauler' });
-                            }}
-                            className="w-full px-3 py-1.5 text-left text-slate-700 hover:bg-sky-50 hover:text-sky-800 flex items-center gap-2 cursor-pointer"
-                          >
-                            <Truck className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                            <span>Hauler Payroll</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setReportsMenuOpen(false);
+                                setWeeklyReportPrintId('__latest__');
+                              }}
+                              className="w-full px-3 py-1.5 text-left text-slate-700 hover:bg-sky-50 hover:text-sky-800 flex items-center gap-2 font-semibold cursor-pointer"
+                            >
+                              <CalendarRange className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                              <span>Weekly Progress Report</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setReportsMenuOpen(false);
+                                setReportOpen(true);
+                              }}
+                              className="w-full px-3 py-1.5 text-left text-slate-700 hover:bg-sky-50 hover:text-sky-800 flex items-center gap-2 cursor-pointer"
+                            >
+                              <Layers className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                              <span>
+                                {isVerticalMast ? 'Vertical Mast Erection Report' : 'Foundation Activity Report'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setReportsMenuOpen(false);
+                                setInspectionReportOpen(true);
+                              }}
+                              className="w-full px-3 py-1.5 text-left text-slate-700 hover:bg-sky-50 hover:text-sky-800 flex items-center gap-2 cursor-pointer"
+                            >
+                              <ClipboardCheck className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                              <span>Inspection Report</span>
+                            </button>
+                            {project.dailyLogs.length > 0 && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setReportsMenuOpen(false);
+                                  setDailyLogPrintId(project.dailyLogs[0].id);
+                                }}
+                                className="w-full px-3 py-1.5 text-left text-slate-700 hover:bg-sky-50 hover:text-sky-800 flex items-center gap-2 cursor-pointer"
+                              >
+                                <ClipboardList className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                                <span>Daily Construction Log</span>
+                              </button>
+                            )}
+                            <div className="my-1 border-t border-slate-100" />
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setReportsMenuOpen(false);
+                                setPayrollPrintTarget({ kind: 'civil' });
+                              }}
+                              className="w-full px-3 py-1.5 text-left text-slate-700 hover:bg-sky-50 hover:text-sky-800 flex items-center gap-2 cursor-pointer"
+                            >
+                              <Users className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                              <span>Civil Works Payroll</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setReportsMenuOpen(false);
+                                setPayrollPrintTarget({ kind: 'hauler' });
+                              }}
+                              className="w-full px-3 py-1.5 text-left text-slate-700 hover:bg-sky-50 hover:text-sky-800 flex items-center gap-2 cursor-pointer"
+                            >
+                              <Truck className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                              <span>Hauler Payroll</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     <button
                       type="button"
@@ -1742,7 +1775,7 @@ export function AdminWorkspace() {
             </div>
 
             {/* Navigation Bar (Phase Toggle on all viewports; Text Tabs on Desktop >= md) */}
-            {!projectBrowserOpen && (
+            {!projectBrowserOpen && !isSafetyProject && (
               <nav className="px-2.5 sm:px-3 pb-2 bg-slate-50/70 border-t border-slate-100 pt-1.5 flex flex-col md:flex-row md:flex-wrap md:items-center gap-1.5">
                 <div
                   role="group"
@@ -2281,10 +2314,10 @@ export function AdminWorkspace() {
       )}
 
       {/* PWA Offline / Update Notification Banner */}
-      <PwaStatusBanner hasBottomNav={!projectBrowserOpen} />
+      <PwaStatusBanner hasBottomNav={!projectBrowserOpen && !isSafetyProject} />
 
       {/* Dedicated Mobile Bottom Icon-Only Navigation Bar */}
-      {!projectBrowserOpen && (
+      {!projectBrowserOpen && !isSafetyProject && (
         <nav
           aria-label="Mobile Bottom Navigation"
           className={`md:hidden print:hidden fixed bottom-0 inset-x-0 z-30 border-t safe-area-pb ${

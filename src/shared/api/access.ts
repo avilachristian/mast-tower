@@ -16,7 +16,7 @@ export interface AccessUser {
   id: string;
   username: string;
   displayName: string;
-  role: 'super_admin' | 'staff';
+  role: 'super_admin' | 'staff' | 'safety_officer';
   permissions: StaffPermission[];
   projectIds: string[];
   isActive: boolean;

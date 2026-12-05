@@ -39,6 +39,20 @@ export interface InlineImageCapableState {
   weeklyReports?: Array<{
     documentationItems?: Array<{ photoDataUrl?: string; photoName?: string }>;
   }>;
+  safetyData?: {
+    hiracReports?: Array<{
+      photos?: Array<{ photoDataUrl?: string; photoName?: string }>;
+    }>;
+    shesReports?: Array<{
+      photos?: Array<{ photoDataUrl?: string; photoName?: string }>;
+    }>;
+    toolboxReports?: Array<{
+      photos?: Array<{ photoDataUrl?: string; photoName?: string }>;
+    }>;
+    incidentReports?: Array<{
+      photos?: Array<{ photoDataUrl?: string; photoName?: string }>;
+    }>;
+  };
   reportDetails?: {
     preparedSignatureUrl?: string;
     checkedSignatureUrl?: string;
@@ -53,7 +67,13 @@ export interface InlineImageCapableState {
 }
 
 export interface InlineImageRef {
-  category: 'inspection' | 'daily_log' | 'weekly_report' | 'logo' | 'signature';
+  category:
+    | 'inspection'
+    | 'daily_log'
+    | 'weekly_report'
+    | 'safety_report'
+    | 'logo'
+    | 'signature';
   nameHint: string;
   getValue: () => string | undefined;
   setValue: (next: string) => void;
@@ -136,6 +156,27 @@ export function collectInlineImageRefs(
           getValue: () => doc.photoDataUrl,
           setValue: (next) => {
             doc.photoDataUrl = next;
+          },
+        });
+      }
+    }
+  }
+
+  const safetyCollections = [
+    ...(state.safetyData?.hiracReports ?? []),
+    ...(state.safetyData?.shesReports ?? []),
+    ...(state.safetyData?.toolboxReports ?? []),
+    ...(state.safetyData?.incidentReports ?? []),
+  ];
+  for (const report of safetyCollections) {
+    for (const photo of report.photos ?? []) {
+      if (photo.photoDataUrl && photo.photoDataUrl.startsWith('data:image/')) {
+        refs.push({
+          category: 'safety_report',
+          nameHint: photo.photoName || 'safety-photo.jpg',
+          getValue: () => photo.photoDataUrl,
+          setValue: (next) => {
+            photo.photoDataUrl = next;
           },
         });
       }

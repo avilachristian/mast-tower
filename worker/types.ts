@@ -11,6 +11,9 @@ export interface Env {
   ADMIN_USERNAME?: string;
   ADMIN_PASSWORD?: string;
   ADMIN_DISPLAY_NAME?: string;
+  SAFETY_OFFICER_USERNAME?: string;
+  SAFETY_OFFICER_PASSWORD?: string;
+  SAFETY_OFFICER_DISPLAY_NAME?: string;
 }
 
 export interface ProjectRow {

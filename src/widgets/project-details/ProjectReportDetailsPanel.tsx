@@ -12,14 +12,18 @@ type LogoPosition = 'left' | 'center' | 'right';
 
 export function ProjectReportDetailsPanel({
   project,
+  projectId,
   defaultReportTitle = 'CURRENT FOUNDATION ACTIVITY REPORT',
   reportKicker = 'Civil Works & Foundation Report',
+  description = 'Configure header logos, project metadata, and engineering signatories included across Activity, Inspection, and Daily Log PDF reports.',
   onChange,
   onOpenReport,
 }: {
   project: MastProjectState;
+  projectId?: string;
   defaultReportTitle?: string;
   reportKicker?: string;
+  description?: string;
   onChange: (patch: Partial<ReportDetailsSpec>) => void;
   onOpenReport?: () => void;
 }) {
@@ -34,7 +38,7 @@ export function ProjectReportDetailsPanel({
     if (!file) return;
     const uploaded = await uploadOrStageProjectImage({
       file,
-      projectId: useProjectStore.getState().activeProjectId,
+      projectId: projectId || useProjectStore.getState().activeProjectId,
       category: 'logo',
     });
     if (!uploaded) return;
@@ -85,7 +89,7 @@ export function ProjectReportDetailsPanel({
               Project &amp; Report Submittal Details
             </h2>
             <p className="text-[11px] text-slate-500">
-              Configure header logos, project metadata, and engineering signatories included across Activity, Inspection, and Daily Log PDF reports.
+              {description}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

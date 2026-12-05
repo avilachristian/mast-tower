@@ -54,10 +54,10 @@ export function AdminLoginView() {
             </div>
             <div>
               <h1 className="text-lg font-bold text-slate-900">
-                Mast Tower — Admin Portal
+                Mast Tower — Operations &amp; OSH Portal
               </h1>
               <p className="text-xs text-slate-500 mt-1">
-                Sign in to create projects, log daily site reports, upload photos to R2, and control what clients see.
+                Sign in with your Site Engineer, Staff, or Safety Officer account to manage projects, site logs, and OSH safety reports.
               </p>
             </div>
           </div>
