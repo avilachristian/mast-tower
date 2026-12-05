@@ -21,6 +21,14 @@ export interface AccessUser {
   projectIds: string[];
   isActive: boolean;
 }
+export interface SafetyOfficerSecretStatus {
+  configured: boolean;
+  hasUsername: boolean;
+  hasPassword: boolean;
+  provisioned: boolean;
+  schemaMode: 'native' | 'compat' | 'unprovisioned';
+  usernameCollision: boolean;
+}
 export function canAccess(
   user: AccessUser | null,
   permission: StaffPermission

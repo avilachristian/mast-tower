@@ -10,6 +10,7 @@ import { requestJson } from '@/shared/api/client';
 import type {
   AccessUser,
   AuditEntry,
+  SafetyOfficerSecretStatus,
   StaffPermission,
 } from '@/shared/api/access';
 import './access.css';
@@ -46,6 +47,8 @@ export function AccountAuditPanel({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState<AccountAuditPanelKind | null>(null),
     [users, setUsers] = useState<AccessUser[]>([]),
     [projects, setProjects] = useState<{ id: string; name: string }[]>([]),
+    [safetyStatus, setSafetyStatus] =
+      useState<SafetyOfficerSecretStatus | null>(null),
     [editing, setEditing] = useState<AccessUser | null>(null),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false),
@@ -63,9 +66,11 @@ export function AccountAuditPanel({ children }: { children: ReactNode }) {
     const r = await requestJson<{
       users: AccessUser[];
       projects: { id: string; name: string }[];
+      safetyOfficerStatus?: SafetyOfficerSecretStatus;
     }>('/api/admin/users');
     setUsers(r.users);
     setProjects(r.projects);
+    setSafetyStatus(r.safetyOfficerStatus ?? null);
   }
   async function loadAudit(next?: string) {
     setBusy(true);
@@ -166,6 +171,72 @@ export function AccountAuditPanel({ children }: { children: ReactNode }) {
             {notice && <p role="status">{notice}</p>}
             {open === 'accounts' ? (
               <>
+                {safetyStatus && (
+                  <div
+                    role="status"
+                    className={`mb-3 rounded-lg border px-3.5 py-2.5 text-xs ${
+                      safetyStatus.configured && !safetyStatus.usernameCollision
+                        ? 'border-emerald-200 bg-emerald-50/80 text-emerald-900'
+                        : 'border-amber-200 bg-amber-50/90 text-amber-950'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold">
+                        Safety Officer Account Secrets
+                      </span>
+                      <span
+                        className={`inline-flex items-center rounded px-2 py-0.5 text-[11px] font-bold ${
+                          safetyStatus.configured &&
+                          !safetyStatus.usernameCollision
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-900'
+                        }`}
+                      >
+                        {safetyStatus.usernameCollision
+                          ? 'Username Conflict'
+                          : safetyStatus.configured
+                            ? 'Active on Worker'
+                            : 'Secrets Not Detected'}
+                      </span>
+                    </div>
+                    {safetyStatus.usernameCollision ? (
+                      <p className="mt-1 text-[11px] leading-relaxed">
+                        <code>SAFETY_OFFICER_USERNAME</code> matches an existing
+                        Site Engineer or Admin Staff username. Change it to a
+                        unique username in Worker Secrets so the Safety Officer
+                        account can sign in.
+                      </p>
+                    ) : safetyStatus.configured ? (
+                      <p className="mt-1 text-[11px] leading-relaxed">
+                        <code>SAFETY_OFFICER_USERNAME</code> and{' '}
+                        <code>SAFETY_OFFICER_PASSWORD</code> are bound on this
+                        Worker and ready for sign-in
+                        {safetyStatus.schemaMode === 'compat'
+                          ? ' (running automatically in zero-migration compatibility mode).'
+                          : '.'}
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-[11px] leading-relaxed">
+                        Missing on this Worker:{' '}
+                        {!safetyStatus.hasUsername && (
+                          <code>SAFETY_OFFICER_USERNAME</code>
+                        )}
+                        {!safetyStatus.hasUsername &&
+                          !safetyStatus.hasPassword &&
+                          ' and '}
+                        {!safetyStatus.hasPassword && (
+                          <code>SAFETY_OFFICER_PASSWORD</code>
+                        )}
+                        . In Cloudflare, add them under{' '}
+                        <strong>
+                          Workers &amp; Pages → mast-tower → Settings →
+                          Variables and Secrets
+                        </strong>{' '}
+                        (not under a separate Pages project).
+                      </p>
+                    )}
+                  </div>
+                )}
                 <div className="access-scroll access-account-table">
                   <table>
                     <thead>
@@ -188,17 +259,29 @@ export function AccountAuditPanel({ children }: { children: ReactNode }) {
                           <td>
                             {u.role === 'super_admin'
                               ? 'Site Engineer'
-                              : 'Admin Staff'}
+                              : u.role === 'safety_officer'
+                                ? 'Safety Officer'
+                                : 'Admin Staff'}
                           </td>
                           <td>
-                            {u.permissions.join(', ')}
-                            <br />
-                            {u.projectIds
-                              .map(
-                                (id) =>
-                                  projects.find((p) => p.id === id)?.name ?? id
-                              )
-                              .join(', ')}
+                            {u.role === 'safety_officer' ? (
+                              <span>
+                                Safety Officer / OSH reports (managed via server
+                                secrets)
+                              </span>
+                            ) : (
+                              <>
+                                {u.permissions.join(', ')}
+                                <br />
+                                {u.projectIds
+                                  .map(
+                                    (id) =>
+                                      projects.find((p) => p.id === id)?.name ??
+                                      id
+                                  )
+                                  .join(', ')}
+                              </>
+                            )}
                           </td>
                           <td>{u.isActive ? 'Active' : 'Inactive'}</td>
                           <td>

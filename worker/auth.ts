@@ -9,8 +9,51 @@ const MAX_FAILED_LOGIN_ATTEMPTS = 8;
 export const MAX_FAILED_IP_ATTEMPTS = 24;
 const LOCKOUT_MS = 15 * 60 * 1000;
 
+export const SAFETY_OFFICER_COMPAT_MARKER = '__safety_officer__';
+
 const seededDbs = new WeakSet<object>();
 const seededSafetyFingerprints = new WeakMap<object, string>();
+
+function normalizeSafetyOfficerUsername(raw: string | undefined): string {
+  return raw?.trim().toLowerCase() ?? '';
+}
+
+function normalizeSafetyOfficerPassword(raw: string | undefined): string {
+  if (!raw) return '';
+  return raw.replace(/[\r\n]+$/g, '');
+}
+
+export function isSafetyOfficerRow(row: {
+  role?: string | null;
+  permissions_json?: string | null;
+}): boolean {
+  if (row.role === 'safety_officer') return true;
+  if (row.role !== 'staff' || !row.permissions_json) return false;
+  try {
+    const parsed = JSON.parse(row.permissions_json);
+    return (
+      Array.isArray(parsed) && parsed.includes(SAFETY_OFFICER_COMPAT_MARKER)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function getSafetyOfficerConfigStatus(env: Env): {
+  configured: boolean;
+  hasUsername: boolean;
+  hasPassword: boolean;
+  displayName: string;
+} {
+  const hasUsername = Boolean(normalizeSafetyOfficerUsername(env.SAFETY_OFFICER_USERNAME));
+  const hasPassword = Boolean(normalizeSafetyOfficerPassword(env.SAFETY_OFFICER_PASSWORD));
+  return {
+    configured: hasUsername && hasPassword,
+    hasUsername,
+    hasPassword,
+    displayName: env.SAFETY_OFFICER_DISPLAY_NAME?.trim() || 'Safety Officer',
+  };
+}
 
 function toHex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
@@ -159,11 +202,14 @@ export async function ensureSeededAdminUser(env: Env): Promise<void> {
 /**
  * Provisions or syncs the dedicated Safety Officer account when
  * SAFETY_OFFICER_USERNAME and SAFETY_OFFICER_PASSWORD secrets are configured.
+ * Works on both schema 0004 (native 'safety_officer' role) and schema 0003
+ * (compatibility mode via reserved server-only marker in permissions_json) so
+ * Cloudflare deployments work without requiring a manual D1 table rebuild.
  * Never overwrites an existing super_admin or staff account.
  */
 export async function ensureSeededSafetyOfficerUser(env: Env): Promise<void> {
-  const username = env.SAFETY_OFFICER_USERNAME?.trim().toLowerCase();
-  const password = env.SAFETY_OFFICER_PASSWORD;
+  const username = normalizeSafetyOfficerUsername(env.SAFETY_OFFICER_USERNAME);
+  const password = normalizeSafetyOfficerPassword(env.SAFETY_OFFICER_PASSWORD);
   if (!username || !password) return;
 
   const displayName =
@@ -172,36 +218,77 @@ export async function ensureSeededSafetyOfficerUser(env: Env): Promise<void> {
   const fingerprint = `${username}\u0000${displayName}\u0000${await sha256Hex(password)}`;
   if (seededSafetyFingerprints.get(dbKey) === fingerprint) return;
 
-  const existing = await env.DB.prepare(
-    'SELECT id, role, display_name, password_hash, is_active FROM admin_users WHERE LOWER(username) = ?'
-  )
-    .bind(username)
-    .first<{
-      id: string;
-      role: string;
-      display_name: string;
-      password_hash: string;
-      is_active: number;
-    }>();
+  const findByUsername = () =>
+    env.DB.prepare(
+      'SELECT id, role, display_name, password_hash, permissions_json, is_active FROM admin_users WHERE LOWER(username) = ?'
+    )
+      .bind(username)
+      .first<{
+        id: string;
+        role: string;
+        display_name: string;
+        password_hash: string;
+        permissions_json: string;
+        is_active: number;
+      }>();
 
+  let existing = await findByUsername();
   const now = new Date().toISOString();
 
   if (!existing) {
     const passwordHash = await hashPassword(password);
     const id = `so-${crypto.randomUUID()}`;
-    await env.DB.prepare(
-      `INSERT OR IGNORE INTO admin_users (id, username, display_name, password_hash, created_at, updated_at, role, permissions_json, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, 'safety_officer', '[]', 1)`
-    )
-      .bind(id, username, displayName, passwordHash, now, now)
-      .run();
-    seededSafetyFingerprints.set(dbKey, fingerprint);
-    return;
+    try {
+      await env.DB.prepare(
+        `INSERT INTO admin_users (id, username, display_name, password_hash, created_at, updated_at, role, permissions_json, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, 'safety_officer', '[]', 1)`
+      )
+        .bind(id, username, displayName, passwordHash, now, now)
+        .run();
+      seededSafetyFingerprints.set(dbKey, fingerprint);
+      return;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (/check constraint/i.test(message)) {
+        // Remote D1 is still on schema 0003 (role CHECK only allows 'super_admin' | 'staff').
+        // Store using the reserved server-only marker so sessions, FKs, and RBAC work seamlessly.
+        try {
+          await env.DB.prepare(
+            `INSERT INTO admin_users (id, username, display_name, password_hash, created_at, updated_at, role, permissions_json, is_active)
+             VALUES (?, ?, ?, ?, ?, ?, 'staff', ?, 1)`
+          )
+            .bind(
+              id,
+              username,
+              displayName,
+              passwordHash,
+              now,
+              now,
+              JSON.stringify([SAFETY_OFFICER_COMPAT_MARKER])
+            )
+            .run();
+          seededSafetyFingerprints.set(dbKey, fingerprint);
+          return;
+        } catch (compatErr) {
+          const compatMsg =
+            compatErr instanceof Error ? compatErr.message : String(compatErr);
+          if (!/unique constraint/i.test(compatMsg)) {
+            throw compatErr;
+          }
+          existing = await findByUsername();
+        }
+      } else if (/unique constraint/i.test(message)) {
+        existing = await findByUsername();
+      } else {
+        throw err;
+      }
+    }
   }
 
-  // Never downgrade or overwrite a super_admin or staff user with the same username
-  if (existing.role !== 'safety_officer') {
-    seededSafetyFingerprints.set(dbKey, fingerprint);
+  if (!existing) return;
+
+  // Never downgrade or overwrite a super_admin or regular staff user with the same username
+  if (!isSafetyOfficerRow(existing)) {
     return;
   }
 
@@ -219,6 +306,11 @@ export async function ensureSeededSafetyOfficerUser(env: Env): Promise<void> {
     )
       .bind(displayName, nextHash, now, existing.id)
       .run();
+    if (!passwordMatches) {
+      await env.DB.prepare('DELETE FROM admin_sessions WHERE user_id = ?')
+        .bind(existing.id)
+        .run();
+    }
   }
 
   seededSafetyFingerprints.set(dbKey, fingerprint);
@@ -429,24 +521,35 @@ export async function sessionDto(
     id: string;
     username: string;
     display_name: string;
-    role: AdminSessionUser['role'];
+    role: AdminSessionUser['role'] | string;
     permissions_json: string;
     is_active: number;
   }
 ): Promise<AdminSessionUser> {
+  const isSafety = isSafetyOfficerRow(row);
   let permissions: AdminSessionUser['permissions'] = [];
-  try {
-    permissions = JSON.parse(row.permissions_json).filter(
-      (v: unknown) => v === 'manpower_payroll' || v === 'hauling_inventory'
-    );
-  } catch {
-    /* fail closed */
+  if (!isSafety) {
+    try {
+      const parsed = JSON.parse(row.permissions_json);
+      if (Array.isArray(parsed)) {
+        permissions = parsed.filter(
+          (v: unknown): v is AdminSessionUser['permissions'][number] =>
+            v === 'manpower_payroll' || v === 'hauling_inventory'
+        );
+      }
+    } catch {
+      /* fail closed */
+    }
   }
-  const assigned = await env.DB.prepare(
-    'SELECT project_id FROM admin_user_projects WHERE user_id = ?'
-  )
-    .bind(row.id)
-    .all<{ project_id: string }>();
+  const projectIds = isSafety
+    ? []
+    : (
+        await env.DB.prepare(
+          'SELECT project_id FROM admin_user_projects WHERE user_id = ?'
+        )
+          .bind(row.id)
+          .all<{ project_id: string }>()
+      ).results.map((r) => r.project_id);
   return {
     id: row.id,
     username: row.username,
@@ -454,11 +557,11 @@ export async function sessionDto(
     role:
       row.role === 'super_admin'
         ? 'super_admin'
-        : row.role === 'safety_officer'
+        : isSafety
           ? 'safety_officer'
           : 'staff',
     permissions,
-    projectIds: assigned.results.map((r) => r.project_id),
+    projectIds,
     isActive: row.is_active === 1,
   };
 }

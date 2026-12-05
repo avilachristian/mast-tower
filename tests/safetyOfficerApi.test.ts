@@ -442,4 +442,265 @@ describe('Safety Officer role, migration, CRUD, and RBAC isolation', () => {
     );
     expect(resetSafetyPw.status).toBe(403);
   });
+
+  it('works automatically on unmigrated Cloudflare D1 (0003-only schema without 0004), normalizes trailing newlines, revokes sessions on rotation, and blocks marker forgery', async () => {
+    const db = createTestD1({ maxMigration: '0003_staff_access_and_audit.sql' });
+    const { bucket } = createMemoryR2();
+    const app = createWorkerApp({ edgeCache: null });
+    const env: Env = {
+      DB: db,
+      IMAGES_BUCKET: bucket,
+      ADMIN_USERNAME: 'owner',
+      ADMIN_PASSWORD: 'OwnerPassword123',
+      // Simulate accidental whitespace/trailing CRLF from pasting secrets in Cloudflare Dashboard
+      SAFETY_OFFICER_USERNAME: '  Safety_Cloud  ',
+      SAFETY_OFFICER_PASSWORD: 'CloudSafetyPass123!\r\n',
+      SAFETY_OFFICER_DISPLAY_NAME: 'Engr. Cruz (SO2)',
+    };
+
+    const call = (
+      path: string,
+      method = 'GET',
+      body?: unknown,
+      cookie?: string
+    ) =>
+      app.request(
+        path,
+        {
+          method,
+          headers: {
+            ...(cookie ? { Cookie: cookie } : {}),
+            ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          },
+          ...(body !== undefined && method !== 'GET'
+            ? { body: JSON.stringify(body) }
+            : {}),
+        },
+        env
+      );
+
+    // 1. Safety Officer signs in immediately on 0003-only D1 (no 0004 migration!)
+    const loginRes = await call('/api/auth/login', 'POST', {
+      username: 'safety_cloud',
+      password: 'CloudSafetyPass123!',
+    });
+    expect(loginRes.status).toBe(200);
+    const loginJson = (await loginRes.json()) as {
+      authenticated: boolean;
+      user: {
+        id: string;
+        username: string;
+        displayName: string;
+        role: string;
+        permissions: string[];
+      };
+    };
+    expect(loginJson.authenticated).toBe(true);
+    expect(loginJson.user.role).toBe('safety_officer');
+    expect(loginJson.user.permissions).toEqual([]);
+    const safetyCookie = loginRes.headers.get('set-cookie')!.split(';')[0];
+
+    // 2. Session endpoint keeps role = safety_officer
+    const meRes = await call('/api/auth/me', 'GET', undefined, safetyCookie);
+    expect(meRes.status).toBe(200);
+    const meJson = (await meRes.json()) as {
+      authenticated: boolean;
+      user: { role: string };
+    };
+    expect(meJson.authenticated).toBe(true);
+    expect(meJson.user.role).toBe('safety_officer');
+
+    // 3. Full safety project creation works in compat mode
+    const createSafety = await call(
+      '/api/admin/safety/projects',
+      'POST',
+      {
+        id: 'osh-compat-1',
+        state: createCleanSafetyOfficerProject({
+          projectName: 'Cloudflare Compat OSH',
+        }),
+      },
+      safetyCookie
+    );
+    expect(createSafety.status).toBe(201);
+
+    // 4. Strict RBAC in compat mode: blocked from owner AND staff routes
+    expect(
+      (await call('/api/admin/projects', 'GET', undefined, safetyCookie)).status
+    ).toBe(403);
+    expect(
+      (await call('/api/admin/users', 'GET', undefined, safetyCookie)).status
+    ).toBe(403);
+    expect(
+      (await call('/api/admin/staff/projects', 'GET', undefined, safetyCookie))
+        .status
+    ).toBe(403);
+
+    // 5. Site Engineer sees compat status + Safety Officer role + cannot mutate or forge marker
+    const ownerLogin = await call('/api/auth/login', 'POST', {
+      username: 'owner',
+      password: 'OwnerPassword123',
+    });
+    expect(ownerLogin.status).toBe(200);
+    const ownerCookie = ownerLogin.headers.get('set-cookie')!.split(';')[0];
+
+    const usersRes = await call('/api/admin/users', 'GET', undefined, ownerCookie);
+    expect(usersRes.status).toBe(200);
+    const usersJson = (await usersRes.json()) as {
+      users: Array<{ id: string; username: string; role: string }>;
+      safetyOfficerStatus: {
+        configured: boolean;
+        hasUsername: boolean;
+        hasPassword: boolean;
+        provisioned: boolean;
+        schemaMode: string;
+        usernameCollision: boolean;
+      };
+    };
+    expect(usersJson.safetyOfficerStatus).toEqual({
+      configured: true,
+      hasUsername: true,
+      hasPassword: true,
+      provisioned: true,
+      schemaMode: 'compat',
+      usernameCollision: false,
+    });
+    expect(
+      usersJson.users.find((u) => u.username === 'safety_cloud')?.role
+    ).toBe('safety_officer');
+
+    // Compat-mode safety_officer row is protected from staff PATCH & password reset
+    expect(
+      (
+        await call(
+          `/api/admin/users/${loginJson.user.id}`,
+          'PATCH',
+          { isActive: false },
+          ownerCookie
+        )
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await call(
+          `/api/admin/users/${loginJson.user.id}/reset-password`,
+          'POST',
+          { password: 'OverrideAttempt123!' },
+          ownerCookie
+        )
+      ).status
+    ).toBe(403);
+
+    // Attempting to forge internal marker via staff creation is rejected (400)
+    const forgeRes = await call(
+      '/api/admin/users',
+      'POST',
+      {
+        username: 'forged_so',
+        displayName: 'Forged',
+        password: 'StaffPassword123',
+        permissions: ['__safety_officer__'],
+        projectIds: [],
+      },
+      ownerCookie
+    );
+    expect(forgeRes.status).toBe(400);
+
+    // 6. Password rotation revokes previous Safety Officer session and accepts new password
+    env.SAFETY_OFFICER_PASSWORD = 'NewCloudSafetyPass999!';
+    const rotatedLogin = await call('/api/auth/login', 'POST', {
+      username: 'safety_cloud',
+      password: 'NewCloudSafetyPass999!',
+    });
+    expect(rotatedLogin.status).toBe(200);
+
+    // Previous session cookie is now invalidated
+    const oldSessionCheck = await call('/api/auth/me', 'GET', undefined, safetyCookie);
+    const oldSessionJson = (await oldSessionCheck.json()) as {
+      authenticated: boolean;
+    };
+    expect(oldSessionJson.authenticated).toBe(false);
+  });
+
+  it('reports missing secrets and username collisions cleanly to Site Engineer without leaking secret values', async () => {
+    const db = createTestD1({ maxMigration: '0003_staff_access_and_audit.sql' });
+    const { bucket } = createMemoryR2();
+    const app = createWorkerApp({ edgeCache: null });
+    const env: Env = {
+      DB: db,
+      IMAGES_BUCKET: bucket,
+      ADMIN_USERNAME: 'owner',
+      ADMIN_PASSWORD: 'OwnerPassword123',
+      // No SAFETY_OFFICER_* secrets bound yet
+    };
+
+    const call = (
+      path: string,
+      method = 'GET',
+      body?: unknown,
+      cookie?: string
+    ) =>
+      app.request(
+        path,
+        {
+          method,
+          headers: {
+            ...(cookie ? { Cookie: cookie } : {}),
+            ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          },
+          ...(body !== undefined && method !== 'GET'
+            ? { body: JSON.stringify(body) }
+            : {}),
+        },
+        env
+      );
+
+    const ownerLogin = await call('/api/auth/login', 'POST', {
+      username: 'owner',
+      password: 'OwnerPassword123',
+    });
+    const ownerCookie = ownerLogin.headers.get('set-cookie')!.split(';')[0];
+
+    const unconfiguredRes = await call(
+      '/api/admin/users',
+      'GET',
+      undefined,
+      ownerCookie
+    );
+    const unconfiguredJson = (await unconfiguredRes.json()) as {
+      safetyOfficerStatus: {
+        configured: boolean;
+        hasUsername: boolean;
+        hasPassword: boolean;
+        provisioned: boolean;
+        schemaMode: string;
+        usernameCollision: boolean;
+      };
+    };
+    expect(unconfiguredJson.safetyOfficerStatus).toEqual({
+      configured: false,
+      hasUsername: false,
+      hasPassword: false,
+      provisioned: false,
+      schemaMode: 'unprovisioned',
+      usernameCollision: false,
+    });
+
+    // Simulate username collision with Site Engineer username
+    env.SAFETY_OFFICER_USERNAME = 'owner';
+    env.SAFETY_OFFICER_PASSWORD = 'SecretPassword123!';
+    const collisionRes = await call(
+      '/api/admin/users',
+      'GET',
+      undefined,
+      ownerCookie
+    );
+    const collisionText = await collisionRes.text();
+    expect(collisionText).not.toContain('SecretPassword123!');
+    const collisionJson = JSON.parse(collisionText) as {
+      safetyOfficerStatus: { usernameCollision: boolean; configured: boolean };
+    };
+    expect(collisionJson.safetyOfficerStatus.configured).toBe(true);
+    expect(collisionJson.safetyOfficerStatus.usernameCollision).toBe(true);
+  });
 });

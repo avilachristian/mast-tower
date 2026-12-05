@@ -4,11 +4,15 @@ import { resolve } from 'node:path';
 import type { D1Database } from '../../worker/cloudflareTypes';
 
 /** Real SQLite transactions and JSON functions, exposed through D1's async API. */
-export function createTestD1() {
+export function createTestD1(options?: { maxMigration?: string }) {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec('PRAGMA foreign_keys = ON');
   for (const name of readdirSync(resolve('migrations'))
-    .filter((n) => n.endsWith('.sql'))
+    .filter(
+      (n) =>
+        n.endsWith('.sql') &&
+        (!options?.maxMigration || n <= options.maxMigration)
+    )
     .sort())
     sqlite.exec(readFileSync(resolve('migrations', name), 'utf8'));
   let queryCount = 0;

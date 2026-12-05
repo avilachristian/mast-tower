@@ -1,6 +1,13 @@
 import { Hono } from 'hono';
 import type { AdminSessionUser, Env, ProjectRow, AdminUserRow } from './types';
-import { hashPassword, sessionDto, sha256Hex } from './auth';
+import {
+  ensureSeededSafetyOfficerUser,
+  getSafetyOfficerConfigStatus,
+  hashPassword,
+  isSafetyOfficerRow,
+  sessionDto,
+  sha256Hex,
+} from './auth';
 import { auditStatement, diffRecords } from './audit';
 import {
   applyCommand,
@@ -63,16 +70,42 @@ export function accessRoutes(
     await next();
   });
   app.get('/users', async (c) => {
+    const config = getSafetyOfficerConfigStatus(c.env);
+    if (config.configured) {
+      await ensureSeededSafetyOfficerUser(c.env).catch(() => undefined);
+    }
     const rows = await c.env.DB.prepare(
       'SELECT * FROM admin_users ORDER BY created_at'
     ).all<AdminUserRow>();
     const users = await Promise.all(
       rows.results.map((r) => sessionDto(c.env, r))
     );
+    const configuredUsername =
+      c.env.SAFETY_OFFICER_USERNAME?.trim().toLowerCase() ?? '';
+    const safetyRow = rows.results.find((r) => isSafetyOfficerRow(r));
+    const collidingRow = configuredUsername
+      ? rows.results.find(
+          (r) =>
+            r.username.toLowerCase() === configuredUsername &&
+            !isSafetyOfficerRow(r)
+        )
+      : undefined;
+    const safetyOfficerStatus = {
+      configured: config.configured,
+      hasUsername: config.hasUsername,
+      hasPassword: config.hasPassword,
+      provisioned: Boolean(safetyRow),
+      schemaMode: !safetyRow
+        ? ('unprovisioned' as const)
+        : safetyRow.role === 'safety_officer'
+          ? ('native' as const)
+          : ('compat' as const),
+      usernameCollision: Boolean(collidingRow),
+    };
     const projects = await c.env.DB.prepare(
       'SELECT id, name FROM projects ORDER BY name'
     ).all<{ id: string; name: string }>();
-    return c.json({ users, projects: projects.results });
+    return c.json({ users, projects: projects.results, safetyOfficerStatus });
   });
   function permissions(v: unknown): StaffPermission[] {
     if (
@@ -194,7 +227,7 @@ export function accessRoutes(
     if (!row) throw new CommandError('Account not found.', 404);
     if (row.role === 'super_admin')
       throw new CommandError('The Site Engineer account is protected.', 403);
-    if (row.role === 'safety_officer')
+    if (isSafetyOfficerRow(row))
       throw new CommandError(
         'The Safety Officer account is managed via server secrets.',
         403
@@ -262,7 +295,7 @@ export function accessRoutes(
     if (!row) throw new CommandError('Account not found.', 404);
     if (row.role === 'super_admin')
       throw new CommandError('The Site Engineer account is protected.', 403);
-    if (row.role === 'safety_officer')
+    if (isSafetyOfficerRow(row))
       throw new CommandError(
         'The Safety Officer account password is managed via server secrets.',
         403
@@ -287,6 +320,12 @@ export function accessRoutes(
       c.env.DB.prepare('DELETE FROM admin_sessions WHERE user_id = ?').bind(id),
     ]);
     return c.json({ ok: true });
+  });
+  app.use('/staff/*', async (c, next) => {
+    if (c.get('adminUser')?.role === 'safety_officer') {
+      return c.json({ error: 'Staff workspace access required.' }, 403);
+    }
+    await next();
   });
   app.get('/staff/projects', async (c) => {
     const user = c.get('adminUser')!;
