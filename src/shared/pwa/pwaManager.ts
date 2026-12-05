@@ -341,7 +341,17 @@ export function registerPwaServiceWorker(): void {
     if (usePwaStore.getState().isUpdating) {
       reloadingForUpdate = true;
       window.location.reload();
+      return;
     }
+    void queryWorkerBuildInfo(navigator.serviceWorker.controller).then((info) => {
+      if (info) {
+        usePwaStore.setState({
+          currentBuild: { ...info, builtAt: APP_BUILD_TIME },
+          updateAvailable: false,
+          checkStatus: 'up_to_date',
+        });
+      }
+    });
   });
 
   void navigator.serviceWorker

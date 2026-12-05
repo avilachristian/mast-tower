@@ -11,8 +11,41 @@ export function getProjectStorageKey(projectId: string): string {
 const DB_NAME = 'mast-tower-report-db';
 const DB_VERSION = 1;
 const STORE_NAME = 'keyval';
+const IDB_OPERATION_TIMEOUT_MS = 2500;
 
 let dbPromise: Promise<IDBDatabase> | null = null;
+
+function withIdbTimeout<T>(
+  promise: Promise<T>,
+  label: string,
+  timeoutMs = IDB_OPERATION_TIMEOUT_MS,
+  onTimeout?: () => void
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      onTimeout?.();
+      reject(new Error(`IndexedDB timed out during ${label}.`));
+    }, timeoutMs);
+
+    promise.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
 
 export function isIndexedDbAvailable(): boolean {
   return typeof window !== 'undefined' && typeof window.indexedDB !== 'undefined';
@@ -24,7 +57,7 @@ function openDatabase(): Promise<IDBDatabase> {
   }
   if (dbPromise) return dbPromise;
 
-  dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
+  const rawOpen = new Promise<IDBDatabase>((resolve, reject) => {
     try {
       const request = window.indexedDB.open(DB_NAME, DB_VERSION);
       request.onupgradeneeded = () => {
@@ -55,25 +88,30 @@ function openDatabase(): Promise<IDBDatabase> {
     }
   });
 
+  dbPromise = withIdbTimeout(rawOpen, 'database open', IDB_OPERATION_TIMEOUT_MS, () => {
+    dbPromise = null;
+  });
+
   return dbPromise;
 }
 
 export async function idbGet<T = unknown>(key: string): Promise<T | undefined> {
   if (!isIndexedDbAvailable()) return undefined;
   const db = await openDatabase();
-  return new Promise<T | undefined>((resolve, reject) => {
+  const raw = new Promise<T | undefined>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readonly');
     const store = tx.objectStore(STORE_NAME);
     const req = store.get(key);
     req.onsuccess = () => resolve(req.result as T | undefined);
     req.onerror = () => reject(req.error ?? new Error(`IndexedDB get failed for "${key}".`));
   });
+  return withIdbTimeout(raw, `get("${key}")`);
 }
 
 export async function idbSet<T = unknown>(key: string, value: T): Promise<void> {
   if (!isIndexedDbAvailable()) return;
   const db = await openDatabase();
-  return new Promise<void>((resolve, reject) => {
+  const raw = new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     const store = tx.objectStore(STORE_NAME);
     store.put(value, key);
@@ -81,12 +119,13 @@ export async function idbSet<T = unknown>(key: string, value: T): Promise<void> 
     tx.onerror = () => reject(tx.error ?? new Error(`IndexedDB set failed for "${key}".`));
     tx.onabort = () => reject(tx.error ?? new Error(`IndexedDB transaction aborted for "${key}".`));
   });
+  return withIdbTimeout(raw, `set("${key}")`);
 }
 
 export async function idbDelete(key: string): Promise<void> {
   if (!isIndexedDbAvailable()) return;
   const db = await openDatabase();
-  return new Promise<void>((resolve, reject) => {
+  const raw = new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     const store = tx.objectStore(STORE_NAME);
     store.delete(key);
@@ -94,6 +133,7 @@ export async function idbDelete(key: string): Promise<void> {
     tx.onerror = () => reject(tx.error ?? new Error(`IndexedDB delete failed for "${key}".`));
     tx.onabort = () => reject(tx.error ?? new Error(`IndexedDB delete aborted for "${key}".`));
   });
+  return withIdbTimeout(raw, `delete("${key}")`);
 }
 
 /**

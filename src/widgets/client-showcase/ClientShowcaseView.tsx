@@ -230,16 +230,23 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
         const nextSig = `${list.map((p) => `${p.id}:${p.updatedAt}`).join('|')}::${avail.map((a) => `${a.id}:${a.slug}:${a.featured}`).join(',')}`;
         if (nextSig !== lastCachedSigRef.current) {
           lastCachedSigRef.current = nextSig;
-          await idbSet<CachedShowcaseSnapshot>(cacheKey, {
+          void idbSet<CachedShowcaseSnapshot>(cacheKey, {
             updatedAt: new Date().toISOString(),
             projects: list,
             availableProjects: avail,
-          });
+          }).catch(() => undefined);
         }
       } catch (err) {
-        const cached =
-          (await idbGet<CachedShowcaseSnapshot>(cacheKey)) ??
-          (slug ? await idbGet<CachedShowcaseSnapshot>(CLIENT_SHOWCASE_CACHE_KEY) : undefined);
+        let cached: CachedShowcaseSnapshot | undefined;
+        try {
+          cached =
+            (await idbGet<CachedShowcaseSnapshot>(cacheKey)) ??
+            (slug
+              ? await idbGet<CachedShowcaseSnapshot>(CLIENT_SHOWCASE_CACHE_KEY)
+              : undefined);
+        } catch {
+          cached = undefined;
+        }
         const cachedList = Array.isArray(cached?.projects) ? cached.projects : [];
         const matchedList =
           slug && cachedList.length > 0

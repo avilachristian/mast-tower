@@ -58,6 +58,18 @@ function getEdgeCache(options?: WorkerAppOptions): Cache | null {
   return cacheStorage?.default ?? null;
 }
 
+async function safeEdgeCacheMatch(
+  edgeCache: Cache | null,
+  cacheReq: Request
+): Promise<Response | undefined> {
+  if (!edgeCache) return undefined;
+  try {
+    return await edgeCache.match(cacheReq);
+  } catch {
+    return undefined;
+  }
+}
+
 function runInBackground(
   c: { executionCtx: { waitUntil(promise: Promise<unknown>): void } },
   task: Promise<unknown>
@@ -418,6 +430,18 @@ export function createWorkerApp(options?: WorkerAppOptions) {
   const app = new Hono<AppContext>();
   const edgeCache = getEdgeCache(options);
 
+  app.onError((err, c) => {
+    console.error('Unhandled Worker error:', err);
+    return c.json(
+      {
+        error: 'An unexpected server error occurred. Please try again.',
+        code: 'INTERNAL_ERROR',
+      },
+      500,
+      { 'Cache-Control': 'no-store' }
+    );
+  });
+
   app.get('/api/health', (c) =>
     c.json({ ok: true, timestamp: new Date().toISOString() })
   );
@@ -433,7 +457,7 @@ export function createWorkerApp(options?: WorkerAppOptions) {
     const ifNoneMatch = c.req.header('If-None-Match');
 
     if (edgeCache) {
-      const cached = await edgeCache.match(cacheReq);
+      const cached = await safeEdgeCacheMatch(edgeCache, cacheReq);
       if (cached) {
         const cachedEtag = cached.headers.get('ETag');
         if (cachedEtag && matchesIfNoneMatch(ifNoneMatch, cachedEtag)) {
@@ -525,7 +549,7 @@ export function createWorkerApp(options?: WorkerAppOptions) {
     const ifNoneMatch = c.req.header('If-None-Match');
 
     if (edgeCache) {
-      const cached = await edgeCache.match(cacheReq);
+      const cached = await safeEdgeCacheMatch(edgeCache, cacheReq);
       if (cached) {
         const cachedEtag = cached.headers.get('ETag');
         if (cachedEtag && matchesIfNoneMatch(ifNoneMatch, cachedEtag)) {
@@ -655,7 +679,7 @@ export function createWorkerApp(options?: WorkerAppOptions) {
     const cacheReq = buildCanonicalCacheRequest(c.req.url);
 
     if (edgeCache) {
-      const cached = await edgeCache.match(cacheReq);
+      const cached = await safeEdgeCacheMatch(edgeCache, cacheReq);
       if (cached) {
         const cachedEtag = cached.headers.get('ETag');
         if (cachedEtag && matchesIfNoneMatch(ifNoneMatch, cachedEtag)) {
@@ -2079,6 +2103,17 @@ export function createWorkerApp(options?: WorkerAppOptions) {
     const storage = await getR2StorageStatus(c.env);
     return c.json({ deleted: deletedCount > 0, storage });
   });
+
+  // ---------------------------------------------------------------------------
+  // Unmatched API Fallback (never return SPA index.html for /api/* paths)
+  // ---------------------------------------------------------------------------
+  app.all('/api/*', (c) =>
+    c.json(
+      { error: 'API endpoint not found.', code: 'NOT_FOUND' },
+      404,
+      { 'Cache-Control': 'no-store' }
+    )
+  );
 
   // ---------------------------------------------------------------------------
   // Fallback to Static SPA Assets

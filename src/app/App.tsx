@@ -1,6 +1,10 @@
 import { clearOwnerSyncMemory } from '@/shared/storage/cloudSync';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useAppRoute } from '@/shared/lib/router';
+import {
+  forceRefreshAppCache,
+  lazyWithRecovery,
+} from '@/shared/pwa/bundleRecovery';
 import { useAuthStore } from '@/shared/state/authStore';
 import {
   useProjectStore,
@@ -11,27 +15,30 @@ import { AppDialogModal } from '@/widgets/common/AppDialogModal';
 import { AppErrorBoundary } from '@/widgets/common/AppErrorBoundary';
 import { ToastBanner } from '@/widgets/common/ToastBanner';
 
-const ClientShowcaseView = lazy(() =>
+const OWNER_HYDRATION_TIMEOUT_MS = 3000;
+const STUCK_SPINNER_HINT_DELAY_MS = 8000;
+
+const ClientShowcaseView = lazyWithRecovery(() =>
   import('@/widgets/client-showcase/ClientShowcaseView').then((m) => ({
     default: m.ClientShowcaseView,
   }))
 );
-const AdminLoginView = lazy(() =>
+const AdminLoginView = lazyWithRecovery(() =>
   import('@/widgets/auth/AdminLoginView').then((m) => ({
     default: m.AdminLoginView,
   }))
 );
-const AdminWorkspace = lazy(() =>
+const AdminWorkspace = lazyWithRecovery(() =>
   import('./AdminWorkspace').then((m) => ({
     default: m.AdminWorkspace,
   }))
 );
 
-const StaffWorkspace = lazy(() =>
+const StaffWorkspace = lazyWithRecovery(() =>
   import('./StaffWorkspace').then((m) => ({ default: m.StaffWorkspace }))
 );
 
-const SafetyOfficerWorkspace = lazy(() =>
+const SafetyOfficerWorkspace = lazyWithRecovery(() =>
   import('./SafetyOfficerWorkspace').then((m) => ({
     default: m.SafetyOfficerWorkspace,
   }))
@@ -41,14 +48,21 @@ function OwnerWorkspace() {
   const [ready, setReady] = useState(false);
   useEffect(() => {
     let live = true;
+    const timeoutId = window.setTimeout(() => {
+      if (live) setReady(true);
+    }, OWNER_HYDRATION_TIMEOUT_MS);
+
     void useProjectStore
       .getState()
       .hydrateFromStorage()
-      .then(() => {
+      .catch(() => undefined)
+      .finally(() => {
+        window.clearTimeout(timeoutId);
         if (live) setReady(true);
       });
     return () => {
       live = false;
+      window.clearTimeout(timeoutId);
       clearOwnerWorkspaceMemory();
       clearOwnerSyncMemory();
     };
@@ -61,11 +75,39 @@ function OwnerWorkspace() {
 }
 
 function RouteLoadingFallback({ label }: { label: string }) {
+  const [slowLoad, setSlowLoad] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSlowLoad(true);
+    }, STUCK_SPINNER_HINT_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   return (
     <div className="min-h-dvh bg-slate-50 flex items-center justify-center p-6">
-      <div className="rounded-2xl border border-slate-200 bg-white px-8 py-6 text-center space-y-2.5 shadow-xs">
+      <div className="rounded-2xl border border-slate-200 bg-white px-8 py-6 text-center space-y-2.5 shadow-xs max-w-sm w-full">
         <div className="w-8 h-8 rounded-full border-2 border-sky-600 border-t-transparent animate-spin mx-auto" />
         <div className="text-xs font-semibold text-slate-600">{label}</div>
+        {slowLoad && (
+          <div className="pt-2 border-t border-slate-100 space-y-2">
+            <p className="text-[11px] text-slate-500">
+              Taking longer than expected? A cached app update may need a clean reload.
+            </p>
+            <button
+              type="button"
+              disabled={refreshing}
+              onClick={() => {
+                setRefreshing(true);
+                void forceRefreshAppCache();
+              }}
+              className="w-full px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white text-xs font-semibold transition cursor-pointer"
+            >
+              {refreshing ? 'Refreshing App Cache...' : 'Refresh & Clear App Cache'}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

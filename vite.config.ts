@@ -4,6 +4,10 @@ import tailwindcss from '@tailwindcss/vite';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  buildServiceWorkerSource,
+  selectCorePrecacheUrls,
+} from './src/shared/pwa/swBuilder';
 
 const packageJson = JSON.parse(
   fs.readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf8')
@@ -25,6 +29,7 @@ function collectFilesRecursively(dir: string, rootDir = dir): string[] {
       if (
         rel !== 'sw.js' &&
         rel !== 'version.json' &&
+        rel !== '_headers' &&
         !rel.endsWith('.map') &&
         !rel.endsWith('.woff') &&
         !rel.startsWith('models/')
@@ -38,7 +43,8 @@ function collectFilesRecursively(dir: string, rootDir = dir): string[] {
 
 /**
  * Zero-dependency Vite build plugin that emits a versioned offline Service Worker
- * (`dist/sw.js`) precaching every emitted bundle asset plus `dist/version.json`.
+ * (`dist/sw.js`) with lightweight core-shell precaching, strict MIME validation
+ * against SPA HTML fallback poisoning, plus `dist/version.json`.
  */
 function pwaOfflinePlugin(): Plugin {
   let outDir = path.resolve(import.meta.dirname, 'dist');
@@ -57,169 +63,17 @@ function pwaOfflinePlugin(): Plugin {
         hash.update(fs.readFileSync(path.join(outDir, rel)));
       }
       const buildId = hash.digest('hex').slice(0, 12);
-      const precacheUrls = relativeFiles.map((rel) =>
-        rel === 'index.html' ? '/' : encodeURI(`/${rel}`)
-      );
+      const indexHtmlPath = path.join(outDir, 'index.html');
+      const indexHtml = fs.existsSync(indexHtmlPath)
+        ? fs.readFileSync(indexHtmlPath, 'utf8')
+        : '';
+      const precacheUrls = selectCorePrecacheUrls(relativeFiles, indexHtml);
 
-      const swSource = `/* Auto-generated offline service worker for Mast Tower */
-const CACHE_PREFIX = 'mast2-pwa-';
-const CACHE_NAME = '${'mast2-pwa-'}' + '${buildId}';
-const IMAGE_CACHE_NAME = 'mast2-images-v1';
-const MODEL_CACHE_NAME = 'mast2-models-v1';
-const MAX_IMAGE_CACHE_ENTRIES = 120;
-const APP_VERSION = '${APP_VERSION}';
-const BUILD_ID = '${buildId}';
-const PRECACHE_URLS = ${JSON.stringify(precacheUrls, null, 2)};
-
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      await Promise.all(
-        PRECACHE_URLS.map(async (url) => {
-          const response = await fetch(new Request(url, { cache: 'reload' }));
-          if (!response.ok) {
-            throw new Error('Failed to precache ' + url + ' (' + response.status + ')');
-          }
-          const cleanResponse = response.redirected
-            ? new Response(response.body, {
-                status: response.status,
-                statusText: response.statusText,
-                headers: response.headers,
-              })
-            : response;
-          await cache.put(url, cleanResponse);
-        })
-      );
-    })
-  );
-});
-
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(
-          keys
-            .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
-            .map((key) => caches.delete(key))
-        )
-      )
-      .then(() => self.clients.claim())
-  );
-});
-
-self.addEventListener('message', (event) => {
-  const data = event.data;
-  if (!data) return;
-  if (data.type === 'SKIP_WAITING') {
-    self.skipWaiting();
-  } else if (data.type === 'GET_VERSION' && event.ports && event.ports[0]) {
-    event.ports[0].postMessage({ version: APP_VERSION, buildId: BUILD_ID });
-  }
-});
-
-self.addEventListener('fetch', (event) => {
-  const request = event.request;
-  if (request.method !== 'GET') return;
-
-  const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return;
-
-  // Never intercept update-check or live auth/admin/client API endpoints with cached assets.
-  if (url.pathname === '/sw.js' || url.pathname === '/version.json') {
-    return;
-  }
-
-  if (url.pathname.startsWith('/api/images/')) {
-    event.respondWith(
-      caches.open(IMAGE_CACHE_NAME).then(async (cache) => {
-        const cached = await cache.match(request);
-        if (cached) return cached;
-        try {
-          const networkResponse = await fetch(request);
-          if (networkResponse.ok) {
-            await cache.put(request, networkResponse.clone());
-            const keys = await cache.keys();
-            if (keys.length > MAX_IMAGE_CACHE_ENTRIES) {
-              await Promise.all(
-                keys
-                  .slice(0, keys.length - MAX_IMAGE_CACHE_ENTRIES)
-                  .map((key) => cache.delete(key))
-              );
-            }
-          }
-          return networkResponse;
-        } catch {
-          return new Response('Offline', { status: 504, statusText: 'Offline' });
-        }
-      })
-    );
-    return;
-  }
-
-  if (url.pathname.startsWith('/api/')) {
-    return;
-  }
-
-  if (url.pathname.startsWith('/models/')) {
-    event.respondWith(
-      caches.open(MODEL_CACHE_NAME).then(async (cache) => {
-        const cached = await cache.match(request);
-        if (cached) return cached;
-        try {
-          const networkResponse = await fetch(request);
-          if (networkResponse.ok && networkResponse.type === 'basic') {
-            await cache.put(request, networkResponse.clone());
-          }
-          return networkResponse;
-        } catch {
-          return new Response('Offline', { status: 504, statusText: 'Offline' });
-        }
-      })
-    );
-    return;
-  }
-
-  if (request.mode === 'navigate') {
-    event.respondWith(
-      caches.open(CACHE_NAME).then(async (cache) => {
-        try {
-          const networkResponse = await fetch(request);
-          if (networkResponse.ok && !networkResponse.redirected) {
-            await cache.put('/', networkResponse.clone());
-          }
-          return networkResponse;
-        } catch {
-          const cachedIndex = await cache.match('/');
-          if (cachedIndex) return cachedIndex;
-          return new Response('Offline — open the app once while online to finish caching.', {
-            status: 503,
-            headers: { 'Content-Type': 'text/plain; charset=utf-8' },
-          });
-        }
-      })
-    );
-    return;
-  }
-
-  event.respondWith(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      const cached = await cache.match(request);
-      if (cached) return cached;
-      try {
-        const networkResponse = await fetch(request);
-        if (networkResponse.ok && networkResponse.type === 'basic') {
-          cache.put(request, networkResponse.clone());
-        }
-        return networkResponse;
-      } catch {
-        return new Response('', { status: 504, statusText: 'Offline' });
-      }
-    })
-  );
-});
-`;
+      const swSource = buildServiceWorkerSource({
+        appVersion: APP_VERSION,
+        buildId,
+        precacheUrls,
+      });
 
       fs.writeFileSync(path.join(outDir, 'sw.js'), swSource, 'utf8');
       fs.writeFileSync(

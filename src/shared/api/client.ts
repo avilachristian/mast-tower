@@ -49,39 +49,98 @@ export class R2StorageBlockedError extends ApiError {
   }
 }
 
+export const DEFAULT_API_TIMEOUT_MS = 15_000;
+export const UPLOAD_API_TIMEOUT_MS = 60_000;
+
+export interface RequestJsonInit extends RequestInit {
+  timeoutMs?: number;
+}
+
 export async function requestJson<T>(
   input: string,
-  init: RequestInit = {}
+  init: RequestJsonInit = {}
 ): Promise<T> {
   const requestEpoch = currentSessionEpoch();
-  const headers = new Headers(init.headers);
+  const { timeoutMs = DEFAULT_API_TIMEOUT_MS, signal: callerSignal, ...fetchInit } = init;
+  const headers = new Headers(fetchInit.headers);
   if (
-    init.body &&
-    !(init.body instanceof FormData) &&
+    fetchInit.body &&
+    !(fetchInit.body instanceof FormData) &&
     !headers.has('Content-Type')
   ) {
     headers.set('Content-Type', 'application/json');
   }
 
-  const res = await fetch(input, {
-    ...init,
-    cache: init.cache ?? 'no-store',
-    credentials: 'include',
-    headers,
-  });
+  const controller =
+    typeof AbortController !== 'undefined' && timeoutMs > 0
+      ? new AbortController()
+      : null;
+  let timedOut = false;
+  let timeoutId: ReturnType<typeof setTimeout> | null = null;
+  const onCallerAbort = () => {
+    controller?.abort(callerSignal?.reason);
+  };
 
-  const text = await res.text();
+  if (controller) {
+    if (callerSignal?.aborted) {
+      controller.abort(callerSignal.reason);
+    } else if (callerSignal) {
+      callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+    }
+    timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+  }
+
+  let res: Response;
+  let text: string;
+  try {
+    res = await fetch(input, {
+      ...fetchInit,
+      cache: fetchInit.cache ?? 'no-store',
+      credentials: 'include',
+      headers,
+      signal: controller ? controller.signal : callerSignal,
+    });
+    text = await res.text();
+  } catch (err) {
+    if (timedOut) {
+      throw new ApiError(
+        408,
+        'REQUEST_TIMEOUT',
+        'The server took too long to respond. Please check your connection and try again.'
+      );
+    }
+    throw err;
+  } finally {
+    if (timeoutId !== null) clearTimeout(timeoutId);
+    if (callerSignal && controller) {
+      callerSignal.removeEventListener('abort', onCallerAbort);
+    }
+  }
+
   if (requestEpoch !== currentSessionEpoch())
     throw new ApiError(
       409,
       'SESSION_CHANGED',
       'The signed-in account changed. Please retry in the current session.'
     );
+
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const trimmedText = text.trim();
   let data: Record<string, unknown> = {};
-  if (text) {
+  let parsedOk = true;
+  if (trimmedText) {
     try {
-      data = JSON.parse(text) as Record<string, unknown>;
+      const parsed = JSON.parse(trimmedText) as unknown;
+      if (parsed && typeof parsed === 'object') {
+        data = parsed as Record<string, unknown>;
+      } else {
+        parsedOk = false;
+      }
     } catch {
+      parsedOk = false;
       data = {};
     }
   }
@@ -103,6 +162,17 @@ export async function requestJson<T>(
     }
 
     throw new ApiError(res.status, code, message, data);
+  }
+
+  const looksLikeHtml =
+    contentType.includes('text/html') ||
+    /^<!doctype html|^<html[\s>]/i.test(trimmedText);
+  if (looksLikeHtml || (trimmedText.length > 0 && !parsedOk)) {
+    throw new ApiError(
+      502,
+      'INVALID_API_RESPONSE',
+      'The API server returned an unexpected response instead of JSON. Please reload or verify Cloudflare API routing.'
+    );
   }
 
   return data as T;
@@ -292,6 +362,7 @@ export const apiClient = {
     }>('/api/admin/safety/images/upload', {
       method: 'POST',
       body: formData,
+      timeoutMs: UPLOAD_API_TIMEOUT_MS,
     });
   },
 
@@ -320,6 +391,7 @@ export const apiClient = {
     }>('/api/admin/images/upload', {
       method: 'POST',
       body: formData,
+      timeoutMs: UPLOAD_API_TIMEOUT_MS,
     });
   },
 };
