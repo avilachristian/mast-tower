@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Layers, Package } from 'lucide-react';
+import { Layers, Package, Trees } from 'lucide-react';
 import type {
   MastProjectState,
   WeeklyProgressReportEntry,
 } from '@/entities/project/types';
 import {
   formatWeekRangeLabel,
+  normalizeWeeklyLogHaulingItems,
   sortWeeklyReportsNewestFirst,
 } from '@/entities/project/weeklyReport';
 import {
@@ -36,20 +37,32 @@ export function WeeklyProgressReportPrintModal({
   const [showMaterialDelivery, setShowMaterialDelivery] = useState<boolean>(
     () => report.showMaterialDeliveryOnPrint !== false
   );
+  const [showLogHauling, setShowLogHauling] = useState<boolean>(
+    () => report.showLogHaulingOnPrint !== false
+  );
   const [showIndividualFoundationStatus, setShowIndividualFoundationStatus] =
     useState<boolean>(() => report.showIndividualFoundationStatusOnPrint !== false);
 
   useEffect(() => {
     setShowMaterialDelivery(report.showMaterialDeliveryOnPrint !== false);
+    setShowLogHauling(report.showLogHaulingOnPrint !== false);
     setShowIndividualFoundationStatus(
       report.showIndividualFoundationStatusOnPrint !== false
     );
   }, [
     report.id,
     report.showMaterialDeliveryOnPrint,
+    report.showLogHaulingOnPrint,
     report.showIndividualFoundationStatusOnPrint,
     open,
   ]);
+
+  const hasLogHaulingData = useMemo(
+    () =>
+      normalizeWeeklyLogHaulingItems(report.logHaulingItems).length > 0 ||
+      Boolean(report.logHaulingNotes?.trim()),
+    [report.logHaulingItems, report.logHaulingNotes]
+  );
 
   const sortedReports = useMemo(
     () => sortWeeklyReportsNewestFirst(project.weeklyReports),
@@ -114,6 +127,18 @@ export function WeeklyProgressReportPrintModal({
         <Package className="w-3.5 h-3.5 text-sky-600 shrink-0" />
         <span>Material Delivery</span>
       </label>
+      {hasLogHaulingData && (
+        <label className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={showLogHauling}
+            onChange={(e) => setShowLogHauling(e.target.checked)}
+            className="w-3.5 h-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+          />
+          <Trees className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+          <span>Log Hauling</span>
+        </label>
+      )}
     </div>
   );
 
@@ -147,6 +172,7 @@ export function WeeklyProgressReportPrintModal({
                 report={report}
                 clientSafe={clientSafe}
                 showMaterialDelivery={showMaterialDelivery}
+                showLogHauling={showLogHauling}
                 showIndividualFoundationStatus={showIndividualFoundationStatus}
               />
             </div>

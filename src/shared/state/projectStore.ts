@@ -101,8 +101,11 @@ import type {
   WeeklyProgressReportEntry,
 } from '@/entities/project/types';
 import {
+  normalizeWeeklyDelayItems,
+  normalizeWeeklyLogHaulingItems,
   resolveWeekStartDay,
   sortWeeklyReportsNewestFirst,
+  syncFoundationMaterialItemsWithCentralPool,
 } from '@/entities/project/weeklyReport';
 
 const LEGACY_BOILERPLATE_NOTES = new Set([
@@ -2197,6 +2200,29 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     addWeeklyReport: (entry) => {
       const id = `wk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
       const now = new Date().toISOString();
+      const normalizedPool = (entry.centralMaterialPool ?? []).map((p) => ({
+        ...p,
+        materialName: p.materialName.trim(),
+        unit: p.unit?.trim() || undefined,
+        estimatedRequiredQty: Math.max(0, Number(p.estimatedRequiredQty) || 0),
+        stockyardQty: Math.max(0, Number(p.stockyardQty) || 0),
+        siteQty: Math.max(0, Number(p.siteQty) || 0),
+        remarks: p.remarks?.trim() || undefined,
+      }));
+      const normalizedMaterials = syncFoundationMaterialItemsWithCentralPool(
+        (entry.materialDeliveryItems ?? []).map((m) => ({
+          ...m,
+          foundationId: m.foundationId?.trim() || undefined,
+          sourceMaterialId: m.sourceMaterialId?.trim() || undefined,
+          materialName: m.materialName.trim(),
+          unit: m.unit?.trim() || undefined,
+          estimatedRequiredQty: Math.max(0, Number(m.estimatedRequiredQty) || 0),
+          stockyardQty: Math.max(0, Number(m.stockyardQty) || 0),
+          siteQty: Math.max(0, Number(m.siteQty) || 0),
+          remarks: m.remarks?.trim() || undefined,
+        })),
+        normalizedPool
+      );
       const record: WeeklyProgressReportEntry = {
         ...entry,
         id,
@@ -2204,6 +2230,9 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         extendToSunday: Boolean(entry.extendToSunday),
         materialDeliveryNotes: entry.materialDeliveryNotes?.trim() || undefined,
         showMaterialDeliveryOnPrint: entry.showMaterialDeliveryOnPrint !== false,
+        logHaulingItems: normalizeWeeklyLogHaulingItems(entry.logHaulingItems),
+        logHaulingNotes: entry.logHaulingNotes?.trim() || undefined,
+        showLogHaulingOnPrint: entry.showLogHaulingOnPrint !== false,
         showIndividualFoundationStatusOnPrint:
           entry.showIndividualFoundationStatusOnPrint !== false,
         nextWeekPlanDays: (entry.nextWeekPlanDays ?? [])
@@ -2222,26 +2251,9 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           description: a.description.trim(),
           remarks: a.remarks?.trim() || undefined,
         })),
-        centralMaterialPool: (entry.centralMaterialPool ?? []).map((p) => ({
-          ...p,
-          materialName: p.materialName.trim(),
-          unit: p.unit?.trim() || undefined,
-          estimatedRequiredQty: Math.max(0, Number(p.estimatedRequiredQty) || 0),
-          stockyardQty: Math.max(0, Number(p.stockyardQty) || 0),
-          siteQty: Math.max(0, Number(p.siteQty) || 0),
-          remarks: p.remarks?.trim() || undefined,
-        })),
-        materialDeliveryItems: (entry.materialDeliveryItems ?? []).map((m) => ({
-          ...m,
-          foundationId: m.foundationId?.trim() || undefined,
-          sourceMaterialId: m.sourceMaterialId?.trim() || undefined,
-          materialName: m.materialName.trim(),
-          unit: m.unit?.trim() || undefined,
-          estimatedRequiredQty: Math.max(0, Number(m.estimatedRequiredQty) || 0),
-          stockyardQty: Math.max(0, Number(m.stockyardQty) || 0),
-          siteQty: Math.max(0, Number(m.siteQty) || 0),
-          remarks: m.remarks?.trim() || undefined,
-        })),
+        delayItems: normalizeWeeklyDelayItems(entry.delayItems),
+        centralMaterialPool: normalizedPool,
+        materialDeliveryItems: normalizedMaterials,
         documentationItems: (entry.documentationItems ?? []).map((d) => ({
           ...d,
           date: d.date?.trim() || undefined,
@@ -2275,6 +2287,47 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         const weeklyReports = sortWeeklyReportsNewestFirst(
           existing.map((report) => {
             if (report.id !== id) return report;
+            const nextCentralPool =
+              patch.centralMaterialPool !== undefined
+                ? patch.centralMaterialPool.map((p) => ({
+                    ...p,
+                    materialName: p.materialName.trim(),
+                    unit: p.unit?.trim() || undefined,
+                    estimatedRequiredQty: Math.max(
+                      0,
+                      Number(p.estimatedRequiredQty) || 0
+                    ),
+                    stockyardQty: Math.max(0, Number(p.stockyardQty) || 0),
+                    siteQty: Math.max(0, Number(p.siteQty) || 0),
+                    remarks: p.remarks?.trim() || undefined,
+                  }))
+                : report.centralMaterialPool;
+            const rawMaterials =
+              patch.materialDeliveryItems !== undefined
+                ? patch.materialDeliveryItems.map((m) => ({
+                    ...m,
+                    foundationId: m.foundationId?.trim() || undefined,
+                    sourceMaterialId: m.sourceMaterialId?.trim() || undefined,
+                    materialName: m.materialName.trim(),
+                    unit: m.unit?.trim() || undefined,
+                    estimatedRequiredQty: Math.max(
+                      0,
+                      Number(m.estimatedRequiredQty) || 0
+                    ),
+                    stockyardQty: Math.max(0, Number(m.stockyardQty) || 0),
+                    siteQty: Math.max(0, Number(m.siteQty) || 0),
+                    remarks: m.remarks?.trim() || undefined,
+                  }))
+                : report.materialDeliveryItems;
+            const syncedMaterials =
+              patch.materialDeliveryItems !== undefined ||
+              patch.centralMaterialPool !== undefined
+                ? syncFoundationMaterialItemsWithCentralPool(
+                    rawMaterials,
+                    nextCentralPool
+                  )
+                : undefined;
+
             return {
               ...report,
               ...patch,
@@ -2285,6 +2338,19 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
                 ? {
                     materialDeliveryNotes:
                       patch.materialDeliveryNotes?.trim() || undefined,
+                  }
+                : {}),
+              ...(patch.logHaulingNotes !== undefined
+                ? {
+                    logHaulingNotes:
+                      patch.logHaulingNotes?.trim() || undefined,
+                  }
+                : {}),
+              ...(patch.logHaulingItems !== undefined
+                ? {
+                    logHaulingItems: normalizeWeeklyLogHaulingItems(
+                      patch.logHaulingItems
+                    ),
                   }
                 : {}),
               ...(patch.nextWeekPlanDays !== undefined
@@ -2311,35 +2377,19 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
                     })),
                   }
                 : {}),
-              ...(patch.centralMaterialPool !== undefined
+              ...(patch.delayItems !== undefined
                 ? {
-                    centralMaterialPool: patch.centralMaterialPool.map((p) => ({
-                      ...p,
-                      materialName: p.materialName.trim(),
-                      unit: p.unit?.trim() || undefined,
-                      estimatedRequiredQty: Math.max(
-                        0,
-                        Number(p.estimatedRequiredQty) || 0
-                      ),
-                      stockyardQty: Math.max(0, Number(p.stockyardQty) || 0),
-                      siteQty: Math.max(0, Number(p.siteQty) || 0),
-                      remarks: p.remarks?.trim() || undefined,
-                    })),
+                    delayItems: normalizeWeeklyDelayItems(patch.delayItems),
                   }
                 : {}),
-              ...(patch.materialDeliveryItems !== undefined
+              ...(patch.centralMaterialPool !== undefined
                 ? {
-                    materialDeliveryItems: patch.materialDeliveryItems.map((m) => ({
-                      ...m,
-                      foundationId: m.foundationId?.trim() || undefined,
-                      sourceMaterialId: m.sourceMaterialId?.trim() || undefined,
-                      materialName: m.materialName.trim(),
-                      unit: m.unit?.trim() || undefined,
-                      estimatedRequiredQty: Math.max(0, Number(m.estimatedRequiredQty) || 0),
-                      stockyardQty: Math.max(0, Number(m.stockyardQty) || 0),
-                      siteQty: Math.max(0, Number(m.siteQty) || 0),
-                      remarks: m.remarks?.trim() || undefined,
-                    })),
+                    centralMaterialPool: nextCentralPool,
+                  }
+                : {}),
+              ...(syncedMaterials !== undefined
+                ? {
+                    materialDeliveryItems: syncedMaterials,
                   }
                 : {}),
               ...(patch.documentationItems !== undefined

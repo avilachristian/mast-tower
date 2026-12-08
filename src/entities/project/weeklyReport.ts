@@ -10,7 +10,10 @@ import type {
   WeeklyReportActivityItem,
   WeeklyReportActivityStatus,
   WeeklyReportCentralMaterialPoolItem,
+  WeeklyReportDelayCategory,
+  WeeklyReportDelayItem,
   WeeklyReportDocumentationItem,
+  WeeklyReportLogHaulingItem,
   WeeklyReportLookaheadDay,
   WeeklyReportMaterialDeliveryItem,
 } from './types';
@@ -20,6 +23,17 @@ export const WEEKLY_ACTIVITY_STATUS_OPTIONS: readonly WeeklyReportActivityStatus
   'Ongoing',
   'Pending',
   'Delayed',
+];
+
+export const WEEKLY_DELAY_CATEGORY_OPTIONS: readonly WeeklyReportDelayCategory[] = [
+  'Weather',
+  'Materials',
+  'Manpower',
+  'Equipment',
+  'Site Access / Logistics',
+  'Permit / Client / ROW',
+  'Technical / Design',
+  'Safety / Other',
 ];
 
 export const WEEK_START_DAY_OPTIONS: readonly {
@@ -656,6 +670,56 @@ export function findMatchingCentralPoolItem(
   return familyMatches.length === 1 ? familyMatches[0] : undefined;
 }
 
+/**
+ * Resolves the canonical display name for a foundation material row, preferring
+ * the linked/matched Central Sitewide Material Pool name (e.g. "Sand" instead of
+ * a stale Standard Set label like "Washed Sand") so editor, totals, and printed
+ * PDF reports stay strictly consistent with the Central Pool.
+ */
+export function resolveWeeklyMaterialDisplayName(
+  item: Pick<
+    WeeklyReportMaterialDeliveryItem,
+    'foundationId' | 'sourceMaterialId' | 'materialName'
+  >,
+  pool: readonly WeeklyReportCentralMaterialPoolItem[] | undefined
+): string {
+  if ((item.foundationId?.trim() || item.sourceMaterialId?.trim()) && pool?.length) {
+    const matched = findMatchingCentralPoolItem(item, pool);
+    if (matched?.materialName.trim()) {
+      return matched.materialName.trim();
+    }
+  }
+  return item.materialName.trim() || 'Material Item';
+}
+
+/**
+ * Synchronizes foundation-scoped (and explicitly linked) material rows so their
+ * sourceMaterialId, materialName, and fallback unit match their Central Sitewide
+ * Material Pool item. Non-pooled custom rows are left untouched.
+ */
+export function syncFoundationMaterialItemsWithCentralPool(
+  items: readonly WeeklyReportMaterialDeliveryItem[] | undefined,
+  pool: readonly WeeklyReportCentralMaterialPoolItem[] | undefined
+): WeeklyReportMaterialDeliveryItem[] {
+  if (!items || items.length === 0) return [];
+  if (!pool || pool.length === 0) return items.map((m) => ({ ...m }));
+
+  return items.map((item) => {
+    if (!item.foundationId?.trim() && !item.sourceMaterialId?.trim()) {
+      return { ...item };
+    }
+    const matched = findMatchingCentralPoolItem(item, pool);
+    if (!matched) return { ...item };
+    const poolName = matched.materialName.trim();
+    return {
+      ...item,
+      sourceMaterialId: matched.id,
+      materialName: poolName || item.materialName,
+      unit: matched.unit?.trim() || item.unit,
+    };
+  });
+}
+
 export interface CentralMaterialPoolBalance {
   poolItem: WeeklyReportCentralMaterialPoolItem;
   totalSiteQty: number;
@@ -821,7 +885,8 @@ export function allocateMaterialFromCentralPool(
       ? {
           ...row,
           sourceMaterialId: matched.id,
-          unit: row.unit?.trim() ? row.unit : matched.unit || row.unit,
+          materialName: matched.materialName.trim() || row.materialName,
+          unit: matched.unit?.trim() || row.unit,
           siteQty: nextSiteQty,
         }
       : row
@@ -902,15 +967,18 @@ export function allocateFoundationFromCentralPool(
 /**
  * Generates standard foundation materials (Cement, Sand, Gravel, Rebars) pre-populated
  * with engineering estimated required quantities for a specific foundation.
+ * When a Central Sitewide Material Pool is supplied, each matching standard item
+ * automatically adopts the Central Pool's exact name, unit, and sourceMaterialId.
  */
 export function buildFoundationStandardMaterials(
-  foundation: Pick<FoundationRecord, 'id' | 'type' | 'customSpecs'>
+  foundation: Pick<FoundationRecord, 'id' | 'type' | 'customSpecs'>,
+  centralPool?: readonly WeeklyReportCentralMaterialPoolItem[]
 ): WeeklyReportMaterialDeliveryItem[] {
   const spec = resolveFoundationSpec(foundation.type, foundation.customSpecs);
   const stamp = Date.now().toString(36);
   const totalRebars = spec.rebarM02Count + spec.rebarM26Count;
 
-  return [
+  const baseItems: WeeklyReportMaterialDeliveryItem[] = [
     {
       id: `wmat-${foundation.id}-cement-${stamp}`,
       foundationId: foundation.id,
@@ -952,6 +1020,10 @@ export function buildFoundationStandardMaterials(
       remarks: '',
     },
   ];
+
+  return centralPool && centralPool.length > 0
+    ? syncFoundationMaterialItemsWithCentralPool(baseItems, centralPool)
+    : baseItems;
 }
 
 export interface WeeklyFoundationMaterialGroup {
@@ -1269,6 +1341,14 @@ export function createDefaultWeeklyReportDraft(
     ? cloneWeeklyReportMaterialConfiguration(precedingWithMaterials)
     : null;
 
+  const precedingWithLogHauling = findPrecedingWeeklyReportWithLogHauling(
+    project.weeklyReports,
+    { beforeWeekNumber: weekNumber }
+  );
+  const carriedLogHauling = precedingWithLogHauling
+    ? cloneWeeklyReportLogHaulingConfiguration(precedingWithLogHauling)
+    : null;
+
   return {
     weekNumber,
     title: `Week ${weekNumber} Progress Report`,
@@ -1281,11 +1361,15 @@ export function createDefaultWeeklyReportDraft(
     nextWeekPlan: '',
     nextWeekPlanDays: [],
     activities: [],
+    delayItems: [],
     centralMaterialPool: carriedMaterials?.centralMaterialPool ?? [],
     materialDeliveryItems: carriedMaterials?.materialDeliveryItems ?? [],
     materialDeliveryNotes: '',
     showMaterialDeliveryOnPrint:
       carriedMaterials?.showMaterialDeliveryOnPrint ?? true,
+    logHaulingItems: carriedLogHauling?.logHaulingItems ?? [],
+    logHaulingNotes: '',
+    showLogHaulingOnPrint: carriedLogHauling?.showLogHaulingOnPrint ?? true,
     showIndividualFoundationStatusOnPrint:
       carriedMaterials?.showIndividualFoundationStatusOnPrint ?? true,
     documentationItems: [],
@@ -1295,11 +1379,26 @@ export function createDefaultWeeklyReportDraft(
 export interface ImportedDailyLogsWeeklyBundle {
   matchedLogCount: number;
   activities: WeeklyReportActivityItem[];
+  delayItems: WeeklyReportDelayItem[];
   documentationItems: WeeklyReportDocumentationItem[];
 }
 
+function isBlankDelayPlaceholder(text: string): boolean {
+  const normalized = text.trim().toLowerCase();
+  return (
+    normalized.length === 0 ||
+    normalized === 'none' ||
+    normalized === 'n/a' ||
+    normalized === 'na' ||
+    normalized === 'nil' ||
+    normalized === '-' ||
+    normalized === 'no delays' ||
+    normalized === 'no delay'
+  );
+}
+
 /**
- * Extracts activities and documentation items from daily logs whose date lies
+ * Extracts activities, delays, and documentation items from daily logs whose date lies
  * within [weekStartDate, weekEndDate] (inclusive), sorted chronologically.
  */
 export function collectWeeklyEntriesFromDailyLogs(
@@ -1311,7 +1410,12 @@ export function collectWeeklyEntriesFromDailyLogs(
   const start = weekStartDate.trim();
   const end = weekEndDate.trim();
   if (!dailyLogs || dailyLogs.length === 0 || !start || !end || start > end) {
-    return { matchedLogCount: 0, activities: [], documentationItems: [] };
+    return {
+      matchedLogCount: 0,
+      activities: [],
+      delayItems: [],
+      documentationItems: [],
+    };
   }
 
   const allowSunday = Boolean(options?.extendToSunday);
@@ -1325,9 +1429,15 @@ export function collectWeeklyEntriesFromDailyLogs(
     .sort((a, b) => a.date.localeCompare(b.date) || a.dayNumber - b.dayNumber);
 
   const activities: WeeklyReportActivityItem[] = [];
+  const delayItems: WeeklyReportDelayItem[] = [];
   const documentationItems: WeeklyReportDocumentationItem[] = [];
 
   for (const log of matched) {
+    const logLocation =
+      log.foundationsWorked.length === 1
+        ? log.foundationsWorked[0]
+        : log.foundationsWorked.join(', ');
+
     const logActivities = (log.activities ?? []).filter((a) => a.description.trim().length > 0);
     if (logActivities.length > 0) {
       for (const act of logActivities) {
@@ -1344,13 +1454,45 @@ export function collectWeeklyEntriesFromDailyLogs(
       activities.push({
         id: `wact-imp-sum-${log.id}`,
         date: log.date,
-        location:
-          log.foundationsWorked.length === 1
-            ? log.foundationsWorked[0]
-            : log.foundationsWorked.join(', '),
+        location: logLocation,
         description: log.activitiesSummary.trim(),
         status: 'Completed',
         remarks: `Day #${log.dayNumber}`,
+      });
+    }
+
+    const structuredDelays = (log.delayItems ?? []).filter(
+      (d) =>
+        !isBlankDelayPlaceholder(d.description ?? '') ||
+        !isBlankDelayPlaceholder(d.impact ?? '')
+    );
+    if (structuredDelays.length > 0) {
+      for (const delay of structuredDelays) {
+        const desc = delay.description?.trim() || delay.impact?.trim() || '';
+        if (!desc) continue;
+        delayItems.push({
+          id: `wdel-imp-${log.id}-${delay.id}`,
+          date: log.date,
+          location: logLocation,
+          category: inferWeeklyDelayCategory(`${desc} ${delay.impact ?? ''}`),
+          description: desc,
+          impact: delay.impact?.trim() || '',
+          mitigation: delay.remarks?.trim() || '',
+        });
+      }
+    } else if (
+      typeof log.issuesOrDelays === 'string' &&
+      !isBlankDelayPlaceholder(log.issuesOrDelays)
+    ) {
+      const desc = log.issuesOrDelays.trim();
+      delayItems.push({
+        id: `wdel-imp-txt-${log.id}`,
+        date: log.date,
+        location: logLocation,
+        category: inferWeeklyDelayCategory(desc),
+        description: desc,
+        impact: '',
+        mitigation: `From Daily Log Day #${log.dayNumber}`,
       });
     }
 
@@ -1371,6 +1513,7 @@ export function collectWeeklyEntriesFromDailyLogs(
   return {
     matchedLogCount: matched.length,
     activities,
+    delayItems,
     documentationItems,
   };
 }
@@ -1810,5 +1953,368 @@ export function mergeImportedWeeklyActivities(
     addedCount: uniqueIncoming.length,
   };
 }
+
+/* -------------------------------------------------------------------------- */
+/* Weekly Project Delays & Implementation Constraints                         */
+/* -------------------------------------------------------------------------- */
+
+export function createEmptyWeeklyDelay(
+  date = '',
+  location = '',
+  category: WeeklyReportDelayCategory = 'Weather'
+): WeeklyReportDelayItem {
+  return {
+    id: `wdel-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    date: date.trim(),
+    location: location.trim(),
+    category,
+    description: '',
+    impact: '',
+    mitigation: '',
+  };
+}
+
+/**
+ * Infers the most likely delay category from free-text daily log delay descriptions.
+ */
+export function inferWeeklyDelayCategory(
+  text: string | undefined
+): WeeklyReportDelayCategory {
+  const value = (text ?? '').toLowerCase();
+  if (
+    /\b(rain|raining|rainy|typhoon|storm|wind|fog|lightning|thunder|weather|flood)\b/.test(
+      value
+    )
+  ) {
+    return 'Weather';
+  }
+  if (
+    /\b(cement|sand|gravel|rebar|steel|bolt|material|supplier|stock|shortage|delivery|deliveries)\b/.test(
+      value
+    )
+  ) {
+    return 'Materials';
+  }
+  if (
+    /\b(haul|hauling|road|trail|access|mud|muddy|slippery|bridge|truck|logistics|transport)\b/.test(
+      value
+    )
+  ) {
+    return 'Site Access / Logistics';
+  }
+  if (
+    /\b(crane|mixer|vibrator|generator|winch|excavator|backhoe|equipment|machine|breakdown|repair|fuel)\b/.test(
+      value
+    )
+  ) {
+    return 'Equipment';
+  }
+  if (
+    /\b(worker|workers|crew|manpower|absent|short-staffed|labor|labour|personnel|operator)\b/.test(
+      value
+    )
+  ) {
+    return 'Manpower';
+  }
+  if (
+    /\b(permit|row|right of way|clearance|client|approval|owner|barangay|lgu|landowner|access pass)\b/.test(
+      value
+    )
+  ) {
+    return 'Permit / Client / ROW';
+  }
+  if (
+    /\b(design|drawing|plan|revision|spec|specification|rework|survey|elevation|soil|geotech|engineering)\b/.test(
+      value
+    )
+  ) {
+    return 'Technical / Design';
+  }
+  return 'Safety / Other';
+}
+
+export function resolveWeeklyDelayCategory(
+  category: string | undefined
+): WeeklyReportDelayCategory {
+  if (
+    category &&
+    (WEEKLY_DELAY_CATEGORY_OPTIONS as readonly string[]).includes(category)
+  ) {
+    return category as WeeklyReportDelayCategory;
+  }
+  return 'Safety / Other';
+}
+
+/**
+ * Trims fields, drops completely empty delay rows, and sorts chronologically by date
+ * (placing undated delays at the end while preserving relative order).
+ */
+export function normalizeWeeklyDelayItems(
+  delays: readonly WeeklyReportDelayItem[] | undefined
+): WeeklyReportDelayItem[] {
+  if (!delays || delays.length === 0) return [];
+  const cleaned: WeeklyReportDelayItem[] = [];
+  for (const item of delays) {
+    const description = (item.description ?? '').trim();
+    const impact = (item.impact ?? '').trim();
+    const mitigation = (item.mitigation ?? '').trim();
+    if (!description && !impact && !mitigation) continue;
+    cleaned.push({
+      id: item.id,
+      date: (item.date ?? '').trim() || undefined,
+      location: (item.location ?? '').trim() || undefined,
+      category: resolveWeeklyDelayCategory(item.category),
+      description,
+      impact: impact || undefined,
+      mitigation: mitigation || undefined,
+    });
+  }
+
+  return cleaned.sort((a, b) => {
+    const aDate = a.date ?? '';
+    const bDate = b.date ?? '';
+    const aValid = parseIsoDateLocal(aDate) !== null;
+    const bValid = parseIsoDateLocal(bDate) !== null;
+    if (aValid && bValid) return aDate.localeCompare(bDate);
+    if (aValid) return -1;
+    if (bValid) return 1;
+    return 0;
+  });
+}
+
+/**
+ * Merges imported delays from daily logs into existing weekly delays, removing empty
+ * placeholders and deduplicating by (date, normalized description).
+ */
+export function mergeImportedWeeklyDelays(
+  existing: readonly WeeklyReportDelayItem[] | undefined,
+  imported: readonly WeeklyReportDelayItem[]
+): { merged: WeeklyReportDelayItem[]; addedCount: number } {
+  const keptExisting = (existing ?? []).filter(
+    (d) =>
+      (d.description ?? '').trim().length > 0 ||
+      (d.impact ?? '').trim().length > 0 ||
+      (d.mitigation ?? '').trim().length > 0
+  );
+
+  const makeKey = (d: WeeklyReportDelayItem) =>
+    `${(d.date ?? '').trim()}::${(d.description ?? '').trim().toLowerCase().replace(/\s+/g, ' ')}`;
+
+  const seen = new Set(keptExisting.map(makeKey));
+  const uniqueIncoming: WeeklyReportDelayItem[] = [];
+
+  for (const item of imported) {
+    const key = makeKey(item);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    uniqueIncoming.push(item);
+  }
+
+  return {
+    merged: normalizeWeeklyDelayItems([...keptExisting, ...uniqueIncoming]),
+    addedCount: uniqueIncoming.length,
+  };
+}
+
+// ============================================================================
+// Log Hauling Progress (Felled Logs on Site -> Hauled to Stockyard)
+// ============================================================================
+
+export const WEEKLY_LOG_HAULING_UNIT_OPTIONS: readonly string[] = [
+  'logs',
+  'pcs',
+  'cu.m',
+  'bd.ft',
+  'loads',
+];
+
+export function createEmptyWeeklyLogHaulingItem(
+  logDescription = '',
+  unit = 'logs',
+  location = ''
+): WeeklyReportLogHaulingItem {
+  return {
+    id: `wlog-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    location: location.trim() || undefined,
+    logDescription,
+    unit: unit.trim() || 'logs',
+    felledSiteQty: 0,
+    hauledToStockyardQty: 0,
+    remarks: '',
+  };
+}
+
+/**
+ * Computes log hauling progress percentage from Felled Logs on Site to Stockyard.
+ * Formula: Hauled to Stockyard Qty ÷ Felled on Site Qty × 100 (rounded to 1 decimal).
+ */
+export function computeLogHaulingPct(
+  felledSiteQty: number,
+  hauledToStockyardQty: number
+): number {
+  const felled = Number(felledSiteQty);
+  const hauled = Number(hauledToStockyardQty);
+  if (!Number.isFinite(felled) || felled <= 0 || !Number.isFinite(hauled) || hauled <= 0) {
+    return 0;
+  }
+  return Math.round((hauled / felled) * 1000) / 10;
+}
+
+/**
+ * Computes remaining felled logs still on site awaiting hauling to the stockyard.
+ */
+export function computeLogRemainingOnSiteQty(
+  felledSiteQty: number,
+  hauledToStockyardQty: number
+): number {
+  const felled = Math.max(0, Number(felledSiteQty) || 0);
+  const hauled = Math.max(0, Number(hauledToStockyardQty) || 0);
+  return roundQty2(Math.max(0, felled - hauled));
+}
+
+export function normalizeWeeklyLogHaulingItems(
+  items: readonly WeeklyReportLogHaulingItem[] | undefined
+): WeeklyReportLogHaulingItem[] {
+  if (!items || items.length === 0) return [];
+  const cleaned: WeeklyReportLogHaulingItem[] = [];
+  for (const item of items) {
+    const logDescription = (item.logDescription ?? '').trim();
+    const felledSiteQty = roundQty2(Math.max(0, Number(item.felledSiteQty) || 0));
+    const hauledToStockyardQty = roundQty2(
+      Math.max(0, Number(item.hauledToStockyardQty) || 0)
+    );
+    const remarks = (item.remarks ?? '').trim();
+    if (
+      !logDescription &&
+      felledSiteQty <= 0 &&
+      hauledToStockyardQty <= 0 &&
+      !remarks
+    ) {
+      continue;
+    }
+    cleaned.push({
+      id: item.id,
+      location: (item.location ?? '').trim() || undefined,
+      logDescription,
+      unit: (item.unit ?? '').trim() || 'logs',
+      felledSiteQty,
+      hauledToStockyardQty,
+      remarks: remarks || undefined,
+    });
+  }
+  return cleaned;
+}
+
+export interface WeeklyLogHaulingSummary {
+  itemCount: number;
+  totalFelledSiteQty: number;
+  totalHauledToStockyardQty: number;
+  totalRemainingOnSiteQty: number;
+  overallHaulingPct: number;
+}
+
+export function computeWeeklyLogHaulingSummary(
+  items: readonly WeeklyReportLogHaulingItem[] | undefined
+): WeeklyLogHaulingSummary {
+  const valid = normalizeWeeklyLogHaulingItems(items);
+  let totalFelledSiteQty = 0;
+  let totalHauledToStockyardQty = 0;
+  let totalRemainingOnSiteQty = 0;
+
+  for (const item of valid) {
+    totalFelledSiteQty += item.felledSiteQty;
+    totalHauledToStockyardQty += item.hauledToStockyardQty;
+    totalRemainingOnSiteQty += computeLogRemainingOnSiteQty(
+      item.felledSiteQty,
+      item.hauledToStockyardQty
+    );
+  }
+
+  totalFelledSiteQty = roundQty2(totalFelledSiteQty);
+  totalHauledToStockyardQty = roundQty2(totalHauledToStockyardQty);
+  totalRemainingOnSiteQty = roundQty2(totalRemainingOnSiteQty);
+
+  return {
+    itemCount: valid.length,
+    totalFelledSiteQty,
+    totalHauledToStockyardQty,
+    totalRemainingOnSiteQty,
+    overallHaulingPct: computeLogHaulingPct(
+      totalFelledSiteQty,
+      totalHauledToStockyardQty
+    ),
+  };
+}
+
+export interface ClonedWeeklyLogHaulingConfiguration {
+  sourceWeekNumber: number;
+  logHaulingItems: WeeklyReportLogHaulingItem[];
+  showLogHaulingOnPrint: boolean;
+}
+
+export function findPrecedingWeeklyReportWithLogHauling(
+  weeklyReports: readonly WeeklyProgressReportEntry[] | undefined,
+  options?: {
+    excludeId?: string | null;
+    beforeWeekNumber?: number;
+    beforeWeekStartDate?: string;
+  }
+): WeeklyProgressReportEntry | null {
+  if (!weeklyReports || weeklyReports.length === 0) return null;
+
+  const excludeId = options?.excludeId ?? null;
+  const beforeWeekNumber = options?.beforeWeekNumber;
+  const beforeWeekStartDate = options?.beforeWeekStartDate?.trim() || '';
+
+  const candidates = sortWeeklyReportsNewestFirst(weeklyReports).filter(
+    (report) => {
+      if (excludeId && report.id === excludeId) return false;
+      return normalizeWeeklyLogHaulingItems(report.logHaulingItems).length > 0;
+    }
+  );
+
+  if (candidates.length === 0) return null;
+
+  const hasBoundary =
+    typeof beforeWeekNumber === 'number' || beforeWeekStartDate.length > 0;
+  if (!hasBoundary) {
+    return candidates[0];
+  }
+
+  const strictlyPreceding = candidates.find((report) => {
+    const earlierByWeek =
+      typeof beforeWeekNumber === 'number' &&
+      report.weekNumber < beforeWeekNumber;
+    const earlierByDate =
+      beforeWeekStartDate.length > 0 &&
+      Boolean(report.weekStartDate) &&
+      report.weekStartDate < beforeWeekStartDate;
+    return earlierByWeek || earlierByDate;
+  });
+
+  return strictlyPreceding ?? null;
+}
+
+export function cloneWeeklyReportLogHaulingConfiguration(
+  source: Pick<
+    WeeklyProgressReportEntry,
+    'weekNumber' | 'logHaulingItems' | 'showLogHaulingOnPrint'
+  >
+): ClonedWeeklyLogHaulingConfiguration {
+  const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const logHaulingItems = normalizeWeeklyLogHaulingItems(
+    source.logHaulingItems
+  ).map((item, idx) => ({
+    ...item,
+    id: `wlog-carry-${stamp}-${idx}`,
+  }));
+
+  return {
+    sourceWeekNumber: source.weekNumber,
+    logHaulingItems,
+    showLogHaulingOnPrint: source.showLogHaulingOnPrint !== false,
+  };
+}
+
 
 

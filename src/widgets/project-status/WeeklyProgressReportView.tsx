@@ -24,6 +24,7 @@ import {
   Printer,
   Save,
   Trash2,
+  Trees,
 } from 'lucide-react';
 import { formatDateWithWeekday } from '@/entities/project/calculations';
 import { FOUNDATION_SPECS } from '@/entities/project/mast2Baseline';
@@ -44,18 +45,21 @@ import {
   buildCentralMaterialPoolFromProject,
   buildDefaultCentralMaterialPool,
   buildFoundationStandardMaterials,
+  cloneWeeklyReportLogHaulingConfiguration,
   cloneWeeklyReportMaterialConfiguration,
   collectActivitiesForDateFromDailyLogs,
   collectWeeklyEntriesFromDailyLogs,
   computeCentralMaterialPoolBalances,
   computeMaterialDeliveryPct,
   computeWeeklyActivityStats,
+  computeWeeklyLogHaulingSummary,
   computeWeeklyMaterialDeliverySummary,
   createDefaultWeeklyReportDraft,
   createEmptyCentralMaterialPoolItem,
   createEmptyWeeklyDocumentation,
   createEmptyWeeklyMaterialDelivery,
   findMatchingCentralPoolItem,
+  findPrecedingWeeklyReportWithLogHauling,
   findPrecedingWeeklyReportWithMaterials,
   formatMaterialDeliveryPct,
   formatWeekRangeLabel,
@@ -67,10 +71,14 @@ import {
   groupWeeklyActivitiesByDate,
   groupWeeklyMaterialsByFoundation,
   mergeImportedWeeklyActivities,
+  mergeImportedWeeklyDelays,
   normalizeLookaheadDays,
+  normalizeWeeklyDelayItems,
+  normalizeWeeklyLogHaulingItems,
   resolveWeekStartDay,
   sortLookaheadDaysChronologically,
   sortWeeklyReportsNewestFirst,
+  syncFoundationMaterialItemsWithCentralPool,
   validateWeeklyReportDraft,
   type WeeklyFoundationMaterialGroup,
 } from '@/entities/project/weeklyReport';
@@ -82,6 +90,8 @@ import { useUiStore, type MastSelectionTarget } from '@/shared/state/uiStore';
 import { syncSingleProjectToCloud } from '@/shared/storage/cloudSync';
 import { WeeklyActivitiesPerDayEditor } from './WeeklyActivitiesPerDayEditor';
 import { WeeklyCentralMaterialPoolCard } from './WeeklyCentralMaterialPoolCard';
+import { WeeklyDelaysEditor } from './WeeklyDelaysEditor';
+import { WeeklyLogHaulingEditor } from './WeeklyLogHaulingEditor';
 import { WeeklyLookaheadPlanEditor } from './WeeklyLookaheadPlanEditor';
 import { WeeklyProgressReportSheet } from './WeeklyProgressReportSheet';
 
@@ -94,14 +104,20 @@ type WeeklyReportSectionTab =
   | 'details'
   | 'activities'
   | 'materials'
+  | 'log_hauling'
   | 'photos'
   | 'all';
 
 const WEEKLY_SECTION_ORDER: ReadonlyArray<
   Exclude<WeeklyReportSectionTab, 'all'>
-> = ['details', 'activities', 'materials', 'photos'];
+> = ['details', 'activities', 'materials', 'log_hauling', 'photos'];
 
 function toDraft(entry: WeeklyProgressReportEntry): WeeklyReportDraft {
+  const pool = (entry.centralMaterialPool ?? []).map((p) => ({ ...p }));
+  const syncedMaterials = syncFoundationMaterialItemsWithCentralPool(
+    (entry.materialDeliveryItems ?? []).map((m) => ({ ...m })),
+    pool
+  );
   return {
     weekNumber: entry.weekNumber,
     title: entry.title ?? '',
@@ -117,14 +133,14 @@ function toDraft(entry: WeeklyProgressReportEntry): WeeklyReportDraft {
       activities: d.activities.length > 0 ? [...d.activities] : [''],
     })),
     activities: entry.activities.map((a) => ({ ...a })),
-    centralMaterialPool: (entry.centralMaterialPool ?? []).map((p) => ({
-      ...p,
-    })),
-    materialDeliveryItems: (entry.materialDeliveryItems ?? []).map((m) => ({
-      ...m,
-    })),
+    delayItems: (entry.delayItems ?? []).map((d) => ({ ...d })),
+    centralMaterialPool: pool,
+    materialDeliveryItems: syncedMaterials,
     materialDeliveryNotes: entry.materialDeliveryNotes ?? '',
     showMaterialDeliveryOnPrint: entry.showMaterialDeliveryOnPrint !== false,
+    logHaulingItems: (entry.logHaulingItems ?? []).map((l) => ({ ...l })),
+    logHaulingNotes: entry.logHaulingNotes ?? '',
+    showLogHaulingOnPrint: entry.showLogHaulingOnPrint !== false,
     showIndividualFoundationStatusOnPrint:
       entry.showIndividualFoundationStatusOnPrint !== false,
     documentationItems: entry.documentationItems.map((d) => ({ ...d })),
@@ -287,9 +303,29 @@ export function WeeklyProgressReportView({
     [centralPool]
   );
 
+  const logHaulingSummary = useMemo(
+    () => computeWeeklyLogHaulingSummary(draft.logHaulingItems),
+    [draft.logHaulingItems]
+  );
+
   const precedingMaterialReport = useMemo(
     () =>
       findPrecedingWeeklyReportWithMaterials(project.weeklyReports, {
+        excludeId: selectedReportId,
+        beforeWeekNumber: draft.weekNumber,
+        beforeWeekStartDate: draft.weekStartDate,
+      }),
+    [
+      project.weeklyReports,
+      selectedReportId,
+      draft.weekNumber,
+      draft.weekStartDate,
+    ]
+  );
+
+  const precedingLogHaulingReport = useMemo(
+    () =>
+      findPrecedingWeeklyReportWithLogHauling(project.weeklyReports, {
         excludeId: selectedReportId,
         beforeWeekNumber: draft.weekNumber,
         beforeWeekStartDate: draft.weekStartDate,
@@ -327,20 +363,28 @@ export function WeeklyProgressReportView({
     [draft.weekEndDate]
   );
 
-  const matchingDailyLogCount = useMemo(
+  const matchingDailyLogBundle = useMemo(
     () =>
       collectWeeklyEntriesFromDailyLogs(
         project.dailyLogs,
         draft.weekStartDate,
         draft.weekEndDate,
         { extendToSunday: Boolean(draft.extendToSunday) }
-      ).matchedLogCount,
+      ),
     [
       project.dailyLogs,
       draft.weekStartDate,
       draft.weekEndDate,
       draft.extendToSunday,
     ]
+  );
+
+  const matchingDailyLogCount = matchingDailyLogBundle.matchedLogCount;
+  const matchingDailyLogDelayCount = matchingDailyLogBundle.delayItems.length;
+
+  const validDelayCount = useMemo(
+    () => normalizeWeeklyDelayItems(draft.delayItems).length,
+    [draft.delayItems]
   );
 
   const locationOptions = useMemo(() => {
@@ -442,6 +486,33 @@ export function WeeklyProgressReportView({
     });
   };
 
+  const handleCopyLogHaulingFromPrecedingWeek = async () => {
+    if (!precedingLogHaulingReport) return;
+    const hasCurrentLogs =
+      normalizeWeeklyLogHaulingItems(draft.logHaulingItems).length > 0;
+    if (hasCurrentLogs) {
+      const ok = await requestConfirm({
+        title: `Copy Log Hauling from Week #${precedingLogHaulingReport.weekNumber}?`,
+        message: `Replace this week's felled log hauling entries with Week #${precedingLogHaulingReport.weekNumber}'s rows? You can update hauled quantities afterward without changing Week #${precedingLogHaulingReport.weekNumber}.`,
+        confirmLabel: `Copy from Week #${precedingLogHaulingReport.weekNumber}`,
+        tone: 'info',
+      });
+      if (!ok) return;
+    }
+
+    const cloned = cloneWeeklyReportLogHaulingConfiguration(
+      precedingLogHaulingReport
+    );
+    patchDraft({
+      logHaulingItems: cloned.logHaulingItems,
+      showLogHaulingOnPrint: cloned.showLogHaulingOnPrint,
+    });
+    pushToast({
+      tone: 'success',
+      message: `Copied ${cloned.logHaulingItems.length} log hauling ${cloned.logHaulingItems.length === 1 ? 'batch' : 'batches'} from Week #${cloned.sourceWeekNumber}.`,
+    });
+  };
+
   const handleDuplicateCurrent = () => {
     const nextWeekNo = getNextWeeklyReportNumber(project.weeklyReports);
     const stamp = Date.now().toString(36);
@@ -467,6 +538,10 @@ export function WeeklyProgressReportView({
           ...a,
           id: `wact-dup-${stamp}-${idx}`,
         })),
+        delayItems: (prev.delayItems ?? []).map((d, idx) => ({
+          ...d,
+          id: `wdel-dup-${stamp}-${idx}`,
+        })),
         centralMaterialPool: nextPool,
         materialDeliveryItems: (prev.materialDeliveryItems ?? []).map(
           (m, idx) => ({
@@ -477,6 +552,10 @@ export function WeeklyProgressReportView({
               : undefined,
           })
         ),
+        logHaulingItems: (prev.logHaulingItems ?? []).map((l, idx) => ({
+          ...l,
+          id: `wlog-dup-${stamp}-${idx}`,
+        })),
         documentationItems: prev.documentationItems.map((d, idx) => ({
           ...d,
           id: `wdoc-dup-${stamp}-${idx}`,
@@ -507,11 +586,29 @@ export function WeeklyProgressReportView({
       return null;
     }
 
+    const cleanedCentralPool = (draft.centralMaterialPool ?? []).filter(
+      (p) =>
+        p.materialName.trim().length > 0 ||
+        (Number(p.stockyardQty) || 0) > 0 ||
+        (Number(p.siteQty) || 0) > 0
+    );
+    const cleanedMaterialItems = syncFoundationMaterialItemsWithCentralPool(
+      (draft.materialDeliveryItems ?? []).filter(
+        (m) =>
+          m.materialName.trim().length > 0 ||
+          (Number(m.estimatedRequiredQty) || 0) > 0 ||
+          (Number(m.stockyardQty) || 0) > 0 ||
+          (Number(m.siteQty) || 0) > 0
+      ),
+      cleanedCentralPool
+    );
+
     const cleanedPayload: WeeklyReportDraft = {
       ...draft,
       weekStartDay: effectiveWeekStartDay,
       extendToSunday: Boolean(draft.extendToSunday),
       showMaterialDeliveryOnPrint: draft.showMaterialDeliveryOnPrint !== false,
+      showLogHaulingOnPrint: draft.showLogHaulingOnPrint !== false,
       showIndividualFoundationStatusOnPrint:
         draft.showIndividualFoundationStatusOnPrint !== false,
       title: draft.title?.trim() || `Week ${draft.weekNumber} Progress Report`,
@@ -522,25 +619,17 @@ export function WeeklyProgressReportView({
         normalizeLookaheadDays(draft.nextWeekPlanDays)
       ),
       materialDeliveryNotes: draft.materialDeliveryNotes?.trim() || '',
+      logHaulingNotes: draft.logHaulingNotes?.trim() || '',
       activities: groupWeeklyActivitiesByDate(
         draft.activities.filter(
           (a) =>
             a.description.trim().length > 0 || (a.remarks ?? '').trim().length > 0
         )
       ).flatMap((g) => g.items),
-      centralMaterialPool: (draft.centralMaterialPool ?? []).filter(
-        (p) =>
-          p.materialName.trim().length > 0 ||
-          (Number(p.stockyardQty) || 0) > 0 ||
-          (Number(p.siteQty) || 0) > 0
-      ),
-      materialDeliveryItems: (draft.materialDeliveryItems ?? []).filter(
-        (m) =>
-          m.materialName.trim().length > 0 ||
-          (Number(m.estimatedRequiredQty) || 0) > 0 ||
-          (Number(m.stockyardQty) || 0) > 0 ||
-          (Number(m.siteQty) || 0) > 0
-      ),
+      delayItems: normalizeWeeklyDelayItems(draft.delayItems),
+      centralMaterialPool: cleanedCentralPool,
+      materialDeliveryItems: cleanedMaterialItems,
+      logHaulingItems: normalizeWeeklyLogHaulingItems(draft.logHaulingItems),
       documentationItems: draft.documentationItems.filter(
         (d) =>
           Boolean(d.photoDataUrl) ||
@@ -645,6 +734,8 @@ export function WeeklyProgressReportView({
       draft.activities,
       imported.activities
     );
+    const { merged: mergedDelays, addedCount: addedDelayCount } =
+      mergeImportedWeeklyDelays(draft.delayItems, imported.delayItems);
 
     const existingDocKeys = new Set(
       draft.documentationItems.map(
@@ -658,7 +749,7 @@ export function WeeklyProgressReportView({
       return true;
     });
 
-    if (addedCount === 0 && newDocs.length === 0) {
+    if (addedCount === 0 && addedDelayCount === 0 && newDocs.length === 0) {
       pushToast({
         tone: 'info',
         message: `All entries from the ${imported.matchedLogCount} matching daily log${imported.matchedLogCount === 1 ? '' : 's'} are already in this weekly report.`,
@@ -668,12 +759,65 @@ export function WeeklyProgressReportView({
 
     patchDraft({
       activities: merged,
+      delayItems: mergedDelays,
       documentationItems: [...draft.documentationItems, ...newDocs],
     });
 
+    const delaySummary =
+      addedDelayCount > 0
+        ? `, ${addedDelayCount} delay${addedDelayCount === 1 ? '' : 's'}`
+        : '';
     pushToast({
       tone: 'success',
-      message: `Imported ${addedCount} activit${addedCount === 1 ? 'y' : 'ies'} and ${newDocs.length} photo${newDocs.length === 1 ? '' : 's'} from ${imported.matchedLogCount} daily log${imported.matchedLogCount === 1 ? '' : 's'}.`,
+      message: `Imported ${addedCount} activit${addedCount === 1 ? 'y' : 'ies'}${delaySummary}, and ${newDocs.length} photo${newDocs.length === 1 ? '' : 's'} from ${imported.matchedLogCount} daily log${imported.matchedLogCount === 1 ? '' : 's'}.`,
+    });
+  };
+
+  const handleImportDelaysOnlyFromDailyLogs = () => {
+    if (
+      !draft.weekStartDate ||
+      !draft.weekEndDate ||
+      draft.weekStartDate > draft.weekEndDate
+    ) {
+      pushToast({
+        tone: 'warning',
+        message: 'Set a valid Week Start Date and Week End Date first.',
+      });
+      return;
+    }
+
+    const imported = collectWeeklyEntriesFromDailyLogs(
+      project.dailyLogs,
+      draft.weekStartDate,
+      draft.weekEndDate,
+      { extendToSunday: Boolean(draft.extendToSunday) }
+    );
+
+    if (imported.delayItems.length === 0) {
+      pushToast({
+        tone: 'info',
+        message: `No recorded delays found in daily logs between ${draft.weekStartDate} and ${draft.weekEndDate}.`,
+      });
+      return;
+    }
+
+    const { merged, addedCount } = mergeImportedWeeklyDelays(
+      draft.delayItems,
+      imported.delayItems
+    );
+
+    if (addedCount === 0) {
+      pushToast({
+        tone: 'info',
+        message: 'All recorded delays from matching daily logs are already listed.',
+      });
+      return;
+    }
+
+    patchDraft({ delayItems: merged });
+    pushToast({
+      tone: 'success',
+      message: `Imported ${addedCount} delay${addedCount === 1 ? '' : 's'} from matching daily logs.`,
     });
   };
 
@@ -832,22 +976,26 @@ export function WeeklyProgressReportView({
     id: string,
     patch: Partial<WeeklyReportCentralMaterialPoolItem>
   ) => {
-    const nextPool = (draft.centralMaterialPool ?? []).map((p) =>
-      p.id === id ? { ...p, ...patch } : p
-    );
+    const prevPool = draft.centralMaterialPool ?? [];
+    const nextPool = prevPool.map((p) => (p.id === id ? { ...p, ...patch } : p));
     const syncedItems =
       patch.materialName !== undefined || patch.unit !== undefined
-        ? (draft.materialDeliveryItems ?? []).map((m) =>
-            m.sourceMaterialId === id
+        ? (draft.materialDeliveryItems ?? []).map((m) => {
+            const isLinkedToPool =
+              m.sourceMaterialId === id ||
+              (Boolean(m.foundationId?.trim()) &&
+                findMatchingCentralPoolItem(m, prevPool)?.id === id);
+            return isLinkedToPool
               ? {
                   ...m,
+                  sourceMaterialId: id,
                   ...(patch.materialName !== undefined
                     ? { materialName: patch.materialName }
                     : {}),
                   ...(patch.unit !== undefined ? { unit: patch.unit } : {}),
                 }
-              : m
-          )
+              : m;
+          })
         : draft.materialDeliveryItems;
 
     patchDraft({
@@ -971,25 +1119,25 @@ export function WeeklyProgressReportView({
     const foundation = project.foundations.find((f) => f.id === foundationId);
     if (!foundation) return;
     const pool = draft.centralMaterialPool ?? [];
-    const standard = buildFoundationStandardMaterials(foundation).map((m) => {
-      const matched = findMatchingCentralPoolItem(m, pool);
-      return matched
-        ? {
-            ...m,
-            sourceMaterialId: matched.id,
-            unit: matched.unit?.trim() || m.unit,
-          }
-        : m;
-    });
+    const standard = buildFoundationStandardMaterials(foundation, pool);
     const existing = draft.materialDeliveryItems ?? [];
-    const existingForPad = new Set(
-      existing
-        .filter((m) => (m.foundationId?.trim() || '') === foundationId)
-        .map((m) => m.materialName.trim().toLowerCase())
+    const existingPadItems = existing.filter(
+      (m) => (m.foundationId?.trim() || '') === foundationId
     );
-    const toAdd = standard.filter(
-      (m) => !existingForPad.has(m.materialName.trim().toLowerCase())
+    const existingForPadNames = new Set(
+      existingPadItems.map((m) => m.materialName.trim().toLowerCase())
     );
+    const existingForPadPoolIds = new Set(
+      existingPadItems
+        .map((m) => findMatchingCentralPoolItem(m, pool)?.id)
+        .filter((id): id is string => Boolean(id))
+    );
+    const toAdd = standard.filter((m) => {
+      if (m.sourceMaterialId && existingForPadPoolIds.has(m.sourceMaterialId)) {
+        return false;
+      }
+      return !existingForPadNames.has(m.materialName.trim().toLowerCase());
+    });
     if (toAdd.length === 0) {
       pushToast({
         tone: 'info',
@@ -1400,10 +1548,21 @@ export function WeeklyProgressReportView({
                 {stats.delayed} Delayed
               </span>
             )}
+            {validDelayCount > 0 && (
+              <span className="px-2 py-0.5 rounded bg-amber-100 border border-amber-300 font-semibold text-amber-900">
+                {validDelayCount} {validDelayCount === 1 ? 'Delay Logged' : 'Delays Logged'}
+              </span>
+            )}
             {materialSummary.itemCount > 0 && (
               <span className="px-2 py-0.5 rounded bg-indigo-50 border border-indigo-200 font-semibold text-indigo-700">
                 Materials {formatMaterialDeliveryPct(materialSummary.overallDeliveryPct)}
                 {draft.showMaterialDeliveryOnPrint === false ? ' (Hidden on PDF)' : ''}
+              </span>
+            )}
+            {logHaulingSummary.itemCount > 0 && (
+              <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 font-semibold text-emerald-800">
+                Log Hauling {formatMaterialDeliveryPct(logHaulingSummary.overallHaulingPct)}
+                {draft.showLogHaulingOnPrint === false ? ' (Hidden on PDF)' : ''}
               </span>
             )}
             <span className="px-2 py-0.5 rounded bg-slate-50 border border-slate-200 font-semibold text-slate-700">
@@ -1494,7 +1653,7 @@ export function WeeklyProgressReportView({
             <div
               role="tablist"
               aria-label="Weekly report editor sections"
-              className="grid grid-cols-2 sm:grid-cols-4 gap-1.5"
+              className="grid grid-cols-2 sm:grid-cols-5 gap-1.5"
             >
               {[
                 {
@@ -1517,16 +1676,20 @@ export function WeeklyProgressReportView({
                 {
                   id: 'activities' as const,
                   num: '2',
-                  label: 'Activities',
+                  label: 'Activities & Delays',
                   Icon: ClipboardList,
                   badge:
-                    stats.total > 0
-                      ? `${stats.completed}/${stats.total}`
-                      : '0',
+                    validDelayCount > 0
+                      ? `${stats.total > 0 ? `${stats.completed}/${stats.total} · ` : ''}${validDelayCount}d`
+                      : stats.total > 0
+                        ? `${stats.completed}/${stats.total}`
+                        : '0',
                   badgeTone:
-                    stats.total > 0 && stats.completed === stats.total
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-slate-100 text-slate-600',
+                    validDelayCount > 0
+                      ? 'bg-amber-100 text-amber-900'
+                      : stats.total > 0 && stats.completed === stats.total
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-slate-100 text-slate-600',
                 },
                 {
                   id: 'materials' as const,
@@ -1544,8 +1707,25 @@ export function WeeklyProgressReportView({
                       : 'bg-slate-100 text-slate-600',
                 },
                 {
-                  id: 'photos' as const,
+                  id: 'log_hauling' as const,
                   num: '4',
+                  label: 'Log Hauling',
+                  Icon: Trees,
+                  badge:
+                    logHaulingSummary.itemCount > 0
+                      ? `${logHaulingSummary.itemCount} · ${formatMaterialDeliveryPct(logHaulingSummary.overallHaulingPct)}`
+                      : '0',
+                  badgeTone:
+                    logHaulingSummary.itemCount > 0 &&
+                    logHaulingSummary.overallHaulingPct >= 100
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : logHaulingSummary.itemCount > 0
+                        ? 'bg-emerald-50 text-emerald-800'
+                        : 'bg-slate-100 text-slate-600',
+                },
+                {
+                  id: 'photos' as const,
+                  num: '5',
                   label: 'Photos',
                   Icon: Camera,
                   badge: `${validDocCount}`,
@@ -1867,9 +2047,12 @@ export function WeeklyProgressReportView({
           </section>
           )}
 
-          {/* Section 2: Activities for the Week (Per Day) */}
+          {/* Section 2: Activities for the Week (Per Day) & Project Delays */}
           {(activeSection === 'all' || activeSection === 'activities') && (
-            <div data-testid="weekly-section-panel-activities">
+            <div
+              data-testid="weekly-section-panel-activities"
+              className="space-y-4"
+            >
               <WeeklyActivitiesPerDayEditor
                 activities={draft.activities}
                 weekStartDate={draft.weekStartDate}
@@ -1883,6 +2066,19 @@ export function WeeklyProgressReportView({
                 onChangeActivities={(next) => patchDraft({ activities: next })}
                 onImportAllFromDailyLogs={handleImportActivitiesOnlyFromDailyLogs}
                 onImportDayFromDailyLogs={handleImportSingleDayFromDailyLogs}
+              />
+
+              <WeeklyDelaysEditor
+                delayItems={draft.delayItems ?? []}
+                weekStartDate={draft.weekStartDate}
+                weekEndDate={draft.weekEndDate}
+                matchingDailyLogDelayCount={matchingDailyLogDelayCount}
+                foundations={project.foundations}
+                isVerticalMast={isVerticalMast}
+                verticalMastOverview={verticalMastOverview}
+                locationOptions={locationOptions}
+                onChangeDelayItems={(next) => patchDraft({ delayItems: next })}
+                onImportDelaysFromDailyLogs={handleImportDelaysOnlyFromDailyLogs}
               />
             </div>
           )}
@@ -3050,7 +3246,24 @@ export function WeeklyProgressReportView({
           </section>
           )}
 
-          {/* Section 4: Weekly Documentation & Photos */}
+          {/* Section 4: Log Hauling Progress (Felled Logs: Site -> Stockyard) */}
+          {(activeSection === 'all' || activeSection === 'log_hauling') && (
+            <WeeklyLogHaulingEditor
+              items={draft.logHaulingItems ?? []}
+              notes={draft.logHaulingNotes ?? ''}
+              showOnPrint={draft.showLogHaulingOnPrint !== false}
+              foundations={project.foundations}
+              precedingWeekNumber={precedingLogHaulingReport?.weekNumber ?? null}
+              onChangeItems={(next) => patchDraft({ logHaulingItems: next })}
+              onChangeNotes={(notes) => patchDraft({ logHaulingNotes: notes })}
+              onChangeShowOnPrint={(show) =>
+                patchDraft({ showLogHaulingOnPrint: show })
+              }
+              onCopyFromPrecedingWeek={handleCopyLogHaulingFromPrecedingWeek}
+            />
+          )}
+
+          {/* Section 5: Weekly Documentation & Photos */}
           {(activeSection === 'all' || activeSection === 'photos') && (
           <section
             data-testid="weekly-section-panel-photos"
@@ -3061,7 +3274,7 @@ export function WeeklyProgressReportView({
                 <Camera className="w-4 h-4 text-sky-600" />
                 <div>
                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                    4. Weekly Site Documentation
+                    5. Weekly Site Documentation
                   </h3>
                   <p className="text-[11px] text-slate-500">
                     Attach site progress photos with captions, dates, and locations — printed directly on the weekly report
@@ -3300,9 +3513,10 @@ export function WeeklyProgressReportView({
             const idx = WEEKLY_SECTION_ORDER.indexOf(activeSection);
             const labels: Record<Exclude<WeeklyReportSectionTab, 'all'>, string> = {
               details: '1. Week & Plan',
-              activities: '2. Activities',
+              activities: '2. Activities & Delays',
               materials: '3. Materials',
-              photos: '4. Photos',
+              log_hauling: '4. Log Hauling',
+              photos: '5. Photos',
             };
             const prevId = idx > 0 ? WEEKLY_SECTION_ORDER[idx - 1] : null;
             const nextId =

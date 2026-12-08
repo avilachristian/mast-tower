@@ -10,17 +10,24 @@ import {
   buildFoundationStandardMaterials,
   buildNextWeekLookaheadDays,
   buildWeekActivityDayDates,
+  cloneWeeklyReportLogHaulingConfiguration,
   cloneWeeklyReportMaterialConfiguration,
   collectActivitiesForDateFromDailyLogs,
   collectWeeklyEntriesFromDailyLogs,
   computeCentralMaterialPoolBalances,
+  computeLogHaulingPct,
+  computeLogRemainingOnSiteQty,
   computeMaterialDeliveryPct,
   computeWeeklyActivityStats,
+  computeWeeklyLogHaulingSummary,
   computeWeeklyMaterialDeliverySummary,
   countLookaheadActivities,
   countUniqueWeeklyActivities,
   countUniqueWeeklyMaterials,
   createDefaultWeeklyReportDraft,
+  createEmptyWeeklyDelay,
+  createEmptyWeeklyLogHaulingItem,
+  findPrecedingWeeklyReportWithLogHauling,
   findPrecedingWeeklyReportWithMaterials,
   formatMaterialDeliveryPct,
   formatWeekRangeLabel,
@@ -32,10 +39,16 @@ import {
   getWeekMaxEndDate,
   groupWeeklyActivitiesByDate,
   groupWeeklyMaterialsByFoundation,
+  inferWeeklyDelayCategory,
   mergeImportedWeeklyActivities,
+  mergeImportedWeeklyDelays,
   normalizeLookaheadDays,
+  normalizeWeeklyDelayItems,
+  normalizeWeeklyLogHaulingItems,
+  resolveWeeklyMaterialDisplayName,
   sortLookaheadDaysChronologically,
   sortWeeklyReportsNewestFirst,
+  syncFoundationMaterialItemsWithCentralPool,
   validateWeeklyReportDraft,
 } from './weeklyReport';
 import type {
@@ -1066,6 +1079,293 @@ test('createDefaultWeeklyReportDraft automatically copies preceding week materia
   assert.equal(cloned.centralMaterialPool.length, 2);
   assert.equal(cloned.materialDeliveryItems.length, 2);
 });
+
+test('weekly delay helpers normalize, sort, infer categories, and deduplicate daily log imports', () => {
+  const empty = createEmptyWeeklyDelay('2026-12-08', 'PF-0', 'Weather');
+  assert.equal(empty.date, '2026-12-08');
+  assert.equal(empty.location, 'PF-0');
+  assert.equal(empty.category, 'Weather');
+
+  assert.equal(inferWeeklyDelayCategory('Continuous heavy rain & fog'), 'Weather');
+  assert.equal(inferWeeklyDelayCategory('Late cement delivery from supplier'), 'Materials');
+  assert.equal(inferWeeklyDelayCategory('Muddy haul trail blocked dump trucks'), 'Site Access / Logistics');
+  assert.equal(inferWeeklyDelayCategory('Concrete mixer breakdown'), 'Equipment');
+  assert.equal(inferWeeklyDelayCategory('Waiting for barangay ROW clearance'), 'Permit / Client / ROW');
+  assert.equal(inferWeeklyDelayCategory('Crew short-staffed due to absences'), 'Manpower');
+  assert.equal(inferWeeklyDelayCategory('Pending structural drawing revision'), 'Technical / Design');
+
+  // normalizeWeeklyDelayItems trims fields, removes empty rows, and sorts dated entries chronologically
+  const normalized = normalizeWeeklyDelayItems([
+    {
+      id: 'd-empty',
+      date: '2026-12-07',
+      category: 'Weather',
+      description: '   ',
+      impact: '',
+      mitigation: '',
+    },
+    {
+      id: 'd-undated',
+      date: '',
+      category: 'Materials',
+      description: '  Awaiting anchor bolts  ',
+      impact: '  2 days slip ',
+    },
+    {
+      id: 'd-later',
+      date: '2026-12-09',
+      category: 'Equipment',
+      description: 'Vibrator repair',
+    },
+    {
+      id: 'd-earlier',
+      date: '2026-12-07',
+      category: 'Weather',
+      description: 'Heavy monsoon rain',
+      impact: 'Halted PF-0 pour',
+      mitigation: 'Installed tarpaulin canopy',
+    },
+  ]);
+
+  assert.deepEqual(
+    normalized.map((d) => d.id),
+    ['d-earlier', 'd-later', 'd-undated']
+  );
+  assert.equal(normalized[0].mitigation, 'Installed tarpaulin canopy');
+  assert.equal(normalized[2].description, 'Awaiting anchor bolts');
+  assert.equal(normalized[2].impact, '2 days slip');
+
+  // collectWeeklyEntriesFromDailyLogs extracts structured delayItems and meaningful legacy issuesOrDelays
+  const dailyLogs: DailyActivityLogEntry[] = [
+    {
+      id: 'log-1',
+      date: '2026-12-07',
+      dayNumber: 10,
+      weather: 'Heavy Rain',
+      activitiesSummary: 'Excavation halted',
+      foundationsWorked: ['PF-0'],
+      workers: [],
+      totalWorkers: 6,
+      totalManHours: 48,
+      cementUsedBags: 0,
+      sandUsedBags: 0,
+      gravelUsedBags: 0,
+      delayItems: [
+        {
+          id: 'dl-1',
+          description: 'Heavy rain flooded pit',
+          impact: 'Lost 4 hours',
+          remarks: 'Pumped out water in afternoon',
+        },
+      ],
+      issuesOrDelays: 'Heavy rain',
+    },
+    {
+      id: 'log-2',
+      date: '2026-12-08',
+      dayNumber: 11,
+      weather: 'Sunny',
+      activitiesSummary: 'Rebar tying',
+      foundationsWorked: ['I-A1'],
+      workers: [],
+      totalWorkers: 8,
+      totalManHours: 64,
+      cementUsedBags: 0,
+      sandUsedBags: 0,
+      gravelUsedBags: 0,
+      issuesOrDelays: 'Delayed rebar delivery from hardware supplier',
+    },
+    {
+      id: 'log-3',
+      date: '2026-12-09',
+      dayNumber: 12,
+      weather: 'Sunny',
+      activitiesSummary: 'Formwork',
+      foundationsWorked: ['I-A1'],
+      workers: [],
+      totalWorkers: 8,
+      totalManHours: 64,
+      cementUsedBags: 0,
+      sandUsedBags: 0,
+      gravelUsedBags: 0,
+      issuesOrDelays: 'None',
+    },
+  ];
+
+  const bundle = collectWeeklyEntriesFromDailyLogs(
+    dailyLogs,
+    '2026-12-07',
+    '2026-12-12'
+  );
+  assert.equal(bundle.delayItems.length, 2);
+  assert.equal(bundle.delayItems[0].category, 'Weather');
+  assert.equal(bundle.delayItems[0].location, 'PF-0');
+  assert.equal(bundle.delayItems[0].impact, 'Lost 4 hours');
+  assert.equal(bundle.delayItems[0].mitigation, 'Pumped out water in afternoon');
+  assert.equal(bundle.delayItems[1].category, 'Materials');
+  assert.equal(bundle.delayItems[1].location, 'I-A1');
+
+  // mergeImportedWeeklyDelays drops blank placeholders and avoids duplicates on re-import
+  const merged1 = mergeImportedWeeklyDelays([empty], bundle.delayItems);
+  assert.equal(merged1.addedCount, 2);
+  assert.equal(merged1.merged.length, 2);
+
+  const merged2 = mergeImportedWeeklyDelays(merged1.merged, bundle.delayItems);
+  assert.equal(merged2.addedCount, 0);
+  assert.equal(merged2.merged.length, 2);
+});
+
+test('Standard Set and central pool name resolution sync foundation names with custom central pool labels (e.g. Sand vs Washed Sand)', () => {
+  const pool = [
+    {
+      id: 'pool-cement',
+      materialName: 'Cement',
+      unit: 'bags',
+      stockyardQty: 20,
+      siteQty: 100,
+    },
+    {
+      id: 'pool-sand',
+      materialName: 'Sand',
+      unit: 'bags',
+      stockyardQty: 50,
+      siteQty: 200,
+    },
+    {
+      id: 'pool-gravel',
+      materialName: 'Gravel',
+      unit: 'cu.m',
+      stockyardQty: 10,
+      siteQty: 40,
+    },
+  ];
+
+  // Passing centralPool to buildFoundationStandardMaterials adopts "Sand", "Cement", "Gravel"
+  const std = buildFoundationStandardMaterials(
+    { id: 'PF-0', type: 'principal' },
+    pool
+  );
+  const sandRow = std.find((m) => m.sourceMaterialId === 'pool-sand');
+  const cementRow = std.find((m) => m.sourceMaterialId === 'pool-cement');
+  const gravelRow = std.find((m) => m.sourceMaterialId === 'pool-gravel');
+  const rebarRow = std.find((m) => m.materialName === 'Rebars');
+
+  assert.equal(sandRow?.materialName, 'Sand');
+  assert.equal(cementRow?.materialName, 'Cement');
+  assert.equal(gravelRow?.materialName, 'Gravel');
+  assert.equal(gravelRow?.unit, 'cu.m');
+  assert.equal(rebarRow?.sourceMaterialId, undefined);
+
+  // Legacy saved rows that still hold "Washed Sand" resolve & sync cleanly to "Sand"
+  const legacyRow = {
+    id: 'wmat-legacy-sand',
+    foundationId: 'PF-0',
+    sourceMaterialId: 'pool-sand',
+    materialName: 'Washed Sand',
+    unit: 'bags',
+    estimatedRequiredQty: 120,
+    stockyardQty: 0,
+    siteQty: 0,
+  };
+  assert.equal(resolveWeeklyMaterialDisplayName(legacyRow, pool), 'Sand');
+
+  const synced = syncFoundationMaterialItemsWithCentralPool([legacyRow], pool);
+  assert.equal(synced[0].materialName, 'Sand');
+  assert.equal(synced[0].sourceMaterialId, 'pool-sand');
+
+  // allocateMaterialFromCentralPool also updates materialName from matched central pool item
+  const allocated = allocateMaterialFromCentralPool(
+    [legacyRow],
+    pool,
+    'wmat-legacy-sand'
+  );
+  assert.equal(allocated.status, 'filled');
+  assert.equal(allocated.items[0].materialName, 'Sand');
+  assert.equal(allocated.items[0].siteQty, 120);
+});
+
+test('Log Hauling Progress helpers compute Site -> Stockyard percentages, remaining logs, summaries, and carry-over', () => {
+  const empty = createEmptyWeeklyLogHaulingItem();
+  assert.equal(empty.unit, 'logs');
+  assert.equal(empty.felledSiteQty, 0);
+  assert.equal(empty.hauledToStockyardQty, 0);
+
+  assert.equal(computeLogHaulingPct(0, 10), 0);
+  assert.equal(computeLogHaulingPct(40, 0), 0);
+  assert.equal(computeLogHaulingPct(40, 25), 62.5);
+  assert.equal(computeLogHaulingPct(20, 20), 100);
+
+  assert.equal(computeLogRemainingOnSiteQty(40, 25), 15);
+  assert.equal(computeLogRemainingOnSiteQty(20, 24), 0);
+
+  const rawItems = [
+    empty,
+    {
+      id: 'log-1',
+      location: 'PF-0',
+      logDescription: '  Hardwood Logs  ',
+      unit: 'logs',
+      felledSiteQty: 40,
+      hauledToStockyardQty: 25,
+      remarks: '  Winch hauling active  ',
+    },
+    {
+      id: 'log-2',
+      location: 'Access Trail',
+      logDescription: 'Assorted Felled Logs',
+      unit: 'logs',
+      felledSiteQty: 20,
+      hauledToStockyardQty: 20,
+      remarks: '',
+    },
+  ];
+
+  const normalized = normalizeWeeklyLogHaulingItems(rawItems);
+  assert.equal(normalized.length, 2);
+  assert.equal(normalized[0].logDescription, 'Hardwood Logs');
+  assert.equal(normalized[0].remarks, 'Winch hauling active');
+
+  const summary = computeWeeklyLogHaulingSummary(rawItems);
+  assert.equal(summary.itemCount, 2);
+  assert.equal(summary.totalFelledSiteQty, 60);
+  assert.equal(summary.totalHauledToStockyardQty, 45);
+  assert.equal(summary.totalRemainingOnSiteQty, 15);
+  assert.equal(summary.overallHaulingPct, 75);
+
+  const week1Report = {
+    id: 'wk-1',
+    weekNumber: 1,
+    weekStartDate: '2026-12-07',
+    weekEndDate: '2026-12-12',
+    activities: [],
+    documentationItems: [],
+    logHaulingItems: normalized,
+    showLogHaulingOnPrint: true,
+    createdAt: '2026-12-08T00:00:00Z',
+    updatedAt: '2026-12-08T00:00:00Z',
+  };
+
+  const preceding = findPrecedingWeeklyReportWithLogHauling([week1Report], {
+    beforeWeekNumber: 2,
+  });
+  assert.equal(preceding?.id, 'wk-1');
+
+  const cloned = cloneWeeklyReportLogHaulingConfiguration(week1Report);
+  assert.equal(cloned.sourceWeekNumber, 1);
+  assert.equal(cloned.logHaulingItems.length, 2);
+  assert.notEqual(cloned.logHaulingItems[0].id, 'log-1');
+  assert.equal(cloned.logHaulingItems[0].hauledToStockyardQty, 25);
+
+  const nextDraft = createDefaultWeeklyReportDraft({
+    preparedBy: 'Engr. Test',
+    weeklyReports: [week1Report],
+    lastUpdated: '2026-12-12',
+  });
+  assert.equal(nextDraft.weekNumber, 2);
+  assert.equal(nextDraft.logHaulingItems?.length, 2);
+  assert.equal(nextDraft.logHaulingItems?.[0].logDescription, 'Hardwood Logs');
+});
+
 
 
 

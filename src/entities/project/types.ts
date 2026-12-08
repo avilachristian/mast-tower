@@ -607,6 +607,32 @@ export interface WeeklyReportActivityItem {
   remarks?: string;
 }
 
+export type WeeklyReportDelayCategory =
+  | 'Weather'
+  | 'Materials'
+  | 'Manpower'
+  | 'Equipment'
+  | 'Site Access / Logistics'
+  | 'Permit / Client / ROW'
+  | 'Technical / Design'
+  | 'Safety / Other';
+
+export interface WeeklyReportDelayItem {
+  id: string;
+  /** Optional date when the delay occurred (YYYY-MM-DD). */
+  date?: string;
+  /** Affected foundation pad, mast section, or Site Wide. */
+  location?: string;
+  /** High-level cause category for management reporting. */
+  category?: WeeklyReportDelayCategory;
+  /** Description of what delayed project implementation. */
+  description: string;
+  /** Schedule, productivity, or milestone impact. */
+  impact?: string;
+  /** Mitigation / recovery action taken or management support needed. */
+  mitigation?: string;
+}
+
 export interface WeeklyReportDocumentationItem {
   id: string;
   photoDataUrl?: string;
@@ -642,6 +668,21 @@ export interface WeeklyReportMaterialDeliveryItem {
   remarks?: string;
 }
 
+export interface WeeklyReportLogHaulingItem {
+  id: string;
+  /** Source clearing area or foundation pad where logs were felled (e.g. "PF-0", "Access Trail"). Empty means Site Wide. */
+  location?: string;
+  /** Log species, size, or batch description (e.g. "Hardwood Logs", "Assorted Felled Logs"). */
+  logDescription: string;
+  /** Unit of measurement (e.g. "logs", "pcs", "cu.m", "bd.ft"). Defaults to "logs". */
+  unit?: string;
+  /** Total felled logs on site requiring hauling to the stockyard. */
+  felledSiteQty: number;
+  /** Cumulative felled logs already hauled from site to the stockyard. */
+  hauledToStockyardQty: number;
+  remarks?: string;
+}
+
 /** Day of week index matching JS Date.prototype.getDay(): 0 = Sun, 1 = Mon, ..., 6 = Sat. */
 export type WeekStartDay = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -669,6 +710,8 @@ export interface WeeklyProgressReportEntry {
   /** Per-day planned activities for Next Week Plan / Lookahead. */
   nextWeekPlanDays?: WeeklyReportLookaheadDay[];
   activities: WeeklyReportActivityItem[];
+  /** Implementation delays, constraints, and bottlenecks recorded for the reporting week. */
+  delayItems?: WeeklyReportDelayItem[];
   /** Central sitewide material source (e.g. Cement, Sand, Gravel, Rebars) that foundations draw on-site quantities from. */
   centralMaterialPool?: WeeklyReportCentralMaterialPoolItem[];
   materialDeliveryItems?: WeeklyReportMaterialDeliveryItem[];
@@ -676,6 +719,12 @@ export interface WeeklyProgressReportEntry {
   materialDeliveryNotes?: string;
   /** Controls whether Material Delivery Progress is included in PDF / Print output (defaults to true). */
   showMaterialDeliveryOnPrint?: boolean;
+  /** Felled logs on site tracked for hauling to the stockyard. */
+  logHaulingItems?: WeeklyReportLogHaulingItem[];
+  /** General notes or remarks for weekly log hauling progress. */
+  logHaulingNotes?: string;
+  /** Controls whether Log Hauling Progress is included in PDF / Print output (defaults to true when entries exist). */
+  showLogHaulingOnPrint?: boolean;
   /** Controls whether the Individual Status of Each Foundation table is included in PDF / Print output (defaults to true). */
   showIndividualFoundationStatusOnPrint?: boolean;
   documentationItems: WeeklyReportDocumentationItem[];
