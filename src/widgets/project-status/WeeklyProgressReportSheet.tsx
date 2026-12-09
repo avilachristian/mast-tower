@@ -11,7 +11,6 @@ import type {
 import { computeVerticalMastMetrics } from '@/entities/project/verticalMastCalculations';
 import {
   computeLogHaulingPct,
-  computeLogRemainingOnSiteQty,
   computeMaterialDeliveryPct,
   computeWeeklyActivityStats,
   computeWeeklyLogHaulingSummary,
@@ -20,6 +19,7 @@ import {
   formatMaterialDeliveryPct,
   formatWeekRangeLabel,
   groupWeeklyActivitiesByDate,
+  groupWeeklyDelaysByDate,
   groupWeeklyMaterialsByFoundation,
   normalizeLookaheadDays,
   normalizeWeeklyDelayItems,
@@ -111,6 +111,16 @@ export function WeeklyProgressReportSheet({
   const validDelays = useMemo(
     () => normalizeWeeklyDelayItems(report.delayItems),
     [report.delayItems]
+  );
+
+  const delayDayGroups = useMemo(
+    () => groupWeeklyDelaysByDate(validDelays),
+    [validDelays]
+  );
+
+  const hasDatedDelays = useMemo(
+    () => delayDayGroups.some((g) => g.date.length > 0),
+    [delayDayGroups]
   );
 
   const validLookaheadDays = useMemo(
@@ -416,6 +426,9 @@ export function WeeklyProgressReportSheet({
                 {report.weekNumber}
               </span>
               <span className="text-[11px] font-bold text-amber-900 normal-case tabular-nums">
+                {hasDatedDelays
+                  ? `${delayDayGroups.length} ${delayDayGroups.length === 1 ? 'Day' : 'Days'} · `
+                  : ''}
                 {validDelays.length}{' '}
                 {validDelays.length === 1 ? 'Delay Reported' : 'Delays Reported'}
               </span>
@@ -427,8 +440,8 @@ export function WeeklyProgressReportSheet({
                   <th className="px-2 py-1.5 border-r border-slate-900 text-center w-9">
                     #
                   </th>
-                  <th className="px-2 py-1.5 border-r border-slate-900 w-32">
-                    Date / Area
+                  <th className="px-2 py-1.5 border-r border-slate-900 w-28">
+                    {hasDatedDelays ? 'Affected Area' : 'Date / Area'}
                   </th>
                   <th className="px-2 py-1.5 border-r border-slate-900 w-28">
                     Category
@@ -442,55 +455,124 @@ export function WeeklyProgressReportSheet({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-300 text-[11px]">
-                {validDelays.map((delay, idx) => {
-                  const category = resolveWeeklyDelayCategory(delay.category);
-                  return (
-                    <tr key={delay.id} className="break-inside-avoid">
-                      <td className="px-2 py-1.5 border-r border-slate-900 text-center align-top font-bold text-amber-900 tabular-nums">
-                        {idx + 1}
-                      </td>
-                      <td className="px-2 py-1.5 border-r border-slate-900 align-top break-words">
-                        <div className="font-semibold text-slate-900 text-[10.5px]">
-                          {delay.date
-                            ? formatDateWithWeekday(delay.date)
-                            : 'During Week'}
-                        </div>
-                        <div className="text-[10px] font-medium text-slate-600 mt-0.5">
-                          {delay.location?.trim() || 'Site Wide'}
-                        </div>
-                      </td>
-                      <td className="px-2 py-1.5 border-r border-slate-900 align-top">
-                        <span className="inline-block px-1.5 py-0.5 rounded border border-amber-300 bg-amber-50 text-[9.5px] font-bold text-amber-900 leading-tight break-words">
-                          {category}
-                        </span>
-                      </td>
-                      <td className="px-2 py-1.5 border-r border-slate-900 align-top text-slate-900 break-words whitespace-pre-line">
-                        {delay.description || '—'}
-                      </td>
-                      <td className="px-2 py-1.5 align-top text-[10.5px] text-slate-800 break-words space-y-1">
-                        {delay.impact ? (
-                          <div>
-                            <span className="font-bold text-amber-900">
-                              Impact:{' '}
+                {hasDatedDelays
+                  ? delayDayGroups.map((group) => (
+                      <Fragment key={group.date || '__undated__'}>
+                        <tr
+                          data-testid="print-weekly-delay-day-row"
+                          className="bg-amber-50/75 border-t border-b border-slate-900 break-inside-avoid"
+                        >
+                          <td
+                            colSpan={3}
+                            className="px-2.5 py-1.5 border-r border-slate-900 font-bold text-slate-900 text-[11px] break-words"
+                          >
+                            {group.date
+                              ? formatDateWithWeekday(group.date)
+                              : 'General / During Week'}
+                          </td>
+                          <td
+                            colSpan={2}
+                            className="px-2.5 py-1.5 text-[10px] font-bold text-amber-900 tabular-nums"
+                          >
+                            {group.items.length}{' '}
+                            {group.items.length === 1 ? 'delay' : 'delays'}
+                          </td>
+                        </tr>
+                        {group.items.map((delay, idx) => {
+                          const category = resolveWeeklyDelayCategory(
+                            delay.category
+                          );
+                          return (
+                            <tr key={delay.id} className="break-inside-avoid">
+                              <td className="px-2 py-1.5 border-r border-slate-900 text-center align-top font-bold text-amber-900 tabular-nums">
+                                {idx + 1}
+                              </td>
+                              <td className="px-2 py-1.5 border-r border-slate-900 align-top font-semibold text-slate-900 break-words">
+                                {delay.location?.trim() || 'Site Wide'}
+                              </td>
+                              <td className="px-2 py-1.5 border-r border-slate-900 align-top">
+                                <span className="inline-block px-1.5 py-0.5 rounded border border-amber-300 bg-amber-50 text-[9.5px] font-bold text-amber-900 leading-tight break-words">
+                                  {category}
+                                </span>
+                              </td>
+                              <td className="px-2 py-1.5 border-r border-slate-900 align-top text-slate-900 break-words whitespace-pre-line">
+                                {delay.description || '—'}
+                              </td>
+                              <td className="px-2 py-1.5 align-top text-[10.5px] text-slate-800 break-words space-y-1">
+                                {delay.impact ? (
+                                  <div>
+                                    <span className="font-bold text-amber-900">
+                                      Impact:{' '}
+                                    </span>
+                                    <span>{delay.impact}</span>
+                                  </div>
+                                ) : null}
+                                {delay.mitigation ? (
+                                  <div>
+                                    <span className="font-bold text-slate-700">
+                                      Action:{' '}
+                                    </span>
+                                    <span>{delay.mitigation}</span>
+                                  </div>
+                                ) : null}
+                                {!delay.impact && !delay.mitigation && (
+                                  <span className="text-slate-400">—</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </Fragment>
+                    ))
+                  : validDelays.map((delay, idx) => {
+                      const category = resolveWeeklyDelayCategory(
+                        delay.category
+                      );
+                      return (
+                        <tr key={delay.id} className="break-inside-avoid">
+                          <td className="px-2 py-1.5 border-r border-slate-900 text-center align-top font-bold text-amber-900 tabular-nums">
+                            {idx + 1}
+                          </td>
+                          <td className="px-2 py-1.5 border-r border-slate-900 align-top break-words">
+                            <div className="font-semibold text-slate-900 text-[10.5px]">
+                              During Week
+                            </div>
+                            <div className="text-[10px] font-medium text-slate-600 mt-0.5">
+                              {delay.location?.trim() || 'Site Wide'}
+                            </div>
+                          </td>
+                          <td className="px-2 py-1.5 border-r border-slate-900 align-top">
+                            <span className="inline-block px-1.5 py-0.5 rounded border border-amber-300 bg-amber-50 text-[9.5px] font-bold text-amber-900 leading-tight break-words">
+                              {category}
                             </span>
-                            <span>{delay.impact}</span>
-                          </div>
-                        ) : null}
-                        {delay.mitigation ? (
-                          <div>
-                            <span className="font-bold text-slate-700">
-                              Action:{' '}
-                            </span>
-                            <span>{delay.mitigation}</span>
-                          </div>
-                        ) : null}
-                        {!delay.impact && !delay.mitigation && (
-                          <span className="text-slate-400">—</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
+                          </td>
+                          <td className="px-2 py-1.5 border-r border-slate-900 align-top text-slate-900 break-words whitespace-pre-line">
+                            {delay.description || '—'}
+                          </td>
+                          <td className="px-2 py-1.5 align-top text-[10.5px] text-slate-800 break-words space-y-1">
+                            {delay.impact ? (
+                              <div>
+                                <span className="font-bold text-amber-900">
+                                  Impact:{' '}
+                                </span>
+                                <span>{delay.impact}</span>
+                              </div>
+                            ) : null}
+                            {delay.mitigation ? (
+                              <div>
+                                <span className="font-bold text-slate-700">
+                                  Action:{' '}
+                                </span>
+                                <span>{delay.mitigation}</span>
+                              </div>
+                            ) : null}
+                            {!delay.impact && !delay.mitigation && (
+                              <span className="text-slate-400">—</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
               </tbody>
             </table>
           </div>
@@ -840,26 +922,23 @@ export function WeeklyProgressReportSheet({
                 <th className="px-2 py-1.5 border-r border-slate-900 w-9 text-center">
                   #
                 </th>
-                <th className="px-2 py-1.5 border-r border-slate-900 w-28">
+                <th className="px-2 py-1.5 border-r border-slate-900 w-32">
                   Source Area
                 </th>
                 <th className="px-2 py-1.5 border-r border-slate-900">
                   Felled Logs / Description
                 </th>
-                <th className="px-2 py-1.5 border-r border-slate-900 text-right w-36">
-                  Hauled / Felled
-                </th>
-                <th className="px-2 py-1.5 border-r border-slate-900 text-center w-40">
+                <th className="px-2 py-1.5 border-r border-slate-900 text-center w-44">
                   Hauling Progress
                 </th>
-                <th className="px-2 py-1.5 w-48">Remarks</th>
+                <th className="px-2 py-1.5 w-52">Remarks</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-300 text-[11px]">
               {validLogHaulingItems.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={5}
                     className="px-3 py-4 text-center text-slate-500 italic"
                   >
                     No felled log hauling progress recorded for this reporting period.
@@ -871,10 +950,6 @@ export function WeeklyProgressReportSheet({
                     logItem.felledSiteQty,
                     logItem.hauledToStockyardQty
                   );
-                  const remaining = computeLogRemainingOnSiteQty(
-                    logItem.felledSiteQty,
-                    logItem.hauledToStockyardQty
-                  );
                   const barWidth = Math.min(100, Math.max(0, pct));
                   const barColor =
                     pct >= 100
@@ -882,7 +957,6 @@ export function WeeklyProgressReportSheet({
                       : pct >= 50
                         ? 'bg-sky-600'
                         : 'bg-amber-500';
-                  const unitLabel = logItem.unit?.trim() || 'logs';
                   return (
                     <tr key={logItem.id} className="break-inside-avoid">
                       <td className="px-2 py-1.5 border-r border-slate-900 text-center font-bold text-slate-700 tabular-nums">
@@ -893,20 +967,6 @@ export function WeeklyProgressReportSheet({
                       </td>
                       <td className="px-2 py-1.5 border-r border-slate-900 font-semibold text-slate-900">
                         {logItem.logDescription.trim() || 'Felled Logs'}
-                      </td>
-                      <td className="px-2 py-1.5 border-r border-slate-900 text-right tabular-nums">
-                        <div className="font-bold text-slate-900">
-                          {logItem.hauledToStockyardQty.toLocaleString()} /{' '}
-                          {logItem.felledSiteQty.toLocaleString()}{' '}
-                          <span className="font-normal text-[10px] text-slate-600">
-                            {unitLabel}
-                          </span>
-                        </div>
-                        <div className="text-[9.5px] text-slate-600">
-                          {remaining > 0
-                            ? `${remaining.toLocaleString()} left on site`
-                            : 'Cleared to stockyard'}
-                        </div>
                       </td>
                       <td className="px-2 py-1.5 border-r border-slate-900">
                         <div className="flex items-center gap-2">
@@ -938,10 +998,6 @@ export function WeeklyProgressReportSheet({
                   >
                     Overall Log Hauling Progress (Site → Stockyard)
                   </td>
-                  <td className="px-2 py-1.5 border-r border-slate-900 text-right tabular-nums text-[10.5px]">
-                    {logHaulingSummary.totalHauledToStockyardQty.toLocaleString()}{' '}
-                    / {logHaulingSummary.totalFelledSiteQty.toLocaleString()}
-                  </td>
                   <td className="px-2 py-1.5 border-r border-slate-900">
                     <div className="flex items-center gap-2">
                       <div className="flex-1 h-2.5 bg-slate-300 rounded-full overflow-hidden">
@@ -969,9 +1025,10 @@ export function WeeklyProgressReportSheet({
                     data-testid="sheet-log-hauling-summary-footer"
                     className="px-2 py-1.5 text-[10px] font-medium text-slate-600 tabular-nums"
                   >
-                    {logHaulingSummary.totalRemainingOnSiteQty > 0
-                      ? `${logHaulingSummary.totalRemainingOnSiteQty.toLocaleString()} remaining on site`
-                      : 'All felled logs hauled to stockyard'}
+                    {logHaulingSummary.itemCount}{' '}
+                    {logHaulingSummary.itemCount === 1
+                      ? 'log batch tracked'
+                      : 'log batches tracked'}
                   </td>
                 </tr>
               </tfoot>

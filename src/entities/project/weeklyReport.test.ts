@@ -10,9 +10,11 @@ import {
   buildFoundationStandardMaterials,
   buildNextWeekLookaheadDays,
   buildWeekActivityDayDates,
+  buildWeekDelayDayDates,
   cloneWeeklyReportLogHaulingConfiguration,
   cloneWeeklyReportMaterialConfiguration,
   collectActivitiesForDateFromDailyLogs,
+  collectDelaysForDateFromDailyLogs,
   collectWeeklyEntriesFromDailyLogs,
   computeCentralMaterialPoolBalances,
   computeLogHaulingPct,
@@ -34,10 +36,12 @@ import {
   getDefaultWeekBounds,
   getNextLookaheadDate,
   getNextWeeklyActivityDate,
+  getNextWeeklyDelayDate,
   getNextWeeklyReportNumber,
   getSaturdayOfWeek,
   getWeekMaxEndDate,
   groupWeeklyActivitiesByDate,
+  groupWeeklyDelaysByDate,
   groupWeeklyMaterialsByFoundation,
   inferWeeklyDelayCategory,
   mergeImportedWeeklyActivities,
@@ -1364,6 +1368,139 @@ test('Log Hauling Progress helpers compute Site -> Stockyard percentages, remain
   assert.equal(nextDraft.weekNumber, 2);
   assert.equal(nextDraft.logHaulingItems?.length, 2);
   assert.equal(nextDraft.logHaulingItems?.[0].logDescription, 'Hardwood Logs');
+});
+
+test('per-day weekly delay helpers support multiple delays per day, chronological grouping, week day generation, and single-day imports', () => {
+  const delays = [
+    {
+      id: 'del-wed-1',
+      date: '2026-12-09',
+      location: 'I-A1',
+      category: 'Equipment' as const,
+      description: 'Concrete vibrator belt snapped',
+      impact: '2 hours lost',
+    },
+    {
+      id: 'del-mon-1',
+      date: '2026-12-07',
+      location: 'PF-0',
+      category: 'Weather' as const,
+      description: 'Morning monsoon rain halted excavation',
+      impact: '3 hours lost',
+    },
+    {
+      id: 'del-undated',
+      date: '',
+      location: '',
+      category: 'Permit / Client / ROW' as const,
+      description: 'Awaiting barangay road pass renewal',
+    },
+    {
+      id: 'del-mon-2',
+      date: '2026-12-07',
+      location: 'Access Trail',
+      category: 'Site Access / Logistics' as const,
+      description: 'Muddy slope delayed gravel hauling truck',
+      impact: '2 trips deferred',
+    },
+  ];
+
+  // Groups chronologically with multiple delays preserved in order per day and undated last
+  const grouped = groupWeeklyDelaysByDate(delays);
+  assert.deepEqual(
+    grouped.map((g) => ({
+      date: g.date,
+      ids: g.items.map((i) => i.id),
+    })),
+    [
+      { date: '2026-12-07', ids: ['del-mon-1', 'del-mon-2'] },
+      { date: '2026-12-09', ids: ['del-wed-1'] },
+      { date: '', ids: ['del-undated'] },
+    ]
+  );
+
+  // Next delay date advances +1 past latest dated delay, or starts at weekStartDate when empty
+  assert.equal(getNextWeeklyDelayDate([], '2026-12-07'), '2026-12-07');
+  assert.equal(getNextWeeklyDelayDate(delays, '2026-12-07'), '2026-12-10');
+
+  // Missing week delay day dates skip dates already present
+  assert.deepEqual(
+    buildWeekDelayDayDates('2026-12-07', '2026-12-12', {
+      existingDelays: delays,
+    }),
+    ['2026-12-08', '2026-12-10', '2026-12-11', '2026-12-12']
+  );
+
+  // Single-day daily log delay import returns multiple delays from that specific date only
+  const logs: DailyActivityLogEntry[] = [
+    {
+      id: 'dl-mon',
+      date: '2026-12-07',
+      dayNumber: 10,
+      weather: 'Heavy Rain',
+      activitiesSummary: 'Excavation',
+      foundationsWorked: ['PF-0'],
+      workers: [],
+      totalWorkers: 6,
+      totalManHours: 48,
+      cementUsedBags: 0,
+      sandUsedBags: 0,
+      gravelUsedBags: 0,
+      delayItems: [
+        {
+          id: 'dl-d1',
+          description: 'Morning monsoon rain halted excavation',
+          impact: '3 hours lost',
+        },
+        {
+          id: 'dl-d2',
+          description: 'Generator failed to start during afternoon dewatering',
+          impact: '1.5 hours lost',
+          remarks: 'Replaced spark plug',
+        },
+      ],
+      issuesOrDelays: '',
+    },
+    {
+      id: 'dl-tue',
+      date: '2026-12-08',
+      dayNumber: 11,
+      weather: 'Sunny',
+      activitiesSummary: 'Rebar',
+      foundationsWorked: ['I-A1'],
+      workers: [],
+      totalWorkers: 6,
+      totalManHours: 48,
+      cementUsedBags: 0,
+      sandUsedBags: 0,
+      gravelUsedBags: 0,
+      issuesOrDelays: 'Late cement delivery from hardware supplier',
+    },
+  ];
+
+  const monDelays = collectDelaysForDateFromDailyLogs(logs, '2026-12-07');
+  assert.equal(monDelays.matchedLogCount, 1);
+  assert.equal(monDelays.delayItems.length, 2);
+  assert.equal(monDelays.delayItems[1].category, 'Equipment');
+
+  // Merging single-day import deduplicates existing Mon delay, adds the 2nd Mon delay,
+  // and keeps an empty Tue day placeholder intact
+  const tuePlaceholder = createEmptyWeeklyDelay('2026-12-08', '', 'Weather');
+  const merged = mergeImportedWeeklyDelays(
+    [...delays, tuePlaceholder],
+    monDelays.delayItems
+  );
+  assert.equal(merged.addedCount, 1);
+  const mergedGroups = groupWeeklyDelaysByDate(merged.merged);
+  assert.deepEqual(
+    mergedGroups.map((g) => ({ date: g.date, count: g.items.length })),
+    [
+      { date: '2026-12-07', count: 3 },
+      { date: '2026-12-08', count: 1 },
+      { date: '2026-12-09', count: 1 },
+      { date: '', count: 1 },
+    ]
+  );
 });
 
 

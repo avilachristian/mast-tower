@@ -137,7 +137,7 @@ export function WeeklyLogHaulingEditor({
               )}
             </div>
             <p className="text-[11px] text-slate-600">
-              Track felled logs cleared on site and hauled out to the stockyard — progress % and remarks print on the weekly PDF
+              Track felled logs cleared on site and hauled out to the stockyard — only hauling progress % and remarks print on the weekly PDF
             </p>
           </div>
         </div>

@@ -1,7 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { AlertTriangle, FileDown, Plus, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  CalendarPlus,
+  FileDown,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { formatDateWithWeekday } from '@/shared/lib/dateUtils';
 import type {
+  DailyActivityLogEntry,
   FoundationRecord,
   WeeklyReportDelayCategory,
   WeeklyReportDelayItem,
@@ -9,7 +17,11 @@ import type {
 import type { buildVerticalMastOverviewData } from '@/entities/project/verticalMastCalculations';
 import {
   WEEKLY_DELAY_CATEGORY_OPTIONS,
+  buildWeekDelayDayDates,
+  collectDelaysForDateFromDailyLogs,
   createEmptyWeeklyDelay,
+  getNextWeeklyDelayDate,
+  groupWeeklyDelaysByDate,
   resolveWeeklyDelayCategory,
 } from '@/entities/project/weeklyReport';
 
@@ -26,16 +38,26 @@ const DELAY_CATEGORY_BADGE: Record<WeeklyReportDelayCategory, string> = {
   'Safety / Other': 'bg-slate-100 text-slate-700 border-slate-200',
 };
 
+function hasDelayContent(item: WeeklyReportDelayItem): boolean {
+  return (
+    (item.description ?? '').trim().length > 0 ||
+    (item.impact ?? '').trim().length > 0 ||
+    (item.mitigation ?? '').trim().length > 0
+  );
+}
+
 function AutoGrowDelayTextarea({
   textareaRef,
   value,
   onChange,
+  onKeyDown,
   ariaLabel,
   placeholder,
 }: {
   textareaRef: (el: HTMLTextAreaElement | null) => void;
   value: string;
   onChange: (nextValue: string) => void;
+  onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
   ariaLabel: string;
   placeholder: string;
 }) {
@@ -72,6 +94,7 @@ function AutoGrowDelayTextarea({
       aria-label={ariaLabel}
       value={value}
       onChange={(e) => onChange(e.target.value)}
+      onKeyDown={onKeyDown}
       placeholder={placeholder}
       className="w-full min-w-0 resize-none overflow-hidden rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none transition break-words"
     />
@@ -83,12 +106,14 @@ interface WeeklyDelaysEditorProps {
   weekStartDate: string;
   weekEndDate: string;
   matchingDailyLogDelayCount: number;
+  dailyLogs: readonly DailyActivityLogEntry[];
   foundations: readonly FoundationRecord[];
   isVerticalMast: boolean;
   verticalMastOverview: VerticalMastOverviewData | null;
   locationOptions: ReadonlySet<string>;
   onChangeDelayItems: (next: WeeklyReportDelayItem[]) => void;
   onImportDelaysFromDailyLogs: () => void;
+  onImportDayDelaysFromDailyLogs: (dateIso: string) => void;
 }
 
 export function WeeklyDelaysEditor({
@@ -96,12 +121,14 @@ export function WeeklyDelaysEditor({
   weekStartDate,
   weekEndDate,
   matchingDailyLogDelayCount,
+  dailyLogs,
   foundations,
   isVerticalMast,
   verticalMastOverview,
   locationOptions,
   onChangeDelayItems,
   onImportDelaysFromDailyLogs,
+  onImportDayDelaysFromDailyLogs,
 }: WeeklyDelaysEditorProps) {
   const inputRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map());
   const pendingFocusIdRef = useRef<string | null>(null);
@@ -116,22 +143,79 @@ export function WeeklyDelaysEditor({
     }
   }, [delayItems]);
 
-  const filledCount = useMemo(
-    () =>
-      delayItems.filter(
-        (d) =>
-          (d.description ?? '').trim().length > 0 ||
-          (d.impact ?? '').trim().length > 0 ||
-          (d.mitigation ?? '').trim().length > 0
-      ).length,
-    [delayItems]
+  // Treat purely blank undated placeholders as empty so the clean prompt shows initially
+  const visibleDelays = useMemo(() => {
+    const hasMeaningfulOrDated = delayItems.some(
+      (d) => (d.date ?? '').trim().length > 0 || hasDelayContent(d)
+    );
+    return hasMeaningfulOrDated ? delayItems : [];
+  }, [delayItems]);
+
+  const dayGroups = useMemo(
+    () => groupWeeklyDelaysByDate(visibleDelays),
+    [visibleDelays]
   );
 
-  const handleAddDelay = () => {
-    const defaultDate = weekEndDate || weekStartDate || '';
-    const created = createEmptyWeeklyDelay(defaultDate, '', 'Weather');
+  const filledCount = useMemo(
+    () => visibleDelays.filter(hasDelayContent).length,
+    [visibleDelays]
+  );
+
+  const dailyLogDelayDateSet = useMemo(() => {
+    const dates = new Set<string>();
+    const checked = new Set<string>();
+    for (const log of dailyLogs) {
+      const iso = log.date?.trim();
+      if (!iso || checked.has(iso)) continue;
+      checked.add(iso);
+      if (collectDelaysForDateFromDailyLogs(dailyLogs, iso).delayItems.length > 0) {
+        dates.add(iso);
+      }
+    }
+    return dates;
+  }, [dailyLogs]);
+
+  const handleAddDay = () => {
+    const nextDate = getNextWeeklyDelayDate(visibleDelays, weekStartDate);
+    const created = createEmptyWeeklyDelay(nextDate, '', 'Weather');
     pendingFocusIdRef.current = created.id;
-    onChangeDelayItems([...delayItems, created]);
+    onChangeDelayItems([...visibleDelays, created]);
+  };
+
+  const handleGenerateWeekDays = () => {
+    const missingDates = buildWeekDelayDayDates(weekStartDate, weekEndDate, {
+      existingDelays: visibleDelays,
+    });
+    if (missingDates.length === 0) return;
+    const created = missingDates.map((iso) =>
+      createEmptyWeeklyDelay(iso, '', 'Weather')
+    );
+    pendingFocusIdRef.current = created[0].id;
+    const merged = groupWeeklyDelaysByDate([
+      ...visibleDelays,
+      ...created,
+    ]).flatMap((g) => g.items);
+    onChangeDelayItems(merged);
+  };
+
+  const handleChangeGroupDate = (oldDate: string, nextDate: string) => {
+    const normalizedOld = oldDate.trim();
+    const normalizedNext = nextDate.trim();
+    const updated = visibleDelays.map((item) =>
+      (item.date ?? '').trim() === normalizedOld
+        ? { ...item, date: normalizedNext }
+        : item
+    );
+    onChangeDelayItems(
+      groupWeeklyDelaysByDate(updated).flatMap((g) => g.items)
+    );
+  };
+
+  const handleRemoveDay = (dateKey: string) => {
+    const normalized = dateKey.trim();
+    onChangeDelayItems(
+      visibleDelays.filter((item) => (item.date ?? '').trim() !== normalized)
+    );
   };
 
   const handleUpdateDelay = (
@@ -139,12 +223,67 @@ export function WeeklyDelaysEditor({
     patch: Partial<WeeklyReportDelayItem>
   ) => {
     onChangeDelayItems(
-      delayItems.map((item) => (item.id === id ? { ...item, ...patch } : item))
+      visibleDelays.map((item) =>
+        item.id === id ? { ...item, ...patch } : item
+      )
     );
   };
 
-  const handleRemoveDelay = (id: string) => {
-    onChangeDelayItems(delayItems.filter((item) => item.id !== id));
+  const handleInsertDelayInDay = (dateKey: string, afterItemId?: string) => {
+    const created = createEmptyWeeklyDelay(dateKey, '', 'Weather');
+    pendingFocusIdRef.current = created.id;
+
+    if (!afterItemId) {
+      const next = [...visibleDelays, created];
+      onChangeDelayItems(
+        groupWeeklyDelaysByDate(next).flatMap((g) => g.items)
+      );
+      return;
+    }
+
+    const idx = visibleDelays.findIndex((item) => item.id === afterItemId);
+    if (idx === -1) {
+      const next = [...visibleDelays, created];
+      onChangeDelayItems(
+        groupWeeklyDelaysByDate(next).flatMap((g) => g.items)
+      );
+      return;
+    }
+
+    const next = [...visibleDelays];
+    next.splice(idx + 1, 0, created);
+    onChangeDelayItems(next);
+  };
+
+  const handleRemoveDelayItem = (dateKey: string, itemId: string) => {
+    const normalized = dateKey.trim();
+    const dayItems = visibleDelays.filter(
+      (item) => (item.date ?? '').trim() === normalized
+    );
+    if (dayItems.length <= 1) {
+      onChangeDelayItems(
+        visibleDelays.map((item) =>
+          item.id === itemId
+            ? {
+                ...item,
+                location: '',
+                category: 'Weather',
+                description: '',
+                impact: '',
+                mitigation: '',
+              }
+            : item
+        )
+      );
+      return;
+    }
+
+    const itemIdxInDay = dayItems.findIndex((i) => i.id === itemId);
+    const prevTarget = dayItems[Math.max(0, itemIdxInDay - 1)];
+    if (prevTarget && prevTarget.id !== itemId) {
+      pendingFocusIdRef.current = prevTarget.id;
+    }
+    onChangeDelayItems(visibleDelays.filter((item) => item.id !== itemId));
   };
 
   const renderLocationOptions = (currentLocation?: string) => (
@@ -193,25 +332,27 @@ export function WeeklyDelaysEditor({
       className="rounded-xl border border-amber-200/90 bg-white shadow-2xs overflow-hidden min-w-0"
     >
       {/* Section Header */}
-      <div className="px-3.5 sm:px-4 py-2.5 border-b border-amber-200/80 bg-amber-50/70 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-start sm:items-center gap-2 min-w-0 flex-1">
+      <div className="px-3.5 sm:px-4 py-2.5 border-b border-amber-200/80 bg-amber-50/70 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5">
+        <div className="flex items-start sm:items-center gap-2 min-w-0 sm:flex-1">
           <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5 sm:mt-0" />
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
-                2B. Project Delays &amp; Constraints (For Management)
+                2B. Project Delays &amp; Constraints (Per Day — For Management)
               </h3>
               {filledCount > 0 && (
                 <span
                   data-testid="weekly-delays-summary-badge"
-                  className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-[10px] font-bold text-amber-900 tabular-nums"
+                  className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-[10px] font-bold text-amber-900 tabular-nums whitespace-nowrap"
                 >
-                  {filledCount} {filledCount === 1 ? 'Delay' : 'Delays'}
+                  {dayGroups.length}{' '}
+                  {dayGroups.length === 1 ? 'Day' : 'Days'} · {filledCount}{' '}
+                  {filledCount === 1 ? 'Delay' : 'Delays'}
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-slate-600">
-              Log weather, material, logistics, manpower, equipment, or approval constraints delaying implementation this week
+            <p className="text-[11px] text-slate-600 mt-0.5">
+              Log one or multiple weather, material, logistics, manpower, equipment, or approval delays per day (press Enter for next delay)
             </p>
           </div>
         </div>
@@ -230,21 +371,31 @@ export function WeeklyDelaysEditor({
           )}
           <button
             type="button"
-            onClick={handleAddDelay}
+            onClick={handleGenerateWeekDays}
+            className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-amber-300/90 bg-white hover:bg-amber-50 text-xs font-semibold text-slate-700 transition cursor-pointer"
+            title="Create delay day cards for every date in this reporting week"
+          >
+            <CalendarPlus className="w-3.5 h-3.5 shrink-0 text-amber-700" />
+            <span>Generate Week Days</span>
+          </button>
+          <button
+            type="button"
+            data-testid="weekly-delays-add-day-btn"
+            onClick={handleAddDay}
             className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold shadow-2xs transition cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5 shrink-0" />
-            <span>Add Delay</span>
+            <span>Add Day</span>
           </button>
         </div>
       </div>
 
       {/* Body */}
-      <div className="p-3 sm:p-4 space-y-2.5 min-w-0">
-        {delayItems.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-amber-200 bg-amber-50/35 px-4 py-4 text-center space-y-2">
+      <div className="p-3 sm:p-4 space-y-3 min-w-0">
+        {dayGroups.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-amber-200 bg-amber-50/35 px-4 py-4 text-center space-y-2.5">
             <p className="text-xs text-slate-600">
-              No implementation delays recorded for this week. Add any factors holding back progress so management can review schedule impacts and recovery actions.
+              No implementation delays recorded for this week. Add a delay day to log multiple delays per day so management can review schedule impacts and recovery actions.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-2">
               {matchingDailyLogDelayCount > 0 && (
@@ -261,170 +412,285 @@ export function WeeklyDelaysEditor({
               )}
               <button
                 type="button"
-                onClick={handleAddDelay}
+                onClick={handleAddDay}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Add Project Delay</span>
+                <span>Add Delay Day</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleGenerateWeekDays}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 bg-white hover:bg-amber-50 text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                <CalendarPlus className="w-3.5 h-3.5 text-amber-700" />
+                <span>Generate Week Days</span>
               </button>
             </div>
           </div>
         ) : (
-          <ul className="space-y-2.5">
-            {delayItems.map((item, idx) => {
-              const category = resolveWeeklyDelayCategory(item.category);
+          <div className="space-y-3">
+            {dayGroups.map((group, dayIdx) => {
+              const dayFilledCount = group.items.filter(hasDelayContent).length;
+              const weekdayLabel = group.date
+                ? formatDateWithWeekday(group.date)
+                : 'General / During Week';
+              const hasMatchingDayDelays =
+                Boolean(group.date) && dailyLogDelayDateSet.has(group.date);
+
               return (
-                <li
-                  key={item.id}
-                  data-testid={`weekly-delay-item-${idx}`}
-                  className="rounded-lg border border-amber-200/80 bg-amber-50/25 p-2.5 sm:p-3 space-y-2 min-w-0"
+                <div
+                  key={group.date || '__undated__'}
+                  data-testid={`weekly-delay-day-${dayIdx}`}
+                  className="rounded-lg border border-amber-200/90 bg-white overflow-hidden min-w-0"
                 >
-                  {/* Row 1: Delay / Bottleneck Description + Remove */}
-                  <div className="flex items-start gap-2 min-w-0">
-                    <span className="w-5 pt-1.5 text-right text-[11px] font-bold text-amber-700 tabular-nums shrink-0 select-none">
-                      {idx + 1}.
-                    </span>
-                    <div className="flex-1 min-w-0">
-                      <AutoGrowDelayTextarea
-                        textareaRef={(el) => {
-                          if (el) {
-                            inputRefs.current.set(item.id, el);
-                          } else {
-                            inputRefs.current.delete(item.id);
-                          }
-                        }}
-                        ariaLabel={`Delay ${idx + 1} description`}
-                        value={item.description}
-                        onChange={(nextVal) =>
-                          handleUpdateDelay(item.id, { description: nextVal })
+                  {/* Day Header */}
+                  <div className="px-3 py-2 bg-amber-50/55 border-b border-amber-200/80 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <input
+                        type="date"
+                        aria-label={`Delay date for day ${dayIdx + 1}`}
+                        value={group.date}
+                        onChange={(e) =>
+                          handleChangeGroupDate(group.date, e.target.value)
                         }
-                        placeholder="Describe what delayed implementation this week (e.g., Heavy monsoon rain halted excavation and hauling along access trail)..."
+                        className="h-7 rounded-md border border-amber-300 bg-white px-2 text-xs font-semibold text-slate-900 focus:border-amber-600 focus:outline-none max-w-full"
                       />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveDelay(item.id)}
-                      aria-label={`Remove delay ${idx + 1}`}
-                      title="Remove delay"
-                      className="mt-1 p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer shrink-0"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-
-                  {/* Row 2: Date, Cause Category, Affected Area */}
-                  <div className="pl-7 grid grid-cols-1 sm:grid-cols-12 gap-1.5 min-w-0">
-                    <div className="sm:col-span-4 min-w-0">
-                      <label className="block space-y-0.5">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                          Date{item.date ? ` (${formatDateWithWeekday(item.date).split(',')[0]})` : ''}
-                        </span>
-                        <input
-                          type="date"
-                          aria-label={`Delay ${idx + 1} date`}
-                          value={item.date ?? ''}
-                          onChange={(e) =>
-                            handleUpdateDelay(item.id, { date: e.target.value })
-                          }
-                          className="w-full min-w-0 h-8 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 focus:border-amber-500 focus:outline-none"
-                        />
-                      </label>
+                      <span
+                        data-testid={`weekly-delay-day-label-${dayIdx}`}
+                        className="text-xs font-bold text-slate-900 break-words"
+                      >
+                        {weekdayLabel}
+                      </span>
+                      <span className="px-1.5 py-0.5 rounded bg-white border border-amber-200 text-[10px] font-bold text-amber-900 tabular-nums shrink-0">
+                        {dayFilledCount}{' '}
+                        {dayFilledCount === 1 ? 'delay' : 'delays'}
+                      </span>
                     </div>
 
-                    <div className="sm:col-span-4 min-w-0">
-                      <label className="block space-y-0.5">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                          Delay Cause / Category
-                        </span>
-                        <select
-                          aria-label={`Delay ${idx + 1} category`}
-                          value={category}
-                          onChange={(e) =>
-                            handleUpdateDelay(item.id, {
-                              category: e.target
-                                .value as WeeklyReportDelayCategory,
-                            })
+                    <div className="flex flex-wrap items-center gap-1.5 max-w-full">
+                      {hasMatchingDayDelays && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onImportDayDelaysFromDailyLogs(group.date)
                           }
-                          className={`w-full min-w-0 h-8 rounded-md border px-2 text-[11px] font-bold focus:outline-none ${
-                            DELAY_CATEGORY_BADGE[category]
-                          }`}
+                          aria-label={`Import daily delays for ${group.date}`}
+                          className="inline-flex items-center gap-1 h-7 px-2 rounded-md border border-amber-300 bg-white hover:bg-amber-50 text-[11px] font-semibold text-amber-900 transition cursor-pointer"
+                          title={`Pull recorded delays from Daily Log dated ${group.date}`}
                         >
-                          {WEEKLY_DELAY_CATEGORY_OPTIONS.map((opt) => (
-                            <option key={opt} value={opt}>
-                              {opt}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-
-                    <div className="sm:col-span-4 min-w-0">
-                      <label className="block space-y-0.5">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                          Affected Area
-                        </span>
-                        <select
-                          aria-label={`Delay ${idx + 1} affected area`}
-                          value={item.location ?? ''}
-                          onChange={(e) =>
-                            handleUpdateDelay(item.id, {
-                              location: e.target.value,
-                            })
-                          }
-                          className="w-full min-w-0 h-8 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 focus:border-amber-500 focus:outline-none truncate"
-                        >
-                          {renderLocationOptions(item.location)}
-                        </select>
-                      </label>
+                          <FileDown className="w-3 h-3 shrink-0" />
+                          <span>Import Day Delays</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveDay(group.date)}
+                        aria-label={`Remove delay day ${dayIdx + 1}`}
+                        title="Remove day and all its delays"
+                        className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
 
-                  {/* Row 3: Schedule Impact & Mitigation / Management Action */}
-                  <div className="pl-7 grid grid-cols-1 sm:grid-cols-12 gap-1.5 min-w-0">
-                    <div className="sm:col-span-6 min-w-0">
-                      <label className="block space-y-0.5">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
-                          Impact on Schedule / Work
-                        </span>
-                        <input
-                          type="text"
-                          aria-label={`Delay ${idx + 1} impact`}
-                          value={item.impact ?? ''}
-                          onChange={(e) =>
-                            handleUpdateDelay(item.id, {
-                              impact: e.target.value,
-                            })
-                          }
-                          placeholder="e.g., 1.5 days lost; PF-0 concrete pouring moved to Thursday"
-                          className="w-full min-w-0 h-8 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none"
-                        />
-                      </label>
-                    </div>
+                  {/* Per-Day Delays List */}
+                  <div className="p-2.5 sm:p-3 space-y-2 min-w-0">
+                    <ul className="space-y-2">
+                      {group.items.map((item, itemIdx) => {
+                        const category = resolveWeeklyDelayCategory(
+                          item.category
+                        );
+                        const canRemove =
+                          group.items.length > 1 || hasDelayContent(item);
 
-                    <div className="sm:col-span-6 min-w-0">
-                      <label className="block space-y-0.5">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
-                          Mitigation / Recovery Action (optional)
-                        </span>
-                        <input
-                          type="text"
-                          aria-label={`Delay ${idx + 1} mitigation`}
-                          value={item.mitigation ?? ''}
-                          onChange={(e) =>
-                            handleUpdateDelay(item.id, {
-                              mitigation: e.target.value,
-                            })
-                          }
-                          placeholder="e.g., Installed tarpaulin shelter; extended weekend crew shift"
-                          className="w-full min-w-0 h-8 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none"
-                        />
-                      </label>
+                        return (
+                          <li
+                            key={item.id}
+                            data-testid={`weekly-delay-item-${dayIdx}-${itemIdx}`}
+                            className="rounded-lg border border-amber-200/75 bg-amber-50/20 p-2 sm:p-2.5 space-y-2 min-w-0"
+                          >
+                            {/* Row 1: Delay / Bottleneck Description + Remove */}
+                            <div className="flex items-start gap-2 min-w-0">
+                              <span className="w-5 pt-1.5 text-right text-[11px] font-bold text-amber-700 tabular-nums shrink-0 select-none">
+                                {itemIdx + 1}.
+                              </span>
+                              <div className="flex-1 min-w-0">
+                                <AutoGrowDelayTextarea
+                                  textareaRef={(el) => {
+                                    if (el) {
+                                      inputRefs.current.set(item.id, el);
+                                    } else {
+                                      inputRefs.current.delete(item.id);
+                                    }
+                                  }}
+                                  ariaLabel={`Delay ${itemIdx + 1} description for day ${dayIdx + 1}`}
+                                  value={item.description}
+                                  onChange={(nextVal) =>
+                                    handleUpdateDelay(item.id, {
+                                      description: nextVal,
+                                    })
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && !e.shiftKey) {
+                                      e.preventDefault();
+                                      handleInsertDelayInDay(
+                                        group.date,
+                                        item.id
+                                      );
+                                    } else if (
+                                      e.key === 'Backspace' &&
+                                      item.description === '' &&
+                                      !item.impact &&
+                                      !item.mitigation &&
+                                      group.items.length > 1
+                                    ) {
+                                      e.preventDefault();
+                                      handleRemoveDelayItem(
+                                        group.date,
+                                        item.id
+                                      );
+                                    }
+                                  }}
+                                  placeholder={
+                                    itemIdx === 0
+                                      ? 'Describe what delayed implementation... (Press Enter to log another delay on this day)'
+                                      : 'Log another delay on this day...'
+                                  }
+                                />
+                              </div>
+                              {canRemove && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleRemoveDelayItem(group.date, item.id)
+                                  }
+                                  aria-label={`Remove delay ${itemIdx + 1} for day ${dayIdx + 1}`}
+                                  title="Remove delay"
+                                  className="mt-1 p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer shrink-0"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+
+                            {/* Row 2: Cause Category & Affected Area */}
+                            <div className="pl-7 grid grid-cols-1 sm:grid-cols-12 gap-1.5 min-w-0">
+                              <div className="sm:col-span-6 min-w-0">
+                                <label className="block space-y-0.5">
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                    Delay Cause / Category
+                                  </span>
+                                  <select
+                                    aria-label={`Delay ${itemIdx + 1} category for day ${dayIdx + 1}`}
+                                    value={category}
+                                    onChange={(e) =>
+                                      handleUpdateDelay(item.id, {
+                                        category: e.target
+                                          .value as WeeklyReportDelayCategory,
+                                      })
+                                    }
+                                    className={`w-full min-w-0 h-8 rounded-md border px-2 text-[11px] font-bold focus:outline-none ${
+                                      DELAY_CATEGORY_BADGE[category]
+                                    }`}
+                                  >
+                                    {WEEKLY_DELAY_CATEGORY_OPTIONS.map(
+                                      (opt) => (
+                                        <option key={opt} value={opt}>
+                                          {opt}
+                                        </option>
+                                      )
+                                    )}
+                                  </select>
+                                </label>
+                              </div>
+
+                              <div className="sm:col-span-6 min-w-0">
+                                <label className="block space-y-0.5">
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                                    Affected Area
+                                  </span>
+                                  <select
+                                    aria-label={`Delay ${itemIdx + 1} affected area for day ${dayIdx + 1}`}
+                                    value={item.location ?? ''}
+                                    onChange={(e) =>
+                                      handleUpdateDelay(item.id, {
+                                        location: e.target.value,
+                                      })
+                                    }
+                                    className="w-full min-w-0 h-8 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 focus:border-amber-500 focus:outline-none truncate"
+                                  >
+                                    {renderLocationOptions(item.location)}
+                                  </select>
+                                </label>
+                              </div>
+                            </div>
+
+                            {/* Row 3: Schedule Impact & Mitigation / Recovery Action */}
+                            <div className="pl-7 grid grid-cols-1 sm:grid-cols-12 gap-1.5 min-w-0">
+                              <div className="sm:col-span-6 min-w-0">
+                                <label className="block space-y-0.5">
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                                    Impact on Schedule / Work
+                                  </span>
+                                  <input
+                                    type="text"
+                                    aria-label={`Delay ${itemIdx + 1} impact for day ${dayIdx + 1}`}
+                                    value={item.impact ?? ''}
+                                    onChange={(e) =>
+                                      handleUpdateDelay(item.id, {
+                                        impact: e.target.value,
+                                      })
+                                    }
+                                    placeholder="e.g., 4 hours lost; PF-0 concrete pour moved to Thursday"
+                                    className="w-full min-w-0 h-8 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none"
+                                  />
+                                </label>
+                              </div>
+
+                              <div className="sm:col-span-6 min-w-0">
+                                <label className="block space-y-0.5">
+                                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                                    Mitigation / Recovery Action (optional)
+                                  </span>
+                                  <input
+                                    type="text"
+                                    aria-label={`Delay ${itemIdx + 1} mitigation for day ${dayIdx + 1}`}
+                                    value={item.mitigation ?? ''}
+                                    onChange={(e) =>
+                                      handleUpdateDelay(item.id, {
+                                        mitigation: e.target.value,
+                                      })
+                                    }
+                                    placeholder="e.g., Installed tarpaulin shelter; extended crew shift"
+                                    className="w-full min-w-0 h-8 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] text-slate-800 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none"
+                                  />
+                                </label>
+                              </div>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+
+                    <div className="pl-1 pt-0.5">
+                      <button
+                        type="button"
+                        data-testid={`weekly-delay-add-item-${dayIdx}`}
+                        onClick={() => handleInsertDelayInDay(group.date)}
+                        aria-label={`Add delay for day ${dayIdx + 1}`}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold text-amber-800 hover:bg-amber-50 transition cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Add delay</span>
+                      </button>
                     </div>
                   </div>
-                </li>
+                </div>
               );
             })}
-          </ul>
+          </div>
         )}
       </div>
     </section>

@@ -2082,25 +2082,163 @@ export function normalizeWeeklyDelayItems(
   });
 }
 
+export interface WeeklyDelayDayGroup {
+  /** YYYY-MM-DD date string, or '' for undated / general delay entries. */
+  date: string;
+  items: WeeklyReportDelayItem[];
+}
+
 /**
- * Merges imported delays from daily logs into existing weekly delays, removing empty
- * placeholders and deduplicating by (date, normalized description).
+ * Groups weekly delays chronologically by their `date` (YYYY-MM-DD), preserving
+ * item order within each date (multiple delays per day) and placing undated items last.
+ */
+export function groupWeeklyDelaysByDate(
+  delays: readonly WeeklyReportDelayItem[] | undefined
+): WeeklyDelayDayGroup[] {
+  if (!delays || delays.length === 0) return [];
+  const byDate = new Map<string, WeeklyReportDelayItem[]>();
+  for (const item of delays) {
+    const key = (item.date ?? '').trim();
+    const bucket = byDate.get(key);
+    if (bucket) {
+      bucket.push(item);
+    } else {
+      byDate.set(key, [item]);
+    }
+  }
+
+  const groups: WeeklyDelayDayGroup[] = Array.from(byDate.entries()).map(
+    ([date, items]) => ({ date, items })
+  );
+
+  groups.sort((a, b) => {
+    const aValid = parseIsoDateLocal(a.date) !== null;
+    const bValid = parseIsoDateLocal(b.date) !== null;
+    if (aValid && bValid) return a.date.localeCompare(b.date);
+    if (aValid) return -1;
+    if (bValid) return 1;
+    return a.date.localeCompare(b.date);
+  });
+
+  return groups;
+}
+
+/**
+ * Computes the suggested next date when clicking "+ Add Day" in Weekly Delays:
+ * - If existing delays have valid dates, advances +1 day past the latest date.
+ * - Otherwise starts at `weekStartDate` (or today if `weekStartDate` is invalid).
+ */
+export function getNextWeeklyDelayDate(
+  existingDelays: readonly WeeklyReportDelayItem[] | undefined,
+  weekStartDate: string
+): string {
+  const validDates = (existingDelays ?? [])
+    .map((d) => (d.date ?? '').trim())
+    .filter((iso) => parseIsoDateLocal(iso) !== null)
+    .sort();
+
+  if (validDates.length > 0) {
+    return addDaysToIsoDate(validDates[validDates.length - 1], 1);
+  }
+
+  if (parseIsoDateLocal(weekStartDate)) {
+    return weekStartDate.trim();
+  }
+
+  return todayLocalIso();
+}
+
+/**
+ * Returns missing YYYY-MM-DD dates spanning [weekStartDate, weekEndDate] (inclusive,
+ * capped at 14 days) so users can pre-create delay day slots for the reporting week.
+ */
+export function buildWeekDelayDayDates(
+  weekStartDate: string,
+  weekEndDate: string,
+  options?: {
+    existingDelays?: readonly WeeklyReportDelayItem[];
+  }
+): string[] {
+  const start = parseIsoDateLocal(weekStartDate);
+  const end = parseIsoDateLocal(weekEndDate);
+  if (!start || !end || weekStartDate > weekEndDate) return [];
+
+  const existingDateSet = new Set(
+    (options?.existingDelays ?? [])
+      .map((d) => (d.date ?? '').trim())
+      .filter((iso) => iso.length > 0)
+  );
+
+  const dates: string[] = [];
+  const startIso = formatLocalIsoDate(start);
+  const endIso = formatLocalIsoDate(end);
+
+  for (let i = 0; i < 14; i++) {
+    const iso = addDaysToIsoDate(startIso, i);
+    if (!iso || iso > endIso) break;
+    if (!existingDateSet.has(iso)) {
+      dates.push(iso);
+    }
+  }
+
+  return dates;
+}
+
+/**
+ * Extracts weekly delay items for a single specific date (YYYY-MM-DD) from Daily Logs.
+ */
+export function collectDelaysForDateFromDailyLogs(
+  dailyLogs: readonly DailyActivityLogEntry[] | undefined,
+  targetDateIso: string
+): { matchedLogCount: number; delayItems: WeeklyReportDelayItem[] } {
+  const target = targetDateIso.trim();
+  if (!target || !parseIsoDateLocal(target)) {
+    return { matchedLogCount: 0, delayItems: [] };
+  }
+  const bundle = collectWeeklyEntriesFromDailyLogs(dailyLogs, target, target, {
+    extendToSunday: true,
+  });
+  return {
+    matchedLogCount: bundle.matchedLogCount,
+    delayItems: bundle.delayItems,
+  };
+}
+
+/**
+ * Merges imported delays from daily logs into existing weekly delays, dropping empty
+ * placeholders on dates receiving imports and deduplicating by (date, normalized description).
  */
 export function mergeImportedWeeklyDelays(
   existing: readonly WeeklyReportDelayItem[] | undefined,
   imported: readonly WeeklyReportDelayItem[]
 ): { merged: WeeklyReportDelayItem[]; addedCount: number } {
-  const keptExisting = (existing ?? []).filter(
-    (d) =>
+  const importedDates = new Set(
+    imported.map((d) => (d.date ?? '').trim()).filter((d) => d.length > 0)
+  );
+
+  const keptExisting = (existing ?? []).filter((d) => {
+    const hasContent =
       (d.description ?? '').trim().length > 0 ||
       (d.impact ?? '').trim().length > 0 ||
-      (d.mitigation ?? '').trim().length > 0
-  );
+      (d.mitigation ?? '').trim().length > 0;
+    if (hasContent) return true;
+    const dateKey = (d.date ?? '').trim();
+    return dateKey.length > 0 && !importedDates.has(dateKey);
+  });
 
   const makeKey = (d: WeeklyReportDelayItem) =>
     `${(d.date ?? '').trim()}::${(d.description ?? '').trim().toLowerCase().replace(/\s+/g, ' ')}`;
 
-  const seen = new Set(keptExisting.map(makeKey));
+  const seen = new Set(
+    keptExisting
+      .filter(
+        (d) =>
+          (d.description ?? '').trim().length > 0 ||
+          (d.impact ?? '').trim().length > 0 ||
+          (d.mitigation ?? '').trim().length > 0
+      )
+      .map(makeKey)
+  );
   const uniqueIncoming: WeeklyReportDelayItem[] = [];
 
   for (const item of imported) {
@@ -2110,8 +2248,10 @@ export function mergeImportedWeeklyDelays(
     uniqueIncoming.push(item);
   }
 
+  const grouped = groupWeeklyDelaysByDate([...keptExisting, ...uniqueIncoming]);
+
   return {
-    merged: normalizeWeeklyDelayItems([...keptExisting, ...uniqueIncoming]),
+    merged: grouped.flatMap((g) => g.items),
     addedCount: uniqueIncoming.length,
   };
 }

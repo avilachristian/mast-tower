@@ -48,6 +48,7 @@ import {
   cloneWeeklyReportLogHaulingConfiguration,
   cloneWeeklyReportMaterialConfiguration,
   collectActivitiesForDateFromDailyLogs,
+  collectDelaysForDateFromDailyLogs,
   collectWeeklyEntriesFromDailyLogs,
   computeCentralMaterialPoolBalances,
   computeMaterialDeliveryPct,
@@ -818,6 +819,39 @@ export function WeeklyProgressReportView({
     pushToast({
       tone: 'success',
       message: `Imported ${addedCount} delay${addedCount === 1 ? '' : 's'} from matching daily logs.`,
+    });
+  };
+
+  const handleImportSingleDayDelaysFromDailyLogs = (dateIso: string) => {
+    const imported = collectDelaysForDateFromDailyLogs(
+      project.dailyLogs,
+      dateIso
+    );
+    if (imported.matchedLogCount === 0 || imported.delayItems.length === 0) {
+      pushToast({
+        tone: 'info',
+        message: `No recorded delays found in daily logs for ${dateIso}.`,
+      });
+      return;
+    }
+
+    const { merged, addedCount } = mergeImportedWeeklyDelays(
+      draft.delayItems,
+      imported.delayItems
+    );
+
+    if (addedCount === 0) {
+      pushToast({
+        tone: 'info',
+        message: `All delays from the ${dateIso} daily log are already listed.`,
+      });
+      return;
+    }
+
+    patchDraft({ delayItems: merged });
+    pushToast({
+      tone: 'success',
+      message: `Imported ${addedCount} delay${addedCount === 1 ? '' : 's'} from the ${dateIso} daily log.`,
     });
   };
 
@@ -2073,12 +2107,16 @@ export function WeeklyProgressReportView({
                 weekStartDate={draft.weekStartDate}
                 weekEndDate={draft.weekEndDate}
                 matchingDailyLogDelayCount={matchingDailyLogDelayCount}
+                dailyLogs={project.dailyLogs}
                 foundations={project.foundations}
                 isVerticalMast={isVerticalMast}
                 verticalMastOverview={verticalMastOverview}
                 locationOptions={locationOptions}
                 onChangeDelayItems={(next) => patchDraft({ delayItems: next })}
                 onImportDelaysFromDailyLogs={handleImportDelaysOnlyFromDailyLogs}
+                onImportDayDelaysFromDailyLogs={
+                  handleImportSingleDayDelaysFromDailyLogs
+                }
               />
             </div>
           )}
