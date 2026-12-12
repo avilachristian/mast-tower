@@ -1,9 +1,22 @@
 import { formatDateWithWeekday } from '@/entities/project/calculations';
 import {
+  buildHiracSubtitle,
+  buildIncidentSubtitle,
+  buildShesSubtitle,
+  buildTbmSubtitle,
   computeHiracRiskScore,
   computeHiracSummary,
   computePpeCompliancePct,
   computeShesSummary,
+  formatPpeCompliancePct,
+  getValidHiracRows,
+  getValidIncidentActions,
+  getValidIncidentPersons,
+  getValidShesHazardRows,
+  getValidShesPpeRows,
+  getValidShesToolboxRows,
+  getValidShesWairRows,
+  resolveSafetyReportPrintDetails,
 } from '@/entities/project/safetyReports';
 import type {
   HiracReportEntry,
@@ -17,7 +30,6 @@ import type {
 import {
   ReportLetterhead,
   ReportSignoffFooter,
-  resolveReportDetails,
 } from '@/widgets/report/ReportLetterhead';
 
 export type SafetyPrintReportTarget =
@@ -32,6 +44,46 @@ const RISK_BADGE_CLASSES: Record<HiracRiskLevel, string> = {
   High: 'bg-orange-50 text-orange-800 border-orange-300',
   Extreme: 'bg-rose-50 text-rose-800 border-rose-300',
 };
+
+interface MetaPairItem {
+  label: string;
+  value: React.ReactNode;
+  valueClassName?: string;
+}
+
+function renderPairedMetaRows(items: MetaPairItem[]) {
+  const rows: React.ReactNode[] = [];
+  for (let i = 0; i < items.length; i += 2) {
+    const left = items[i];
+    const right = items[i + 1];
+    rows.push(
+      <tr key={`${left.label}-${i}`}>
+        <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold w-36">
+          {left.label}
+        </td>
+        <td
+          colSpan={right ? 1 : 3}
+          className={`border border-slate-300 px-2.5 py-1.5 ${left.valueClassName ?? ''}`}
+        >
+          {left.value}
+        </td>
+        {right && (
+          <>
+            <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold w-36">
+              {right.label}
+            </td>
+            <td
+              className={`border border-slate-300 px-2.5 py-1.5 ${right.valueClassName ?? ''}`}
+            >
+              {right.value}
+            </td>
+          </>
+        )}
+      </tr>
+    );
+  }
+  return rows;
+}
 
 function SafetyPhotoAppendixTable({
   photos,
@@ -106,46 +158,33 @@ export function SafetyReportPrintSheet({
   target: SafetyPrintReportTarget;
   includePhotosOverride?: boolean;
 }) {
+  const resolved = resolveSafetyReportPrintDetails(project, target);
+
   if (target.kind === 'hirac') {
     const report = target.report;
     const summary = computeHiracSummary(report.rows);
     const showResidual = report.showResidualRiskOnPrint !== false;
     const showPhotos =
       includePhotosOverride ?? report.showPhotosOnPrint !== false;
-    const details = resolveReportDetails(project, {
-      reportDate: report.assessmentDate,
-      preparedBy: report.assessedBy || project.reportDetails?.safetyOfficerBy,
-      safetyOfficerBy:
-        report.assessedBy || project.reportDetails?.safetyOfficerBy,
-    });
-    const effectiveDetails = {
-      ...details,
-      referenceNo: report.documentNo || details.referenceNo,
-      revision: report.revision || details.revision,
-      checkedBy: report.reviewedBy || details.checkedBy,
-      approvedBy: report.approvedBy || details.approvedBy,
-      notes: report.notes?.trim() || details.notes,
-    };
-
-    const validRows = report.rows.filter(
-      (r) => r.workActivity.trim().length > 0 || r.hazardDescription.trim().length > 0
-    );
+    const validRows = getValidHiracRows(report.rows);
+    const subtitle = buildHiracSubtitle(report);
 
     return (
       <div className="p-5 sm:p-6 bg-white text-slate-900 text-[11px] leading-snug">
         <ReportLetterhead
-          details={effectiveDetails}
+          details={resolved.reportDetails}
           kicker="Occupational Safety & Health (DOLE RA 11058 / CSHP)"
-          defaultTitle="HAZARD IDENTIFICATION, RISK ASSESSMENT & CONTROL (HIRAC)"
-          subtitle={`Work Scope: ${report.workScope || 'Site Operations'} · Area: ${report.locationArea || project.location}`}
-          fallbackProjectName={project.projectName}
-          fallbackLocation={project.location}
-          fallbackContractor={project.contractor}
-          fallbackDate={report.assessmentDate}
+          defaultTitle={resolved.resolvedTitle}
+          allowDocumentTitleOverride={false}
+          subtitle={subtitle}
+          fallbackProjectName=""
+          fallbackLocation=""
+          fallbackContractor=""
+          fallbackDate=""
         />
 
         {/* Summary KPI Bar */}
-        <div className="grid grid-cols-5 border border-slate-900 divide-x divide-slate-900 text-center mb-3">
+        <div className="grid grid-cols-5 border border-slate-900 divide-x divide-slate-900 text-center mb-3 tabular-nums">
           <div className="p-2">
             <div className="text-[9px] font-bold uppercase text-slate-500">
               Total Hazards
@@ -193,45 +232,84 @@ export function SafetyReportPrintSheet({
           <table className="w-full border-collapse border border-slate-900 text-[10px]">
             <thead>
               <tr className="bg-slate-900 text-white uppercase tracking-wider text-[9px]">
-                <th rowSpan={2} className="border border-slate-700 px-1.5 py-1.5 w-7 text-center">
+                <th
+                  rowSpan={2}
+                  className="border border-slate-700 px-1.5 py-1.5 w-7 text-center"
+                >
                   #
                 </th>
-                <th rowSpan={2} className="border border-slate-700 px-2 py-1.5 text-left w-[13%]">
+                <th
+                  rowSpan={2}
+                  className="border border-slate-700 px-2 py-1.5 text-left w-[13%]"
+                >
                   Work Activity / Process
                 </th>
-                <th rowSpan={2} className="border border-slate-700 px-2 py-1.5 text-left w-[15%]">
+                <th
+                  rowSpan={2}
+                  className="border border-slate-700 px-2 py-1.5 text-left w-[15%]"
+                >
                   Hazard Identification
                 </th>
-                <th rowSpan={2} className="border border-slate-700 px-2 py-1.5 text-left w-[13%]">
+                <th
+                  rowSpan={2}
+                  className="border border-slate-700 px-2 py-1.5 text-left w-[13%]"
+                >
                   Possible Effects / Risk
                 </th>
-                <th rowSpan={2} className="border border-slate-700 px-2 py-1.5 text-left w-[12%]">
+                <th
+                  rowSpan={2}
+                  className="border border-slate-700 px-2 py-1.5 text-left w-[12%]"
+                >
                   Existing Controls
                 </th>
-                <th colSpan={3} className="border border-slate-700 px-1.5 py-1 text-center">
+                <th
+                  colSpan={3}
+                  className="border border-slate-700 px-1.5 py-1 text-center"
+                >
                   Initial Risk
                 </th>
-                <th rowSpan={2} className="border border-slate-700 px-2 py-1.5 text-left w-[18%]">
+                <th
+                  rowSpan={2}
+                  className="border border-slate-700 px-2 py-1.5 text-left w-[18%]"
+                >
                   Additional Control Measures (Hierarchy)
                 </th>
                 {showResidual && (
-                  <th colSpan={3} className="border border-slate-700 px-1.5 py-1 text-center">
+                  <th
+                    colSpan={3}
+                    className="border border-slate-700 px-1.5 py-1 text-center"
+                  >
                     Residual Risk
                   </th>
                 )}
-                <th rowSpan={2} className="border border-slate-700 px-2 py-1.5 text-left w-[10%]">
+                <th
+                  rowSpan={2}
+                  className="border border-slate-700 px-2 py-1.5 text-left w-[10%]"
+                >
                   PIC / Target / Status
                 </th>
               </tr>
               <tr className="bg-slate-800 text-slate-100 text-[8.5px]">
-                <th className="border border-slate-700 px-1 py-1 text-center w-6">L</th>
-                <th className="border border-slate-700 px-1 py-1 text-center w-6">S</th>
-                <th className="border border-slate-700 px-1.5 py-1 text-center w-14">Rating</th>
+                <th className="border border-slate-700 px-1 py-1 text-center w-6">
+                  L
+                </th>
+                <th className="border border-slate-700 px-1 py-1 text-center w-6">
+                  S
+                </th>
+                <th className="border border-slate-700 px-1.5 py-1 text-center w-14">
+                  Rating
+                </th>
                 {showResidual && (
                   <>
-                    <th className="border border-slate-700 px-1 py-1 text-center w-6">L</th>
-                    <th className="border border-slate-700 px-1 py-1 text-center w-6">S</th>
-                    <th className="border border-slate-700 px-1.5 py-1 text-center w-14">Rating</th>
+                    <th className="border border-slate-700 px-1 py-1 text-center w-6">
+                      L
+                    </th>
+                    <th className="border border-slate-700 px-1 py-1 text-center w-6">
+                      S
+                    </th>
+                    <th className="border border-slate-700 px-1.5 py-1 text-center w-14">
+                      Rating
+                    </th>
                   </>
                 )}
               </tr>
@@ -248,14 +326,17 @@ export function SafetyReportPrintSheet({
                 </tr>
               ) : (
                 validRows.map((row, idx) => {
-                  const initial = computeHiracRiskScore(row.likelihood, row.severity);
+                  const initial = computeHiracRiskScore(
+                    row.likelihood,
+                    row.severity
+                  );
                   const residual = computeHiracRiskScore(
                     row.residualLikelihood,
                     row.residualSeverity
                   );
                   return (
                     <tr key={row.id} className="align-top break-inside-avoid">
-                      <td className="border border-slate-300 px-1.5 py-1.5 text-center font-semibold">
+                      <td className="border border-slate-300 px-1.5 py-1.5 text-center font-semibold tabular-nums">
                         {idx + 1}
                       </td>
                       <td className="border border-slate-300 px-2 py-1.5 font-semibold text-slate-900">
@@ -273,13 +354,13 @@ export function SafetyReportPrintSheet({
                       <td className="border border-slate-300 px-2 py-1.5 text-slate-700">
                         {row.existingControls || '—'}
                       </td>
-                      <td className="border border-slate-300 px-1 py-1.5 text-center font-mono">
+                      <td className="border border-slate-300 px-1 py-1.5 text-center font-mono tabular-nums">
                         {row.likelihood}
                       </td>
-                      <td className="border border-slate-300 px-1 py-1.5 text-center font-mono">
+                      <td className="border border-slate-300 px-1 py-1.5 text-center font-mono tabular-nums">
                         {row.severity}
                       </td>
-                      <td className="border border-slate-300 px-1 py-1.5 text-center">
+                      <td className="border border-slate-300 px-1 py-1.5 text-center tabular-nums">
                         <span
                           className={`inline-block px-1.5 py-0.5 rounded border text-[9px] font-bold ${RISK_BADGE_CLASSES[initial.level]}`}
                         >
@@ -294,13 +375,13 @@ export function SafetyReportPrintSheet({
                       </td>
                       {showResidual && (
                         <>
-                          <td className="border border-slate-300 px-1 py-1.5 text-center font-mono">
+                          <td className="border border-slate-300 px-1 py-1.5 text-center font-mono tabular-nums">
                             {row.residualLikelihood}
                           </td>
-                          <td className="border border-slate-300 px-1 py-1.5 text-center font-mono">
+                          <td className="border border-slate-300 px-1 py-1.5 text-center font-mono tabular-nums">
                             {row.residualSeverity}
                           </td>
-                          <td className="border border-slate-300 px-1 py-1.5 text-center">
+                          <td className="border border-slate-300 px-1 py-1.5 text-center tabular-nums">
                             <span
                               className={`inline-block px-1.5 py-0.5 rounded border text-[9px] font-bold ${RISK_BADGE_CLASSES[residual.level]}`}
                             >
@@ -336,26 +417,33 @@ export function SafetyReportPrintSheet({
             Risk Matrix Legend (L × S):
           </span>
           <span>
-            <strong className="text-emerald-700">1–4 Low</strong> (Acceptable / Routine Control)
+            <strong className="text-emerald-700">1–4 Low</strong> (Acceptable /
+            Routine Control)
           </span>
           <span>
-            <strong className="text-amber-700">5–9 Medium</strong> (Monitor &amp; Admin/PPE Control)
+            <strong className="text-amber-700">5–9 Medium</strong> (Monitor
+            &amp; Admin/PPE Control)
           </span>
           <span>
-            <strong className="text-orange-700">10–15 High</strong> (Engineering Controls &amp; PTW Required)
+            <strong className="text-orange-700">10–15 High</strong> (Engineering
+            Controls &amp; PTW Required)
           </span>
           <span>
-            <strong className="text-rose-700">16–25 Extreme</strong> (Stop Work Until Eliminated / Controlled)
+            <strong className="text-rose-700">16–25 Extreme</strong> (Stop Work
+            Until Eliminated / Controlled)
           </span>
         </div>
 
-        <SafetyPhotoAppendixTable photos={report.photos ?? []} visible={showPhotos} />
+        <SafetyPhotoAppendixTable
+          photos={report.photos ?? []}
+          visible={showPhotos}
+        />
 
         <ReportSignoffFooter
-          details={effectiveDetails}
-          fallbackPreparedBy={report.assessedBy || project.preparedBy}
-          fallbackDate={report.assessmentDate}
-          includeSafetyOfficer
+          details={resolved.reportDetails}
+          fallbackPreparedBy=""
+          fallbackDate=""
+          includeSafetyOfficer={resolved.includeSafetyOfficerByDefault}
         />
       </div>
     );
@@ -366,29 +454,24 @@ export function SafetyReportPrintSheet({
     const summary = computeShesSummary(report);
     const showPhotos =
       includePhotosOverride ?? report.showPhotosOnPrint !== false;
-    const details = resolveReportDetails(project, {
-      reportDate: report.periodEndDate || report.periodStartDate,
-      preparedBy: report.preparedBy || project.reportDetails?.safetyOfficerBy,
-      safetyOfficerBy:
-        report.preparedBy || project.reportDetails?.safetyOfficerBy,
-    });
-    const effectiveDetails = {
-      ...details,
-      referenceNo: report.reportNo || details.referenceNo,
-      notes: report.remarks?.trim() || details.notes,
-    };
+    const subtitle = buildShesSubtitle(report, formatDateWithWeekday);
+    const validTbmRows = getValidShesToolboxRows(report.toolboxMeetings);
+    const validPpeRows = getValidShesPpeRows(report.ppeInspections);
+    const validHazardRows = getValidShesHazardRows(report.ehsHazards);
+    const validWairRows = getValidShesWairRows(report.wairSummary);
 
     return (
       <div className="p-5 sm:p-6 bg-white text-slate-900 text-[11px] leading-snug space-y-4">
         <ReportLetterhead
-          details={effectiveDetails}
+          details={resolved.reportDetails}
           kicker={`DOLE OSH Compliance · ${report.reportingPeriodType} SHES Submittal`}
-          defaultTitle="SAFETY, HEALTH & ENVIRONMENT SUMMARY (SHES) REPORT"
-          subtitle={`Reporting Period: ${formatDateWithWeekday(report.periodStartDate)} to ${formatDateWithWeekday(report.periodEndDate)}`}
-          fallbackProjectName={project.projectName}
-          fallbackLocation={project.location}
-          fallbackContractor={project.contractor}
-          fallbackDate={report.periodEndDate}
+          defaultTitle={resolved.resolvedTitle}
+          allowDocumentTitleOverride={false}
+          subtitle={subtitle}
+          fallbackProjectName=""
+          fallbackLocation=""
+          fallbackContractor=""
+          fallbackDate=""
         />
 
         {/* Section A: General Safety Statistics & Man-hours */}
@@ -396,7 +479,7 @@ export function SafetyReportPrintSheet({
           <div className="bg-slate-900 text-white px-3 py-1 text-[10px] font-bold uppercase tracking-wider">
             Section A — Manpower, Safe Man-Hours &amp; Incident Statistics
           </div>
-          <table className="w-full border-collapse border border-slate-900 text-[10.5px]">
+          <table className="w-full border-collapse border border-slate-900 text-[10.5px] tabular-nums">
             <tbody>
               <tr>
                 <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold w-[22%]">
@@ -446,7 +529,7 @@ export function SafetyReportPrintSheet({
         <section className="break-inside-avoid">
           <div className="bg-slate-900 text-white px-3 py-1 text-[10px] font-bold uppercase tracking-wider flex items-center justify-between">
             <span>Section B — Toolbox Meeting (TBM) Summary</span>
-            <span>
+            <span className="tabular-nums">
               {summary.totalTbmSessions} Sessions · {summary.totalTbmAttendees}{' '}
               Total Attendees
             </span>
@@ -454,30 +537,57 @@ export function SafetyReportPrintSheet({
           <table className="w-full border-collapse border border-slate-900 text-[10px]">
             <thead>
               <tr className="bg-slate-100 text-slate-800 uppercase text-[9px]">
-                <th className="border border-slate-300 px-2 py-1.5 text-left w-24">Date</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left w-16">Time</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left w-32">Trade / Crew</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left">Safety Topic Discussed</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-right w-20">Attendees</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left w-32">Conducted By</th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left w-24">
+                  Date
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left w-16">
+                  Time
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left w-32">
+                  Trade / Crew
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left">
+                  Safety Topic Discussed
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-right w-20">
+                  Attendees
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left w-32">
+                  Conducted By
+                </th>
               </tr>
             </thead>
             <tbody>
-              {(report.toolboxMeetings ?? []).length === 0 ? (
+              {validTbmRows.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="border border-slate-300 px-2 py-3 text-center text-slate-400 italic">
+                  <td
+                    colSpan={6}
+                    className="border border-slate-300 px-2 py-3 text-center text-slate-400 italic"
+                  >
                     No toolbox meetings logged for this reporting period.
                   </td>
                 </tr>
               ) : (
-                report.toolboxMeetings.map((row) => (
+                validTbmRows.map((row) => (
                   <tr key={row.id}>
-                    <td className="border border-slate-300 px-2 py-1.5">{row.date}</td>
-                    <td className="border border-slate-300 px-2 py-1.5">{row.time}</td>
-                    <td className="border border-slate-300 px-2 py-1.5">{row.tradeOrCrew}</td>
-                    <td className="border border-slate-300 px-2 py-1.5 font-medium">{row.topic || '—'}</td>
-                    <td className="border border-slate-300 px-2 py-1.5 text-right font-semibold">{row.attendeesCount}</td>
-                    <td className="border border-slate-300 px-2 py-1.5">{row.conductedBy}</td>
+                    <td className="border border-slate-300 px-2 py-1.5">
+                      {row.date || '—'}
+                    </td>
+                    <td className="border border-slate-300 px-2 py-1.5">
+                      {row.time || '—'}
+                    </td>
+                    <td className="border border-slate-300 px-2 py-1.5">
+                      {row.tradeOrCrew || '—'}
+                    </td>
+                    <td className="border border-slate-300 px-2 py-1.5 font-medium">
+                      {row.topic || '—'}
+                    </td>
+                    <td className="border border-slate-300 px-2 py-1.5 text-right font-semibold tabular-nums">
+                      {row.attendeesCount}
+                    </td>
+                    <td className="border border-slate-300 px-2 py-1.5">
+                      {row.conductedBy || '—'}
+                    </td>
                   </tr>
                 ))
               )}
@@ -488,34 +598,78 @@ export function SafetyReportPrintSheet({
         {/* Section C: PPE Inspection Table */}
         <section className="break-inside-avoid">
           <div className="bg-slate-900 text-white px-3 py-1 text-[10px] font-bold uppercase tracking-wider flex items-center justify-between">
-            <span>Section C — Personal Protective Equipment (PPE) Inspection</span>
-            <span>Overall Compliance: {summary.overallPpeCompliancePct}%</span>
+            <span>
+              Section C — Personal Protective Equipment (PPE) Inspection
+            </span>
+            <span className="tabular-nums">
+              {summary.overallPpeCompliancePct !== null
+                ? `Overall Compliance: ${formatPpeCompliancePct(summary.overallPpeCompliancePct)}`
+                : 'No Inspections Recorded'}
+            </span>
           </div>
-          <table className="w-full border-collapse border border-slate-900 text-[10px]">
+          <table className="w-full border-collapse border border-slate-900 text-[10px] tabular-nums">
             <thead>
               <tr className="bg-slate-100 text-slate-800 uppercase text-[9px]">
-                <th className="border border-slate-300 px-2 py-1.5 text-left">PPE Type</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-right w-24">Inspected</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-right w-20">Good</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-right w-24">Damaged</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-right w-24">Compliance</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left">Action Taken / Remarks</th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left">
+                  PPE Type
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-right w-24">
+                  Inspected
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-right w-20">
+                  Good
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-right w-24">
+                  Damaged
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-right w-24">
+                  Compliance
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left">
+                  Action Taken / Remarks
+                </th>
               </tr>
             </thead>
             <tbody>
-              {(report.ppeInspections ?? []).map((row) => {
-                const pct = computePpeCompliancePct(row.totalInspected, row.goodCount);
-                return (
-                  <tr key={row.id}>
-                    <td className="border border-slate-300 px-2 py-1.5 font-medium">{row.ppeType || '—'}</td>
-                    <td className="border border-slate-300 px-2 py-1.5 text-right">{row.totalInspected}</td>
-                    <td className="border border-slate-300 px-2 py-1.5 text-right text-emerald-700 font-semibold">{row.goodCount}</td>
-                    <td className="border border-slate-300 px-2 py-1.5 text-right text-rose-700 font-semibold">{row.damagedCount}</td>
-                    <td className="border border-slate-300 px-2 py-1.5 text-right font-bold">{pct}%</td>
-                    <td className="border border-slate-300 px-2 py-1.5 text-slate-700">{row.actionTaken || '—'}</td>
-                  </tr>
-                );
-              })}
+              {validPpeRows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={6}
+                    className="border border-slate-300 px-2 py-3 text-center text-slate-400 italic"
+                  >
+                    No PPE inspections recorded for this reporting period.
+                  </td>
+                </tr>
+              ) : (
+                validPpeRows.map((row) => {
+                  const pct = computePpeCompliancePct(
+                    row.totalInspected,
+                    row.goodCount
+                  );
+                  return (
+                    <tr key={row.id}>
+                      <td className="border border-slate-300 px-2 py-1.5 font-medium">
+                        {row.ppeType || '—'}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-1.5 text-right">
+                        {row.totalInspected}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-1.5 text-right text-emerald-700 font-semibold">
+                        {row.goodCount}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-1.5 text-right text-rose-700 font-semibold">
+                        {row.damagedCount}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-1.5 text-right font-bold">
+                        {formatPpeCompliancePct(pct)}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-1.5 text-slate-700">
+                        {row.actionTaken || '—'}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </section>
@@ -523,35 +677,60 @@ export function SafetyReportPrintSheet({
         {/* Section D: EHS Hazards & Corrective Actions */}
         <section className="break-inside-avoid">
           <div className="bg-slate-900 text-white px-3 py-1 text-[10px] font-bold uppercase tracking-wider flex items-center justify-between">
-            <span>Section D — EHS Hazards, Unsafe Acts &amp; Site Inspection Log</span>
             <span>
-              Open: {summary.openHazardsCount} · Closed: {summary.closedHazardsCount}
+              Section D — EHS Hazards, Unsafe Acts &amp; Site Inspection Log
+            </span>
+            <span className="tabular-nums">
+              Open: {summary.openHazardsCount} · Closed:{' '}
+              {summary.closedHazardsCount}
             </span>
           </div>
           <table className="w-full border-collapse border border-slate-900 text-[10px]">
             <thead>
               <tr className="bg-slate-100 text-slate-800 uppercase text-[9px]">
-                <th className="border border-slate-300 px-1.5 py-1.5 text-center w-7">#</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left w-28">Area / Location</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left">Hazard / Observation</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-center w-20">Risk</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left">Corrective Action</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left w-28">Responsible</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-center w-20">Status</th>
+                <th className="border border-slate-300 px-1.5 py-1.5 text-center w-7">
+                  #
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left w-28">
+                  Area / Location
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left">
+                  Hazard / Observation
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-center w-20">
+                  Risk
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left">
+                  Corrective Action
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left w-28">
+                  Responsible
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-center w-20">
+                  Status
+                </th>
               </tr>
             </thead>
             <tbody>
-              {(report.ehsHazards ?? []).length === 0 ? (
+              {validHazardRows.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="border border-slate-300 px-2 py-3 text-center text-slate-500 italic">
-                    No open or newly logged EHS hazards during this reporting period.
+                  <td
+                    colSpan={7}
+                    className="border border-slate-300 px-2 py-3 text-center text-slate-500 italic"
+                  >
+                    No open or newly logged EHS hazards during this reporting
+                    period.
                   </td>
                 </tr>
               ) : (
-                report.ehsHazards.map((row, idx) => (
+                validHazardRows.map((row, idx) => (
                   <tr key={row.id}>
-                    <td className="border border-slate-300 px-1.5 py-1.5 text-center">{idx + 1}</td>
-                    <td className="border border-slate-300 px-2 py-1.5 font-medium">{row.areaLocation || '—'}</td>
+                    <td className="border border-slate-300 px-1.5 py-1.5 text-center tabular-nums">
+                      {idx + 1}
+                    </td>
+                    <td className="border border-slate-300 px-2 py-1.5 font-medium">
+                      {row.areaLocation || '—'}
+                    </td>
                     <td className="border border-slate-300 px-2 py-1.5">
                       <span className="text-[8.5px] font-bold uppercase text-slate-500 mr-1">
                         [{row.category}]
@@ -565,9 +744,15 @@ export function SafetyReportPrintSheet({
                         {row.riskLevel}
                       </span>
                     </td>
-                    <td className="border border-slate-300 px-2 py-1.5">{row.correctiveAction || '—'}</td>
-                    <td className="border border-slate-300 px-2 py-1.5">{row.personResponsible || '—'}</td>
-                    <td className="border border-slate-300 px-2 py-1.5 text-center font-bold">{row.status}</td>
+                    <td className="border border-slate-300 px-2 py-1.5">
+                      {row.correctiveAction || '—'}
+                    </td>
+                    <td className="border border-slate-300 px-2 py-1.5">
+                      {row.personResponsible || '—'}
+                    </td>
+                    <td className="border border-slate-300 px-2 py-1.5 text-center font-bold">
+                      {row.status}
+                    </td>
                   </tr>
                 ))
               )}
@@ -583,32 +768,63 @@ export function SafetyReportPrintSheet({
           <table className="w-full border-collapse border border-slate-900 text-[10px]">
             <thead>
               <tr className="bg-slate-100 text-slate-800 uppercase text-[9px]">
-                <th className="border border-slate-300 px-2 py-1.5 text-left w-20">Incident ID</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left w-28">Date &amp; Time</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left">Injured / Involved Person</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left">Nature of Injury / Illness</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left w-28">Classification</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left">Root Cause</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-center w-24">DOLE ERS</th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left w-20">
+                  Incident ID
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left w-28">
+                  Date &amp; Time
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left">
+                  Injured / Involved Person
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left">
+                  Nature of Injury / Illness
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left w-28">
+                  Classification
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left">
+                  Root Cause
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-center w-24">
+                  DOLE ERS
+                </th>
               </tr>
             </thead>
             <tbody>
-              {(report.wairSummary ?? []).length === 0 ? (
+              {validWairRows.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="border border-slate-300 px-2 py-3 text-center text-emerald-700 font-semibold">
+                  <td
+                    colSpan={7}
+                    className="border border-slate-300 px-2 py-3 text-center text-emerald-700 font-semibold"
+                  >
                     NIL — Zero Work-Related Accidents or Occupational Illnesses
                   </td>
                 </tr>
               ) : (
-                report.wairSummary.map((row) => (
+                validWairRows.map((row) => (
                   <tr key={row.id}>
-                    <td className="border border-slate-300 px-2 py-1.5 font-mono font-semibold">{row.incidentNo || 'NIL'}</td>
-                    <td className="border border-slate-300 px-2 py-1.5">{row.dateTime || '—'}</td>
-                    <td className="border border-slate-300 px-2 py-1.5">{row.involvedPerson || '—'}</td>
-                    <td className="border border-slate-300 px-2 py-1.5">{row.natureOfInjury || '—'}</td>
-                    <td className="border border-slate-300 px-2 py-1.5 font-semibold">{row.classification}</td>
-                    <td className="border border-slate-300 px-2 py-1.5">{row.rootCause || '—'}</td>
-                    <td className="border border-slate-300 px-2 py-1.5 text-center font-semibold">{row.doleErsStatus}</td>
+                    <td className="border border-slate-300 px-2 py-1.5 font-mono font-semibold">
+                      {row.incidentNo || 'NIL'}
+                    </td>
+                    <td className="border border-slate-300 px-2 py-1.5">
+                      {row.dateTime || '—'}
+                    </td>
+                    <td className="border border-slate-300 px-2 py-1.5">
+                      {row.involvedPerson || '—'}
+                    </td>
+                    <td className="border border-slate-300 px-2 py-1.5">
+                      {row.natureOfInjury || '—'}
+                    </td>
+                    <td className="border border-slate-300 px-2 py-1.5 font-semibold">
+                      {row.classification}
+                    </td>
+                    <td className="border border-slate-300 px-2 py-1.5">
+                      {row.rootCause || '—'}
+                    </td>
+                    <td className="border border-slate-300 px-2 py-1.5 text-center font-semibold">
+                      {row.doleErsStatus}
+                    </td>
                   </tr>
                 ))
               )}
@@ -616,13 +832,16 @@ export function SafetyReportPrintSheet({
           </table>
         </section>
 
-        <SafetyPhotoAppendixTable photos={report.photos ?? []} visible={showPhotos} />
+        <SafetyPhotoAppendixTable
+          photos={report.photos ?? []}
+          visible={showPhotos}
+        />
 
         <ReportSignoffFooter
-          details={effectiveDetails}
-          fallbackPreparedBy={report.preparedBy || project.preparedBy}
-          fallbackDate={report.periodEndDate}
-          includeSafetyOfficer
+          details={resolved.reportDetails}
+          fallbackPreparedBy=""
+          fallbackDate=""
+          includeSafetyOfficer={resolved.includeSafetyOfficerByDefault}
         />
       </div>
     );
@@ -632,84 +851,85 @@ export function SafetyReportPrintSheet({
     const report = target.report;
     const showPhotos =
       includePhotosOverride ?? report.showPhotosOnPrint !== false;
-    const details = resolveReportDetails(project, {
-      reportDate: report.date,
-      preparedBy: report.conductedBy || project.reportDetails?.safetyOfficerBy,
-      safetyOfficerBy:
-        report.conductedBy || project.reportDetails?.safetyOfficerBy,
-    });
-    const effectiveDetails = {
-      ...details,
-      referenceNo: report.tbmNo || details.referenceNo,
-      notes: report.remarks?.trim() || details.notes,
-    };
+    const subtitle = buildTbmSubtitle(report, formatDateWithWeekday);
+    const tbmMetaItems: MetaPairItem[] = [
+      ...(report.tbmNo.trim()
+        ? [
+            {
+              label: 'TBM Record No.',
+              value: report.tbmNo.trim(),
+              valueClassName: 'font-bold',
+            },
+          ]
+        : []),
+      ...(report.tradeOrCrew.trim()
+        ? [{ label: 'Trade / Crew', value: report.tradeOrCrew.trim() }]
+        : []),
+      ...(resolved.resolvedPreparedBy
+        ? [
+            {
+              label: 'Conducted By',
+              value: resolved.resolvedPreparedBy,
+              valueClassName: 'font-semibold',
+            },
+          ]
+        : []),
+      ...(report.location.trim()
+        ? [{ label: 'Meeting Location', value: report.location.trim() }]
+        : []),
+    ];
+    const hasTopic = Boolean(report.topic.trim());
+    const validReminders = report.safetyReminders
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const validAttendees = report.attendees.filter((a) => a.name.trim());
+    const defaultContractor = resolved.reportDetails.contractor?.trim() || '';
 
     return (
       <div className="p-5 sm:p-6 bg-white text-slate-900 text-[11px] leading-snug space-y-4">
         <ReportLetterhead
-          details={effectiveDetails}
+          details={resolved.reportDetails}
           kicker="Pre-Shift OSH Briefing · Toolbox Talk Record"
-          defaultTitle="TOOLBOX MEETING (TBM) & SAFETY BRIEFING RECORD"
-          subtitle={`${formatDateWithWeekday(report.date)} (${report.timeStart} – ${report.timeEnd}) · ${report.location}`}
-          fallbackProjectName={project.projectName}
-          fallbackLocation={project.location}
-          fallbackContractor={project.contractor}
-          fallbackDate={report.date}
+          defaultTitle={resolved.resolvedTitle}
+          allowDocumentTitleOverride={false}
+          subtitle={subtitle}
+          fallbackProjectName=""
+          fallbackLocation=""
+          fallbackContractor=""
+          fallbackDate=""
         />
 
-        <table className="w-full border-collapse border border-slate-900 text-[10.5px]">
-          <tbody>
-            <tr>
-              <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold w-36">
-                TBM Record No.
-              </td>
-              <td className="border border-slate-300 px-2.5 py-1.5 font-bold">
-                {report.tbmNo}
-              </td>
-              <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold w-36">
-                Trade / Crew
-              </td>
-              <td className="border border-slate-300 px-2.5 py-1.5">
-                {report.tradeOrCrew || '—'}
-              </td>
-            </tr>
-            <tr>
-              <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold">
-                Conducted By
-              </td>
-              <td className="border border-slate-300 px-2.5 py-1.5 font-semibold">
-                {report.conductedBy || '—'}
-              </td>
-              <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold">
-                Meeting Location
-              </td>
-              <td className="border border-slate-300 px-2.5 py-1.5">
-                {report.location || '—'}
-              </td>
-            </tr>
-            <tr>
-              <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold">
-                Main Safety Topic
-              </td>
-              <td colSpan={3} className="border border-slate-300 px-2.5 py-1.5 font-bold text-slate-900">
-                {report.topic || '—'}
-              </td>
-            </tr>
-          </tbody>
-        </table>
+        {(tbmMetaItems.length > 0 || hasTopic) && (
+          <table className="w-full border-collapse border border-slate-900 text-[10.5px]">
+            <tbody>
+              {renderPairedMetaRows(tbmMetaItems)}
+              {hasTopic && (
+                <tr>
+                  <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold w-36">
+                    Main Safety Topic
+                  </td>
+                  <td
+                    colSpan={3}
+                    className="border border-slate-300 px-2.5 py-1.5 font-bold text-slate-900"
+                  >
+                    {report.topic.trim()}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        )}
 
-        {report.safetyReminders.filter((s) => s.trim()).length > 0 && (
+        {validReminders.length > 0 && (
           <section className="break-inside-avoid">
             <div className="bg-slate-900 text-white px-3 py-1 text-[10px] font-bold uppercase tracking-wider">
               Key Safety Reminders &amp; Hazard Controls Discussed
             </div>
             <div className="border border-t-0 border-slate-900 p-3">
               <ol className="list-decimal list-inside space-y-1 text-[10.5px]">
-                {report.safetyReminders
-                  .filter((s) => s.trim())
-                  .map((item, idx) => (
-                    <li key={idx}>{item}</li>
-                  ))}
+                {validReminders.map((item, idx) => (
+                  <li key={idx}>{item}</li>
+                ))}
               </ol>
             </div>
           </section>
@@ -718,53 +938,81 @@ export function SafetyReportPrintSheet({
         <section className="break-inside-avoid">
           <div className="bg-slate-900 text-white px-3 py-1 text-[10px] font-bold uppercase tracking-wider flex justify-between">
             <span>Attendance &amp; PPE Verification Sheet</span>
-            <span>{report.attendees.filter((a) => a.name.trim()).length} Attendees</span>
+            <span className="tabular-nums">
+              {validAttendees.length} Attendees
+            </span>
           </div>
           <table className="w-full border-collapse border border-slate-900 text-[10px]">
             <thead>
               <tr className="bg-slate-100 text-slate-800 uppercase text-[9px]">
-                <th className="border border-slate-300 px-2 py-1.5 text-center w-8">#</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left">Full Name</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left">Designation / Role</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left">Company / Subcontractor</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-center w-24">PPE Verified</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left w-28">Signature / Remarks</th>
+                <th className="border border-slate-300 px-2 py-1.5 text-center w-8">
+                  #
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left">
+                  Full Name
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left">
+                  Designation / Role
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left">
+                  Company / Subcontractor
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-center w-24">
+                  PPE Verified
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left w-28">
+                  Signature / Remarks
+                </th>
               </tr>
             </thead>
             <tbody>
-              {report.attendees.filter((a) => a.name.trim()).length === 0 ? (
+              {validAttendees.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="border border-slate-300 px-3 py-4 text-center text-slate-400 italic">
+                  <td
+                    colSpan={6}
+                    className="border border-slate-300 px-3 py-4 text-center text-slate-400 italic"
+                  >
                     No attendees recorded.
                   </td>
                 </tr>
               ) : (
-                report.attendees
-                  .filter((a) => a.name.trim())
-                  .map((att, idx) => (
-                    <tr key={att.id}>
-                      <td className="border border-slate-300 px-2 py-1.5 text-center">{idx + 1}</td>
-                      <td className="border border-slate-300 px-2 py-1.5 font-semibold">{att.name}</td>
-                      <td className="border border-slate-300 px-2 py-1.5">{att.designation || '—'}</td>
-                      <td className="border border-slate-300 px-2 py-1.5">{att.company || project.contractor}</td>
-                      <td className="border border-slate-300 px-2 py-1.5 text-center font-bold">
-                        {att.ppeVerified ? 'YES' : 'NO'}
-                      </td>
-                      <td className="border border-slate-300 px-2 py-1.5">{att.remarks || ''}</td>
-                    </tr>
-                  ))
+                validAttendees.map((att, idx) => (
+                  <tr key={att.id}>
+                    <td className="border border-slate-300 px-2 py-1.5 text-center tabular-nums">
+                      {idx + 1}
+                    </td>
+                    <td className="border border-slate-300 px-2 py-1.5 font-semibold">
+                      {att.name}
+                    </td>
+                    <td className="border border-slate-300 px-2 py-1.5">
+                      {att.designation || '—'}
+                    </td>
+                    <td className="border border-slate-300 px-2 py-1.5">
+                      {att.company.trim() || defaultContractor || '—'}
+                    </td>
+                    <td className="border border-slate-300 px-2 py-1.5 text-center font-bold">
+                      {att.ppeVerified ? 'YES' : 'NO'}
+                    </td>
+                    <td className="border border-slate-300 px-2 py-1.5">
+                      {att.remarks || ''}
+                    </td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>
         </section>
 
-        <SafetyPhotoAppendixTable photos={report.photos ?? []} visible={showPhotos} />
+        <SafetyPhotoAppendixTable
+          photos={report.photos ?? []}
+          visible={showPhotos}
+        />
 
         <ReportSignoffFooter
-          details={effectiveDetails}
-          fallbackPreparedBy={report.conductedBy || project.preparedBy}
-          fallbackDate={report.date}
-          includeSafetyOfficer
+          details={resolved.reportDetails}
+          fallbackPreparedBy=""
+          fallbackDate=""
+          includeSafetyOfficer={resolved.includeSafetyOfficerByDefault}
         />
       </div>
     );
@@ -774,107 +1022,120 @@ export function SafetyReportPrintSheet({
   const report = target.report;
   const showPhotos =
     includePhotosOverride ?? report.showPhotosOnPrint !== false;
-  const details = resolveReportDetails(project, {
-    reportDate: report.date,
-    preparedBy: report.reportedBy || project.reportDetails?.safetyOfficerBy,
-    safetyOfficerBy:
-      report.reportedBy || project.reportDetails?.safetyOfficerBy,
-  });
-  const effectiveDetails = {
-    ...details,
-    referenceNo: report.reportNo || details.referenceNo,
-    notes: report.remarks?.trim() || details.notes,
-  };
+  const subtitle = buildIncidentSubtitle(report);
+  const formattedDateTime = [
+    report.date.trim() ? formatDateWithWeekday(report.date.trim()) : '',
+    report.time.trim()
+      ? report.date.trim()
+        ? `at ${report.time.trim()}`
+        : report.time.trim()
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const incidentMetaItems: MetaPairItem[] = [
+    ...(report.reportNo.trim()
+      ? [
+          {
+            label: 'Report No.',
+            value: report.reportNo.trim(),
+            valueClassName: 'font-bold',
+          },
+        ]
+      : []),
+    {
+      label: 'Severity / Risk',
+      value: (
+        <span
+          className={`inline-block px-2 py-0.5 rounded border text-[9.5px] font-bold ${RISK_BADGE_CLASSES[report.severity]}`}
+        >
+          {report.severity}
+        </span>
+      ),
+    },
+    ...(formattedDateTime
+      ? [{ label: 'Date & Time', value: formattedDateTime }]
+      : []),
+    ...(report.recordType === 'Incident / WAIR' ||
+    report.doleErsStatus !== 'Not Applicable'
+      ? [
+          {
+            label: 'DOLE ERS Status',
+            value: report.doleErsStatus,
+            valueClassName: 'font-semibold',
+          },
+        ]
+      : []),
+    ...(report.location.trim()
+      ? [{ label: 'Exact Location', value: report.location.trim() }]
+      : []),
+    ...(resolved.resolvedPreparedBy
+      ? [{ label: 'Reported By', value: resolved.resolvedPreparedBy }]
+      : []),
+  ];
+  const validPersons = getValidIncidentPersons(report.involvedPersons);
+  const validActions = getValidIncidentActions(report.correctiveActions);
 
   return (
     <div className="p-5 sm:p-6 bg-white text-slate-900 text-[11px] leading-snug space-y-4">
       <ReportLetterhead
-        details={effectiveDetails}
+        details={resolved.reportDetails}
         kicker={`Occupational Safety & Health · ${report.recordType}`}
-        defaultTitle={`${report.recordType.toUpperCase()} REPORT`}
-        subtitle={report.title || `${report.recordType} — ${report.location}`}
-        fallbackProjectName={project.projectName}
-        fallbackLocation={project.location}
-        fallbackContractor={project.contractor}
-        fallbackDate={report.date}
+        defaultTitle={resolved.resolvedTitle}
+        allowDocumentTitleOverride={false}
+        subtitle={subtitle}
+        fallbackProjectName=""
+        fallbackLocation=""
+        fallbackContractor=""
+        fallbackDate=""
       />
 
       <table className="w-full border-collapse border border-slate-900 text-[10.5px]">
         <tbody>
-          <tr>
-            <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold w-36">
-              Report No.
-            </td>
-            <td className="border border-slate-300 px-2.5 py-1.5 font-bold">
-              {report.reportNo}
-            </td>
-            <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold w-36">
-              Severity / Risk
-            </td>
-            <td className="border border-slate-300 px-2.5 py-1.5">
-              <span
-                className={`inline-block px-2 py-0.5 rounded border text-[9.5px] font-bold ${RISK_BADGE_CLASSES[report.severity]}`}
+          {renderPairedMetaRows(incidentMetaItems)}
+          {report.description.trim() && (
+            <tr>
+              <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold align-top w-36">
+                Description / Findings
+              </td>
+              <td
+                colSpan={3}
+                className="border border-slate-300 px-2.5 py-1.5 whitespace-pre-line"
               >
-                {report.severity}
-              </span>
-            </td>
-          </tr>
-          <tr>
-            <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold">
-              Date &amp; Time
-            </td>
-            <td className="border border-slate-300 px-2.5 py-1.5">
-              {formatDateWithWeekday(report.date)} {report.time ? `at ${report.time}` : ''}
-            </td>
-            <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold">
-              DOLE ERS Status
-            </td>
-            <td className="border border-slate-300 px-2.5 py-1.5 font-semibold">
-              {report.doleErsStatus}
-            </td>
-          </tr>
-          <tr>
-            <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold">
-              Exact Location
-            </td>
-            <td className="border border-slate-300 px-2.5 py-1.5">
-              {report.location || '—'}
-            </td>
-            <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold">
-              Reported By
-            </td>
-            <td className="border border-slate-300 px-2.5 py-1.5">
-              {report.reportedBy || '—'}
-            </td>
-          </tr>
-          <tr>
-            <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold align-top">
-              Description / Findings
-            </td>
-            <td colSpan={3} className="border border-slate-300 px-2.5 py-1.5 whitespace-pre-line">
-              {report.description || '—'}
-            </td>
-          </tr>
-          <tr>
-            <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold align-top">
-              Root Cause Analysis
-            </td>
-            <td colSpan={3} className="border border-slate-300 px-2.5 py-1.5 whitespace-pre-line">
-              {report.rootCause || '—'}
-            </td>
-          </tr>
-          <tr>
-            <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold align-top">
-              Immediate Containment
-            </td>
-            <td colSpan={3} className="border border-slate-300 px-2.5 py-1.5 whitespace-pre-line">
-              {report.immediateAction || '—'}
-            </td>
-          </tr>
+                {report.description.trim()}
+              </td>
+            </tr>
+          )}
+          {report.rootCause.trim() && (
+            <tr>
+              <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold align-top w-36">
+                Root Cause Analysis
+              </td>
+              <td
+                colSpan={3}
+                className="border border-slate-300 px-2.5 py-1.5 whitespace-pre-line"
+              >
+                {report.rootCause.trim()}
+              </td>
+            </tr>
+          )}
+          {report.immediateAction.trim() && (
+            <tr>
+              <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold align-top w-36">
+                Immediate Containment
+              </td>
+              <td
+                colSpan={3}
+                className="border border-slate-300 px-2.5 py-1.5 whitespace-pre-line"
+              >
+                {report.immediateAction.trim()}
+              </td>
+            </tr>
+          )}
         </tbody>
       </table>
 
-      {report.involvedPersons.length > 0 && (
+      {validPersons.length > 0 && (
         <section className="break-inside-avoid">
           <div className="bg-slate-900 text-white px-3 py-1 text-[10px] font-bold uppercase tracking-wider">
             Involved Personnel / Witnesses
@@ -882,19 +1143,35 @@ export function SafetyReportPrintSheet({
           <table className="w-full border-collapse border border-slate-900 text-[10px]">
             <thead>
               <tr className="bg-slate-100 text-slate-800 uppercase text-[9px]">
-                <th className="border border-slate-300 px-2 py-1.5 text-left">Name</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left">Role / Trade</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left">Injury / Involvement</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left">Medical / First Aid Action</th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left">
+                  Name
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left">
+                  Role / Trade
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left">
+                  Injury / Involvement
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left">
+                  Medical / First Aid Action
+                </th>
               </tr>
             </thead>
             <tbody>
-              {report.involvedPersons.map((p) => (
+              {validPersons.map((p) => (
                 <tr key={p.id}>
-                  <td className="border border-slate-300 px-2 py-1.5 font-semibold">{p.name || '—'}</td>
-                  <td className="border border-slate-300 px-2 py-1.5">{p.role || '—'}</td>
-                  <td className="border border-slate-300 px-2 py-1.5">{p.injuryOrInvolvement || '—'}</td>
-                  <td className="border border-slate-300 px-2 py-1.5">{p.medicalAction || '—'}</td>
+                  <td className="border border-slate-300 px-2 py-1.5 font-semibold">
+                    {p.name || '—'}
+                  </td>
+                  <td className="border border-slate-300 px-2 py-1.5">
+                    {p.role || '—'}
+                  </td>
+                  <td className="border border-slate-300 px-2 py-1.5">
+                    {p.injuryOrInvolvement || '—'}
+                  </td>
+                  <td className="border border-slate-300 px-2 py-1.5">
+                    {p.medicalAction || '—'}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -902,49 +1179,66 @@ export function SafetyReportPrintSheet({
         </section>
       )}
 
-      <section className="break-inside-avoid">
-        <div className="bg-slate-900 text-white px-3 py-1 text-[10px] font-bold uppercase tracking-wider">
-          Corrective &amp; Preventive Action Plan (CAPA)
-        </div>
-        <table className="w-full border-collapse border border-slate-900 text-[10px]">
-          <thead>
-            <tr className="bg-slate-100 text-slate-800 uppercase text-[9px]">
-              <th className="border border-slate-300 px-2 py-1.5 text-center w-8">#</th>
-              <th className="border border-slate-300 px-2 py-1.5 text-left">Corrective / Preventive Action</th>
-              <th className="border border-slate-300 px-2 py-1.5 text-left w-36">Person Responsible</th>
-              <th className="border border-slate-300 px-2 py-1.5 text-left w-24">Target Date</th>
-              <th className="border border-slate-300 px-2 py-1.5 text-center w-20">Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {report.correctiveActions.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="border border-slate-300 px-3 py-3 text-center text-slate-400 italic">
-                  No corrective actions logged.
-                </td>
+      {validActions.length > 0 && (
+        <section className="break-inside-avoid">
+          <div className="bg-slate-900 text-white px-3 py-1 text-[10px] font-bold uppercase tracking-wider">
+            Corrective &amp; Preventive Action Plan (CAPA)
+          </div>
+          <table className="w-full border-collapse border border-slate-900 text-[10px]">
+            <thead>
+              <tr className="bg-slate-100 text-slate-800 uppercase text-[9px]">
+                <th className="border border-slate-300 px-2 py-1.5 text-center w-8">
+                  #
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left">
+                  Corrective / Preventive Action
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left w-36">
+                  Person Responsible
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-left w-24">
+                  Target Date
+                </th>
+                <th className="border border-slate-300 px-2 py-1.5 text-center w-20">
+                  Status
+                </th>
               </tr>
-            ) : (
-              report.correctiveActions.map((c, idx) => (
+            </thead>
+            <tbody>
+              {validActions.map((c, idx) => (
                 <tr key={c.id}>
-                  <td className="border border-slate-300 px-2 py-1.5 text-center">{idx + 1}</td>
-                  <td className="border border-slate-300 px-2 py-1.5">{c.action || '—'}</td>
-                  <td className="border border-slate-300 px-2 py-1.5">{c.responsible || '—'}</td>
-                  <td className="border border-slate-300 px-2 py-1.5">{c.targetDate || '—'}</td>
-                  <td className="border border-slate-300 px-2 py-1.5 text-center font-bold">{c.status}</td>
+                  <td className="border border-slate-300 px-2 py-1.5 text-center tabular-nums">
+                    {idx + 1}
+                  </td>
+                  <td className="border border-slate-300 px-2 py-1.5">
+                    {c.action || '—'}
+                  </td>
+                  <td className="border border-slate-300 px-2 py-1.5">
+                    {c.responsible || '—'}
+                  </td>
+                  <td className="border border-slate-300 px-2 py-1.5">
+                    {c.targetDate || '—'}
+                  </td>
+                  <td className="border border-slate-300 px-2 py-1.5 text-center font-bold">
+                    {c.status}
+                  </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </section>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
 
-      <SafetyPhotoAppendixTable photos={report.photos ?? []} visible={showPhotos} />
+      <SafetyPhotoAppendixTable
+        photos={report.photos ?? []}
+        visible={showPhotos}
+      />
 
       <ReportSignoffFooter
-        details={effectiveDetails}
-        fallbackPreparedBy={report.reportedBy || project.preparedBy}
-        fallbackDate={report.date}
-        includeSafetyOfficer
+        details={resolved.reportDetails}
+        fallbackPreparedBy=""
+        fallbackDate=""
+        includeSafetyOfficer={resolved.includeSafetyOfficerByDefault}
       />
     </div>
   );

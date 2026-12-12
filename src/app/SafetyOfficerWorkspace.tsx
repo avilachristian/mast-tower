@@ -108,16 +108,16 @@ export function SafetyOfficerWorkspace() {
     (patch: Partial<ReportDetailsSpec>) => {
       mutateActiveProject((prev) => ({
         ...prev,
-        ...(patch.projectName?.trim()
+        ...(patch.projectName !== undefined
           ? { projectName: patch.projectName.trim() }
           : {}),
-        ...(patch.projectLocation?.trim()
+        ...(patch.projectLocation !== undefined
           ? { location: patch.projectLocation.trim() }
           : {}),
-        ...(patch.contractor?.trim()
+        ...(patch.contractor !== undefined
           ? { contractor: patch.contractor.trim() }
           : {}),
-        ...(patch.preparedBy?.trim()
+        ...(patch.preparedBy !== undefined
           ? { preparedBy: patch.preparedBy.trim() }
           : {}),
         reportDetails: {
@@ -137,9 +137,9 @@ export function SafetyOfficerWorkspace() {
     try {
       const created = createLocalSafetyProject({
         projectName: newName.trim(),
-        location: newLocation.trim() || 'Project Site',
-        contractor: newContractor.trim() || 'Contractor',
-        preparedBy: user?.displayName || user?.username || 'Safety Officer',
+        location: newLocation.trim(),
+        contractor: newContractor.trim(),
+        preparedBy: user?.displayName || user?.username || '',
         includeStarterReports: newIncludeStarters,
       });
       await flushSafetyLocalPersistence();
@@ -250,7 +250,8 @@ export function SafetyOfficerWorkspace() {
                   {projects.map((p) => {
                     const label =
                       p.state.reportDetails?.projectName?.trim() ||
-                      p.state.projectName;
+                      p.state.projectName?.trim() ||
+                      'Untitled Safety Project';
                     const suffix =
                       p.syncStatus === 'conflict'
                         ? ' • Conflict'

@@ -2472,10 +2472,18 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         const next: MastProjectState = {
           ...s.project,
           lastUpdated: todayLocalIso(),
-          ...(patch.projectName?.trim() ? { projectName: patch.projectName.trim() } : {}),
-          ...(patch.projectLocation?.trim() ? { location: patch.projectLocation.trim() } : {}),
-          ...(patch.preparedBy?.trim() ? { preparedBy: patch.preparedBy.trim() } : {}),
-          ...(patch.contractor?.trim() ? { contractor: patch.contractor.trim() } : {}),
+          ...(patch.projectName?.trim()
+            ? { projectName: patch.projectName.trim() }
+            : {}),
+          ...(patch.projectLocation !== undefined
+            ? { location: patch.projectLocation.trim() }
+            : {}),
+          ...(patch.preparedBy !== undefined
+            ? { preparedBy: patch.preparedBy.trim() }
+            : {}),
+          ...(patch.contractor !== undefined
+            ? { contractor: patch.contractor.trim() }
+            : {}),
           reportDetails: merged,
         };
         return commitActiveProject(s, next);

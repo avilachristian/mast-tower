@@ -13,6 +13,7 @@ type LogoPosition = 'left' | 'center' | 'right';
 export function ProjectReportDetailsPanel({
   project,
   projectId,
+  mode,
   defaultReportTitle = 'CURRENT FOUNDATION ACTIVITY REPORT',
   reportKicker = 'Civil Works & Foundation Report',
   description = 'Configure header logos, project metadata, and engineering signatories included across Activity, Inspection, and Daily Log PDF reports.',
@@ -21,14 +22,26 @@ export function ProjectReportDetailsPanel({
 }: {
   project: MastProjectState;
   projectId?: string;
+  mode?: 'civil' | 'safety';
   defaultReportTitle?: string;
   reportKicker?: string;
   description?: string;
   onChange: (patch: Partial<ReportDetailsSpec>) => void;
   onOpenReport?: () => void;
 }) {
+  const isSafetyMode =
+    mode === 'safety' || (mode === undefined && project.projectType === 'safety_officer');
   const details: ReportDetailsSpec = project.reportDetails ?? {};
   const resolvedLogos = resolveReportLogos(details.logos);
+  const previewDetails: ReportDetailsSpec = isSafetyMode
+    ? {
+        ...details,
+        documentTitle: '',
+        referenceNo: '',
+        revision: '',
+        notes: '',
+      }
+    : details;
 
   const update = (patch: Partial<ReportDetailsSpec>) => {
     onChange(patch);
@@ -120,10 +133,10 @@ export function ProjectReportDetailsPanel({
             Live Report Header Preview
           </div>
           <ReportLetterhead
-            details={details}
+            details={previewDetails}
             kicker={reportKicker}
             defaultTitle={defaultReportTitle}
-            allowDocumentTitleOverride
+            allowDocumentTitleOverride={!isSafetyMode}
             fallbackProjectName={project.projectName}
             fallbackLocation={project.location}
             fallbackContractor={project.contractor}
@@ -289,21 +302,23 @@ export function ProjectReportDetailsPanel({
                 />
               </label>
 
-              <label className="sm:col-span-2 block">
-                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Activity Report Title Override (Optional)
-                </span>
-                <input
-                  type="text"
-                  placeholder={`Applies to Activity Report only (default: ${defaultReportTitle})`}
-                  value={details.documentTitle ?? ''}
-                  onChange={(e) => update({ documentTitle: e.target.value })}
-                  className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
-                />
-                <span className="mt-1 block text-[10px] text-slate-400">
-                  Specialized reports (Daily Logs, Materials, Inspections, and Overall Status) always keep their dedicated headings.
-                </span>
-              </label>
+              {!isSafetyMode && (
+                <label className="sm:col-span-2 block">
+                  <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Activity Report Title Override (Optional)
+                  </span>
+                  <input
+                    type="text"
+                    placeholder={`Applies to Activity Report only (default: ${defaultReportTitle})`}
+                    value={details.documentTitle ?? ''}
+                    onChange={(e) => update({ documentTitle: e.target.value })}
+                    className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
+                  />
+                  <span className="mt-1 block text-[10px] text-slate-400">
+                    Specialized reports (Daily Logs, Materials, Inspections, and Overall Status) always keep their dedicated headings.
+                  </span>
+                </label>
+              )}
 
               <label className="block">
                 <span className="block text-[11px] font-semibold text-slate-600 mb-1">
@@ -311,7 +326,7 @@ export function ProjectReportDetailsPanel({
                 </span>
                 <input
                   type="text"
-                  placeholder="e.g. TowerCo / Telecom Client"
+                  placeholder={isSafetyMode ? 'Leave blank to omit' : 'e.g. TowerCo / Telecom Client'}
                   value={details.clientName ?? ''}
                   onChange={(e) => update({ clientName: e.target.value })}
                   className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
@@ -324,7 +339,7 @@ export function ProjectReportDetailsPanel({
                 </span>
                 <input
                   type="text"
-                  placeholder={project.contractor}
+                  placeholder={isSafetyMode ? 'Leave blank to omit' : project.contractor}
                   value={details.contractor ?? project.contractor}
                   onChange={(e) => update({ contractor: e.target.value })}
                   className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
@@ -337,42 +352,46 @@ export function ProjectReportDetailsPanel({
                 </span>
                 <input
                   type="text"
-                  placeholder={project.location}
+                  placeholder={isSafetyMode ? 'Leave blank to omit' : project.location}
                   value={details.projectLocation ?? project.location}
                   onChange={(e) => update({ projectLocation: e.target.value })}
                   className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
                 />
               </label>
 
-              <label className="block">
-                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Reference / Drawing No.
-                </span>
-                <input
-                  type="text"
-                  placeholder="e.g. ZT-120-01 / MAST-2"
-                  value={details.referenceNo ?? ''}
-                  onChange={(e) => update({ referenceNo: e.target.value })}
-                  className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
-                />
-              </label>
+              {!isSafetyMode && (
+                <>
+                  <label className="block">
+                    <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Reference / Drawing No.
+                    </span>
+                    <input
+                      type="text"
+                      placeholder="e.g. ZT-120-01 / MAST-2"
+                      value={details.referenceNo ?? ''}
+                      onChange={(e) => update({ referenceNo: e.target.value })}
+                      className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
+                    />
+                  </label>
+
+                  <label className="block">
+                    <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Revision
+                    </span>
+                    <input
+                      type="text"
+                      placeholder="Rev 0"
+                      value={details.revision ?? ''}
+                      onChange={(e) => update({ revision: e.target.value })}
+                      className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
+                    />
+                  </label>
+                </>
+              )}
 
               <label className="block">
                 <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Revision
-                </span>
-                <input
-                  type="text"
-                  placeholder="Rev 0"
-                  value={details.revision ?? ''}
-                  onChange={(e) => update({ revision: e.target.value })}
-                  className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
-                />
-              </label>
-
-              <label className="block">
-                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Report Date
+                  {isSafetyMode ? 'Default Report Date' : 'Report Date'}
                 </span>
                 <input
                   type="date"
@@ -381,12 +400,18 @@ export function ProjectReportDetailsPanel({
                   className="w-full h-8 px-2 border border-slate-300 rounded bg-white"
                 />
               </label>
+
+              {isSafetyMode && (
+                <div className="sm:col-span-2 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2 text-[11px] text-slate-600">
+                  Report Title override, Document No., Revision, and Remarks are set individually on each HIRAC, SHES, Toolbox Meeting, or Incident report. Leave any field blank to omit it on print.
+                </div>
+              )}
             </div>
           </div>
 
           <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-2xs">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 border-b border-slate-100 pb-2">
-              Signatories &amp; Report Notes
+              {isSafetyMode ? 'Default Report Signatories' : 'Signatories & Report Notes'}
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
               <label className="block">
@@ -395,7 +420,7 @@ export function ProjectReportDetailsPanel({
                 </span>
                 <input
                   type="text"
-                  placeholder={project.preparedBy}
+                  placeholder={isSafetyMode ? 'Leave blank to omit' : project.preparedBy}
                   value={details.preparedBy ?? project.preparedBy}
                   onChange={(e) => update({ preparedBy: e.target.value })}
                   className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
@@ -407,7 +432,11 @@ export function ProjectReportDetailsPanel({
                 </span>
                 <input
                   type="text"
-                  placeholder="e.g. Site Civil Engineer"
+                  placeholder={
+                    isSafetyMode
+                      ? 'e.g. Safety Officer (DOLE Accredited)'
+                      : 'e.g. Site Civil Engineer'
+                  }
                   value={details.preparedTitle ?? ''}
                   onChange={(e) => update({ preparedTitle: e.target.value })}
                   className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
@@ -499,12 +528,19 @@ export function ProjectReportDetailsPanel({
 
               <label className="sm:col-span-2 block">
                 <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Safety Officer
+                  Safety Officer {isSafetyMode ? '(Optional Separate Signatory)' : ''}
                 </span>
                 <input
                   type="text"
-                  placeholder={DEFAULT_SAFETY_OFFICER_NAME}
-                  value={details.safetyOfficerBy ?? DEFAULT_SAFETY_OFFICER_NAME}
+                  placeholder={
+                    isSafetyMode
+                      ? 'Leave blank unless different from Prepared By'
+                      : DEFAULT_SAFETY_OFFICER_NAME
+                  }
+                  value={
+                    details.safetyOfficerBy ??
+                    (isSafetyMode ? '' : DEFAULT_SAFETY_OFFICER_NAME)
+                  }
                   onChange={(e) => update({ safetyOfficerBy: e.target.value })}
                   className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
                 />
@@ -514,33 +550,42 @@ export function ProjectReportDetailsPanel({
                   label="Safety Officer Signature"
                   value={details.safetyOfficerSignatureUrl}
                   emptyHint="No signature — line remains blank"
-                  defaultSignerName={details.safetyOfficerBy ?? DEFAULT_SAFETY_OFFICER_NAME}
+                  defaultSignerName={
+                    details.safetyOfficerBy ??
+                    (isSafetyMode ? '' : DEFAULT_SAFETY_OFFICER_NAME)
+                  }
                   onChange={(nextUrl) =>
                     update({ safetyOfficerSignatureUrl: nextUrl })
                   }
                 />
                 <p className="text-[10px] text-slate-400">
-                  Included on Daily Logs by default. Toggle Safety Officer on or off per report under Print → Signatories.
+                  {isSafetyMode
+                    ? 'Applies across all safety reports unless overridden on a report. Automatically hidden if the name matches Prepared By.'
+                    : 'Included on Daily Logs by default. Toggle Safety Officer on or off per report under Print → Signatories.'}
                 </p>
               </div>
 
-              <div className="sm:col-span-2 rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5 text-[10.5px] text-slate-500">
-                Inspection-specific <span className="font-semibold text-slate-700">Inspected By</span> &amp;{' '}
-                <span className="font-semibold text-slate-700">Verified By</span> signatures can be uploaded directly inside the Foundation &amp; Vertical Mast Inspection tabs.
-              </div>
+              {!isSafetyMode && (
+                <>
+                  <div className="sm:col-span-2 rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5 text-[10.5px] text-slate-500">
+                    Inspection-specific <span className="font-semibold text-slate-700">Inspected By</span> &amp;{' '}
+                    <span className="font-semibold text-slate-700">Verified By</span> signatures can be uploaded directly inside the Foundation &amp; Vertical Mast Inspection tabs.
+                  </div>
 
-              <label className="sm:col-span-2 block">
-                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  General Notes / Civil Remarks
-                </span>
-                <textarea
-                  rows={2}
-                  placeholder="e.g. All civil works and anchor installations per approved foundation drawings."
-                  value={details.notes ?? ''}
-                  onChange={(e) => update({ notes: e.target.value })}
-                  className="w-full p-2 text-xs border border-slate-300 rounded bg-white"
-                />
-              </label>
+                  <label className="sm:col-span-2 block">
+                    <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      General Notes / Civil Remarks
+                    </span>
+                    <textarea
+                      rows={2}
+                      placeholder="e.g. All civil works and anchor installations per approved foundation drawings."
+                      value={details.notes ?? ''}
+                      onChange={(e) => update({ notes: e.target.value })}
+                      className="w-full p-2 text-xs border border-slate-300 rounded bg-white"
+                    />
+                  </label>
+                </>
+              )}
             </div>
           </div>
         </div>

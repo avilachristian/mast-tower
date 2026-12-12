@@ -194,7 +194,7 @@ export function ReportSignoffOverrideProvider({
   defaults: customDefaults,
   children,
 }: {
-  project: Pick<MastProjectState, 'preparedBy' | 'reportDetails'>;
+  project: Pick<MastProjectState, 'projectType' | 'preparedBy' | 'reportDetails'>;
   enabled?: boolean;
   includeVerified?: boolean;
   defaultIncludeSafetyOfficer?: boolean;
@@ -222,7 +222,9 @@ export function ReportSignoffOverrideProvider({
     const rdSafetyName =
       rd.safetyOfficerBy !== undefined
         ? rd.safetyOfficerBy.trim()
-        : DEFAULT_SAFETY_OFFICER_NAME;
+        : project.projectType === 'safety_officer'
+          ? ''
+          : DEFAULT_SAFETY_OFFICER_NAME;
     const baseSafetyBy =
       customSafetyOfficerBy !== undefined ? customSafetyOfficerBy : rdSafetyName;
     const rdSafetySig = rd.safetyOfficerSignatureUrl?.trim() || undefined;
@@ -260,6 +262,7 @@ export function ReportSignoffOverrideProvider({
       safetyOfficerSignatureUrl: resolvedSafetySig,
     };
   }, [
+    project.projectType,
     project.preparedBy,
     project.reportDetails,
     customPreparedBy,
@@ -503,7 +506,7 @@ export function SignatoriesOverridePanel({
             key: 'safetyOfficer' as const,
             label: 'Safety Officer',
             namePlaceholder:
-              defaults.safetyOfficerBy || DEFAULT_SAFETY_OFFICER_NAME,
+              defaults.safetyOfficerBy || 'Leave blank to omit',
             showTitle: false,
             baseName: defaults.safetyOfficerBy,
             baseSignature: defaults.safetyOfficerSignatureUrl,

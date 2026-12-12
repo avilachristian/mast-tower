@@ -155,7 +155,7 @@ export function SafetyCloudSyncControls() {
   } else if (isConflict) {
     pillClass = 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-300';
     pillLabel = 'Sync Conflict';
-  } else if (activeNeedsSync || pendingDeleteIds.length > 0) {
+  } else if (activeNeedsSync || totalPendingOps > 0) {
     pillClass = 'bg-sky-600 hover:bg-sky-700 text-white border-sky-600';
     pillLabel =
       activeStagedImages.uniqueCount > 0
@@ -188,7 +188,7 @@ export function SafetyCloudSyncControls() {
           <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
         ) : isConflict ? (
           <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-        ) : activeNeedsSync || pendingDeleteIds.length > 0 ? (
+        ) : activeNeedsSync || totalPendingOps > 0 ? (
           <CloudUpload className="w-3.5 h-3.5 shrink-0" />
         ) : (
           <Check className="w-3.5 h-3.5 shrink-0" />

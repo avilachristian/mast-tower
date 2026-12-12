@@ -36,6 +36,18 @@ export function ToolboxReportEditor({
   onPrint: () => void;
 }) {
   const [subTab, setSubTab] = useState<'form' | 'photos' | 'preview'>('form');
+  const inheritedPreparedBy =
+    project.reportDetails?.preparedBy !== undefined
+      ? project.reportDetails.preparedBy.trim()
+      : project.preparedBy?.trim() || '';
+  const inheritedCheckedBy = project.reportDetails?.checkedBy?.trim() || '';
+  const inheritedApprovedBy = project.reportDetails?.approvedBy?.trim() || '';
+  const inheritedSafetyOfficer =
+    project.reportDetails?.safetyOfficerBy?.trim() || '';
+  const inheritedContractor =
+    project.reportDetails?.contractor !== undefined
+      ? project.reportDetails.contractor.trim()
+      : project.contractor?.trim() || '';
 
   const patch = (p: Partial<ToolboxMeetingReportEntry>) =>
     onChange({ ...report, ...p, updatedAt: new Date().toISOString() });
@@ -129,6 +141,19 @@ export function ToolboxReportEditor({
                   type="text"
                   value={report.tbmNo}
                   onChange={(e) => patch({ tbmNo: e.target.value })}
+                  placeholder="Leave blank to omit"
+                  className="w-full h-8 px-2.5 rounded border border-slate-300"
+                />
+              </label>
+              <label className="block">
+                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Revision
+                </span>
+                <input
+                  type="text"
+                  value={report.revision ?? ''}
+                  onChange={(e) => patch({ revision: e.target.value })}
+                  placeholder="Leave blank to omit"
                   className="w-full h-8 px-2.5 rounded border border-slate-300"
                 />
               </label>
@@ -152,26 +177,17 @@ export function ToolboxReportEditor({
                     type="text"
                     value={report.timeStart}
                     onChange={(e) => patch({ timeStart: e.target.value })}
+                    placeholder="Start"
                     className="h-8 px-2 rounded border border-slate-300"
                   />
                   <input
                     type="text"
                     value={report.timeEnd}
                     onChange={(e) => patch({ timeEnd: e.target.value })}
+                    placeholder="End"
                     className="h-8 px-2 rounded border border-slate-300"
                   />
                 </div>
-              </label>
-              <label className="block">
-                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Conducted By
-                </span>
-                <input
-                  type="text"
-                  value={report.conductedBy}
-                  onChange={(e) => patch({ conductedBy: e.target.value })}
-                  className="w-full h-8 px-2.5 rounded border border-slate-300"
-                />
               </label>
               <label className="block">
                 <span className="block text-[11px] font-semibold text-slate-600 mb-1">
@@ -181,6 +197,7 @@ export function ToolboxReportEditor({
                   type="text"
                   value={report.location}
                   onChange={(e) => patch({ location: e.target.value })}
+                  placeholder="Leave blank to omit"
                   className="w-full h-8 px-2.5 rounded border border-slate-300"
                 />
               </label>
@@ -192,6 +209,7 @@ export function ToolboxReportEditor({
                   type="text"
                   value={report.tradeOrCrew}
                   onChange={(e) => patch({ tradeOrCrew: e.target.value })}
+                  placeholder="Leave blank to omit"
                   className="w-full h-8 px-2.5 rounded border border-slate-300"
                 />
               </label>
@@ -203,9 +221,97 @@ export function ToolboxReportEditor({
                   type="text"
                   value={report.topic}
                   onChange={(e) => patch({ topic: e.target.value })}
+                  placeholder="e.g. Safe Excavation & PPE Compliance"
                   className="w-full h-8 px-2.5 rounded border border-slate-300"
                 />
               </label>
+              <label className="sm:col-span-2 lg:col-span-4 block">
+                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Custom Report Title (Optional)
+                </span>
+                <input
+                  type="text"
+                  value={report.customTitle ?? ''}
+                  onChange={(e) => patch({ customTitle: e.target.value })}
+                  placeholder="Leave blank for default Toolbox Meeting title"
+                  className="w-full h-8 px-2.5 rounded border border-slate-300"
+                />
+              </label>
+            </div>
+
+            <div className="pt-2.5 border-t border-slate-100 space-y-2">
+              <p className="text-[11px] text-slate-500">
+                <span className="font-semibold text-slate-700">
+                  Optional Signatory Overrides
+                </span>{' '}
+                — leave blank to follow Project Info automatically.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <label className="block">
+                  <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Conducted / Prepared By
+                  </span>
+                  <input
+                    type="text"
+                    value={report.conductedBy}
+                    onChange={(e) => patch({ conductedBy: e.target.value })}
+                    placeholder={
+                      inheritedPreparedBy
+                        ? `Inherits: ${inheritedPreparedBy}`
+                        : 'Leave blank to omit'
+                    }
+                    className="w-full h-8 px-2.5 rounded border border-slate-300"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Checked / Reviewed By
+                  </span>
+                  <input
+                    type="text"
+                    value={report.reviewedBy ?? ''}
+                    onChange={(e) => patch({ reviewedBy: e.target.value })}
+                    placeholder={
+                      inheritedCheckedBy
+                        ? `Inherits: ${inheritedCheckedBy}`
+                        : 'Leave blank to omit'
+                    }
+                    className="w-full h-8 px-2.5 rounded border border-slate-300"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Approved By
+                  </span>
+                  <input
+                    type="text"
+                    value={report.approvedBy ?? ''}
+                    onChange={(e) => patch({ approvedBy: e.target.value })}
+                    placeholder={
+                      inheritedApprovedBy
+                        ? `Inherits: ${inheritedApprovedBy}`
+                        : 'Leave blank to omit'
+                    }
+                    className="w-full h-8 px-2.5 rounded border border-slate-300"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Safety Officer
+                  </span>
+                  <input
+                    type="text"
+                    value={report.safetyOfficerBy ?? ''}
+                    onChange={(e) => patch({ safetyOfficerBy: e.target.value })}
+                    placeholder={
+                      inheritedSafetyOfficer
+                        ? `Inherits: ${inheritedSafetyOfficer}`
+                        : 'Leave blank to omit'
+                    }
+                    className="w-full h-8 px-2.5 rounded border border-slate-300"
+                  />
+                </label>
+              </div>
             </div>
 
             <div>
@@ -223,38 +329,60 @@ export function ToolboxReportEditor({
                   + Add Bullet
                 </button>
               </div>
-              <div className="space-y-1.5">
-                {report.safetyReminders.map((rem, idx) => (
-                  <div key={idx} className="flex items-center gap-1.5">
-                    <input
-                      type="text"
-                      value={rem}
-                      onChange={(e) =>
-                        patch({
-                          safetyReminders: report.safetyReminders.map((s, i) =>
-                            i === idx ? e.target.value : s
-                          ),
-                        })
-                      }
-                      className="flex-1 h-8 px-2.5 rounded border border-slate-300"
-                    />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        patch({
-                          safetyReminders: report.safetyReminders.filter(
-                            (_, i) => i !== idx
-                          ),
-                        })
-                      }
-                      className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
+              {report.safetyReminders.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/70 px-3 py-3 text-[11px] text-slate-500">
+                  No safety reminders added yet. Click{' '}
+                  <strong className="text-slate-700">+ Add Bullet</strong> to
+                  include discussion points.
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {report.safetyReminders.map((rem, idx) => (
+                    <div key={idx} className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={rem}
+                        onChange={(e) =>
+                          patch({
+                            safetyReminders: report.safetyReminders.map(
+                              (s, i) => (i === idx ? e.target.value : s)
+                            ),
+                          })
+                        }
+                        placeholder="Safety reminder or hazard control..."
+                        className="flex-1 h-8 px-2.5 rounded border border-slate-300"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          patch({
+                            safetyReminders: report.safetyReminders.filter(
+                              (_, i) => i !== idx
+                            ),
+                          })
+                        }
+                        className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
+
+            <label className="block pt-1">
+              <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Toolbox Meeting Remarks / Notes
+              </span>
+              <textarea
+                rows={2}
+                value={report.remarks ?? ''}
+                onChange={(e) => patch({ remarks: e.target.value })}
+                placeholder="Optional meeting notes or follow-up actions (leave blank to omit from print)..."
+                className="w-full rounded-lg border border-slate-300 p-2 text-xs"
+              />
+            </label>
           </div>
 
           <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
@@ -290,47 +418,61 @@ export function ToolboxReportEditor({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {report.attendees.map((att) => {
-                    const updateAtt = (p: Partial<ToolboxAttendeeRow>) =>
-                      patch({
-                        attendees: report.attendees.map((a) =>
-                          a.id === att.id ? { ...a, ...p } : a
-                        ),
-                      });
-                    return (
-                      <tr key={att.id}>
-                        <td className="p-1.5">
-                          <input
-                            type="text"
-                            value={att.name}
-                            onChange={(e) =>
-                              updateAtt({ name: e.target.value })
-                            }
-                            placeholder="Worker full name"
-                            className="w-full h-8 px-2 rounded border border-slate-300"
-                          />
-                        </td>
-                        <td className="p-1.5">
-                          <input
-                            type="text"
-                            value={att.designation}
-                            onChange={(e) =>
-                              updateAtt({ designation: e.target.value })
-                            }
-                            className="w-full h-8 px-2 rounded border border-slate-300"
-                          />
-                        </td>
-                        <td className="p-1.5">
-                          <input
-                            type="text"
-                            value={att.company}
-                            onChange={(e) =>
-                              updateAtt({ company: e.target.value })
-                            }
-                            placeholder={project.contractor}
-                            className="w-full h-8 px-2 rounded border border-slate-300"
-                          />
-                        </td>
+                  {report.attendees.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={6}
+                        className="px-4 py-6 text-center text-slate-500"
+                      >
+                        No attendees recorded yet. Click{' '}
+                        <strong>Add Attendee</strong> to log crew members and
+                        PPE checks.
+                      </td>
+                    </tr>
+                  ) : (
+                    report.attendees.map((att) => {
+                      const updateAtt = (p: Partial<ToolboxAttendeeRow>) =>
+                        patch({
+                          attendees: report.attendees.map((a) =>
+                            a.id === att.id ? { ...a, ...p } : a
+                          ),
+                        });
+                      return (
+                        <tr key={att.id}>
+                          <td className="p-1.5">
+                            <input
+                              type="text"
+                              value={att.name}
+                              onChange={(e) =>
+                                updateAtt({ name: e.target.value })
+                              }
+                              placeholder="Worker full name"
+                              className="w-full h-8 px-2 rounded border border-slate-300"
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              type="text"
+                              value={att.designation}
+                              onChange={(e) =>
+                                updateAtt({ designation: e.target.value })
+                              }
+                              className="w-full h-8 px-2 rounded border border-slate-300"
+                            />
+                          </td>
+                          <td className="p-1.5">
+                            <input
+                              type="text"
+                              value={att.company}
+                              onChange={(e) =>
+                                updateAtt({ company: e.target.value })
+                              }
+                              placeholder={
+                                inheritedContractor || 'Company / subcontractor'
+                              }
+                              className="w-full h-8 px-2 rounded border border-slate-300"
+                            />
+                          </td>
                         <td className="p-1.5 text-center">
                           <input
                             type="checkbox"
@@ -368,7 +510,8 @@ export function ToolboxReportEditor({
                         </td>
                       </tr>
                     );
-                  })}
+                  })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -395,6 +538,14 @@ export function IncidentWairReportEditor({
   onPrint: () => void;
 }) {
   const [subTab, setSubTab] = useState<'form' | 'photos' | 'preview'>('form');
+  const inheritedPreparedBy =
+    project.reportDetails?.preparedBy !== undefined
+      ? project.reportDetails.preparedBy.trim()
+      : project.preparedBy?.trim() || '';
+  const inheritedCheckedBy = project.reportDetails?.checkedBy?.trim() || '';
+  const inheritedApprovedBy = project.reportDetails?.approvedBy?.trim() || '';
+  const inheritedSafetyOfficer =
+    project.reportDetails?.safetyOfficerBy?.trim() || '';
 
   const patch = (p: Partial<SafetyIncidentWairEntry>) =>
     onChange({ ...report, ...p, updatedAt: new Date().toISOString() });
@@ -511,6 +662,19 @@ export function IncidentWairReportEditor({
                   type="text"
                   value={report.reportNo}
                   onChange={(e) => patch({ reportNo: e.target.value })}
+                  placeholder="Leave blank to omit"
+                  className="w-full h-8 px-2.5 rounded border border-slate-300"
+                />
+              </label>
+              <label className="block">
+                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Revision
+                </span>
+                <input
+                  type="text"
+                  value={report.revision ?? ''}
+                  onChange={(e) => patch({ revision: e.target.value })}
+                  placeholder="Leave blank to omit"
                   className="w-full h-8 px-2.5 rounded border border-slate-300"
                 />
               </label>
@@ -568,6 +732,7 @@ export function IncidentWairReportEditor({
                   type="text"
                   value={report.time}
                   onChange={(e) => patch({ time: e.target.value })}
+                  placeholder="e.g. 09:30"
                   className="w-full h-8 px-2.5 rounded border border-slate-300"
                 />
               </label>
@@ -579,21 +744,11 @@ export function IncidentWairReportEditor({
                   type="text"
                   value={report.location}
                   onChange={(e) => patch({ location: e.target.value })}
+                  placeholder="Leave blank to omit"
                   className="w-full h-8 px-2.5 rounded border border-slate-300"
                 />
               </label>
-              <label className="block">
-                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Reported By
-                </span>
-                <input
-                  type="text"
-                  value={report.reportedBy}
-                  onChange={(e) => patch({ reportedBy: e.target.value })}
-                  className="w-full h-8 px-2.5 rounded border border-slate-300"
-                />
-              </label>
-              <label className="sm:col-span-2 lg:col-span-4 block">
+              <label className="sm:col-span-2 block">
                 <span className="block text-[11px] font-semibold text-slate-600 mb-1">
                   Title / Subject
                 </span>
@@ -605,6 +760,96 @@ export function IncidentWairReportEditor({
                   className="w-full h-8 px-2.5 rounded border border-slate-300"
                 />
               </label>
+              <label className="sm:col-span-2 block">
+                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Custom Report Title (Optional)
+                </span>
+                <input
+                  type="text"
+                  value={report.customTitle ?? ''}
+                  onChange={(e) => patch({ customTitle: e.target.value })}
+                  placeholder={`Leave blank for "${report.recordType.toUpperCase()} REPORT"`}
+                  className="w-full h-8 px-2.5 rounded border border-slate-300"
+                />
+              </label>
+            </div>
+
+            <div className="pt-2.5 border-t border-slate-100 space-y-2">
+              <p className="text-[11px] text-slate-500">
+                <span className="font-semibold text-slate-700">
+                  Optional Signatory Overrides
+                </span>{' '}
+                — leave blank to follow Project Info automatically.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <label className="block">
+                  <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Reported / Prepared By
+                  </span>
+                  <input
+                    type="text"
+                    value={report.reportedBy}
+                    onChange={(e) => patch({ reportedBy: e.target.value })}
+                    placeholder={
+                      inheritedPreparedBy
+                        ? `Inherits: ${inheritedPreparedBy}`
+                        : 'Leave blank to omit'
+                    }
+                    className="w-full h-8 px-2.5 rounded border border-slate-300"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Checked / Reviewed By
+                  </span>
+                  <input
+                    type="text"
+                    value={report.reviewedBy ?? ''}
+                    onChange={(e) => patch({ reviewedBy: e.target.value })}
+                    placeholder={
+                      inheritedCheckedBy
+                        ? `Inherits: ${inheritedCheckedBy}`
+                        : 'Leave blank to omit'
+                    }
+                    className="w-full h-8 px-2.5 rounded border border-slate-300"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Approved By
+                  </span>
+                  <input
+                    type="text"
+                    value={report.approvedBy ?? ''}
+                    onChange={(e) => patch({ approvedBy: e.target.value })}
+                    placeholder={
+                      inheritedApprovedBy
+                        ? `Inherits: ${inheritedApprovedBy}`
+                        : 'Leave blank to omit'
+                    }
+                    className="w-full h-8 px-2.5 rounded border border-slate-300"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Safety Officer
+                  </span>
+                  <input
+                    type="text"
+                    value={report.safetyOfficerBy ?? ''}
+                    onChange={(e) => patch({ safetyOfficerBy: e.target.value })}
+                    placeholder={
+                      inheritedSafetyOfficer
+                        ? `Inherits: ${inheritedSafetyOfficer}`
+                        : 'Leave blank to omit'
+                    }
+                    className="w-full h-8 px-2.5 rounded border border-slate-300"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
               <label className="sm:col-span-2 lg:col-span-4 block">
                 <span className="block text-[11px] font-semibold text-slate-600 mb-1">
                   Description / Observations
@@ -613,6 +858,7 @@ export function IncidentWairReportEditor({
                   rows={3}
                   value={report.description}
                   onChange={(e) => patch({ description: e.target.value })}
+                  placeholder="Leave blank to omit from print..."
                   className="w-full p-2 rounded border border-slate-300"
                 />
               </label>
@@ -624,6 +870,7 @@ export function IncidentWairReportEditor({
                   rows={2}
                   value={report.rootCause}
                   onChange={(e) => patch({ rootCause: e.target.value })}
+                  placeholder="Leave blank to omit from print..."
                   className="w-full p-2 rounded border border-slate-300"
                 />
               </label>
@@ -635,6 +882,19 @@ export function IncidentWairReportEditor({
                   rows={2}
                   value={report.immediateAction}
                   onChange={(e) => patch({ immediateAction: e.target.value })}
+                  placeholder="Leave blank to omit from print..."
+                  className="w-full p-2 rounded border border-slate-300"
+                />
+              </label>
+              <label className="sm:col-span-2 lg:col-span-4 block">
+                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  General Remarks / Notes
+                </span>
+                <textarea
+                  rows={2}
+                  value={report.remarks ?? ''}
+                  onChange={(e) => patch({ remarks: e.target.value })}
+                  placeholder="Optional compliance remarks or follow-up notes (leave blank to omit from print)..."
                   className="w-full p-2 rounded border border-slate-300"
                 />
               </label>
@@ -785,7 +1045,19 @@ export function IncidentWairReportEditor({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
-                  {report.correctiveActions.map((act) => {
+                  {report.correctiveActions.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={5}
+                        className="px-4 py-6 text-center text-slate-500"
+                      >
+                        No corrective actions logged yet. Click{' '}
+                        <strong>Add Action</strong> to add preventive or
+                        corrective tasks.
+                      </td>
+                    </tr>
+                  ) : (
+                    report.correctiveActions.map((act) => {
                     const updateAct = (
                       upd: Partial<SafetyCorrectiveActionRow>
                     ) =>
@@ -860,7 +1132,8 @@ export function IncidentWairReportEditor({
                         </td>
                       </tr>
                     );
-                  })}
+                  })
+                  )}
                 </tbody>
               </table>
             </div>

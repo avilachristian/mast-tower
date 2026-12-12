@@ -14,12 +14,14 @@ import {
   createEmptyShesReport,
   createEmptyToolboxReport,
   ensureSafetyData,
+  formatSafetyReportChipLabel,
 } from '@/entities/project/safetyReports';
 import type {
   MastProjectState,
   ReportDetailsSpec,
   SafetyOfficerWorkspaceData,
 } from '@/entities/project/types';
+import { useFeedbackStore } from '@/shared/state/feedbackStore';
 import { ProjectReportDetailsPanel } from '@/widgets/project-details/ProjectReportDetailsPanel';
 import { HiracReportEditor } from './HiracReportEditor';
 import { SafetyReportPrintModal } from './SafetyReportPrintModal';
@@ -59,6 +61,9 @@ export function SafetyOfficerReportsView({
     [project.safetyData]
   );
 
+  const requestConfirm = useFeedbackStore((s) => s.requestConfirm);
+  const pushToast = useFeedbackStore((s) => s.pushToast);
+
   const [activeTab, setActiveTab] = useState<SafetyModuleTab>(initialTab);
   const [selectedHiracId, setSelectedHiracId] = useState<string>(
     () => safetyData.hiracReports[0]?.id ?? ''
@@ -72,17 +77,15 @@ export function SafetyOfficerReportsView({
   const [selectedIncidentId, setSelectedIncidentId] = useState<string>(
     () => safetyData.incidentReports[0]?.id ?? ''
   );
-  const [printTarget, setPrintTarget] = useState<SafetyPrintReportTarget | null>(
-    null
-  );
+  const [printSelection, setPrintSelection] = useState<{
+    kind: SafetyPrintReportTarget['kind'];
+    id: string;
+  } | null>(null);
 
-  const defaultOfficer =
-    project.reportDetails?.safetyOfficerBy?.trim() ||
-    project.reportDetails?.preparedBy?.trim() ||
-    project.preparedBy ||
-    'Safety Officer';
   const defaultLocation =
-    project.reportDetails?.projectLocation?.trim() || project.location;
+    project.reportDetails?.projectLocation !== undefined
+      ? project.reportDetails.projectLocation.trim()
+      : project.location?.trim() || '';
 
   const activeHirac =
     safetyData.hiracReports.find((r) => r.id === selectedHiracId) ??
@@ -101,10 +104,27 @@ export function SafetyOfficerReportsView({
     safetyData.incidentReports[0] ??
     null;
 
+  const printTarget = useMemo<SafetyPrintReportTarget | null>(() => {
+    if (!printSelection) return null;
+    if (printSelection.kind === 'hirac') {
+      const r = safetyData.hiracReports.find((x) => x.id === printSelection.id);
+      return r ? { kind: 'hirac', report: r } : null;
+    }
+    if (printSelection.kind === 'shes') {
+      const r = safetyData.shesReports.find((x) => x.id === printSelection.id);
+      return r ? { kind: 'shes', report: r } : null;
+    }
+    if (printSelection.kind === 'tbm') {
+      const r = safetyData.toolboxReports.find((x) => x.id === printSelection.id);
+      return r ? { kind: 'tbm', report: r } : null;
+    }
+    const r = safetyData.incidentReports.find((x) => x.id === printSelection.id);
+    return r ? { kind: 'incident', report: r } : null;
+  }, [printSelection, safetyData]);
+
   const handleCreateHirac = (includeStarterRows: boolean) => {
     const entry = createEmptyHiracReport({
       index: safetyData.hiracReports.length + 1,
-      assessedBy: defaultOfficer,
       locationArea: defaultLocation,
       includeStarterRows,
     });
@@ -119,7 +139,6 @@ export function SafetyOfficerReportsView({
   const handleCreateShes = () => {
     const entry = createEmptyShesReport({
       index: safetyData.shesReports.length + 1,
-      preparedBy: defaultOfficer,
     });
     onUpdateSafetyData((curr) => ({
       ...curr,
@@ -132,7 +151,6 @@ export function SafetyOfficerReportsView({
   const handleCreateTbm = () => {
     const entry = createEmptyToolboxReport({
       index: safetyData.toolboxReports.length + 1,
-      conductedBy: defaultOfficer,
       location: defaultLocation,
     });
     onUpdateSafetyData((curr) => ({
@@ -146,7 +164,6 @@ export function SafetyOfficerReportsView({
   const handleCreateIncident = () => {
     const entry = createEmptyIncidentReport({
       index: safetyData.incidentReports.length + 1,
-      reportedBy: defaultOfficer,
       location: defaultLocation,
     });
     onUpdateSafetyData((curr) => ({
@@ -155,6 +172,25 @@ export function SafetyOfficerReportsView({
     }));
     setSelectedIncidentId(entry.id);
     setActiveTab('incidents');
+  };
+
+  const confirmAndDeleteReport = async (
+    label: string,
+    onConfirmed: () => void
+  ) => {
+    const ok = await requestConfirm({
+      tone: 'danger',
+      title: 'Delete Safety Report?',
+      message: `Permanently delete "${label}"? This action cannot be undone.`,
+      confirmLabel: 'Delete Report',
+    });
+    if (!ok) return;
+    onConfirmed();
+    pushToast({
+      tone: 'info',
+      title: 'Safety Report Deleted',
+      message: `"${label}" has been removed.`,
+    });
   };
 
   const navTabs: Array<{
@@ -281,9 +317,10 @@ export function SafetyOfficerReportsView({
           <ProjectReportDetailsPanel
             project={project}
             projectId={projectId}
+            mode="safety"
             defaultReportTitle="OCCUPATIONAL SAFETY & HEALTH (OSH) REPORT"
             reportKicker="Safety Officer · DOLE OSH Compliance"
-            description="Configure header logos, project information, and Safety Officer / Reviewer / Approver signatories printed on all HIRAC, SHES, TBM, and Incident/WAIR table reports."
+            description="Configure header logos, project information, and default signatories inherited across all HIRAC, SHES, Toolbox Meeting, and Incident/WAIR reports."
             onChange={onUpdateReportDetails}
           />
         </div>
@@ -306,7 +343,10 @@ export function SafetyOfficerReportsView({
                             : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
                         }`}
                       >
-                        {item.documentNo} · {item.assessmentDate}
+                        {formatSafetyReportChipLabel(
+                          [item.documentNo, item.assessmentDate],
+                          'HIRAC Report'
+                        )}
                       </button>
                     ))}
                   </div>
@@ -326,15 +366,22 @@ export function SafetyOfficerReportsView({
                       }))
                     }
                     onDelete={() =>
-                      onUpdateSafetyData((curr) => ({
-                        ...curr,
-                        hiracReports: curr.hiracReports.filter(
-                          (r) => r.id !== activeHirac.id
+                      void confirmAndDeleteReport(
+                        formatSafetyReportChipLabel(
+                          [activeHirac.documentNo, activeHirac.assessmentDate],
+                          'HIRAC Report'
                         ),
-                      }))
+                        () =>
+                          onUpdateSafetyData((curr) => ({
+                            ...curr,
+                            hiracReports: curr.hiracReports.filter(
+                              (r) => r.id !== activeHirac.id
+                            ),
+                          }))
+                      )
                     }
                     onPrint={() =>
-                      setPrintTarget({ kind: 'hirac', report: activeHirac })
+                      setPrintSelection({ kind: 'hirac', id: activeHirac.id })
                     }
                   />
                 ) : (
@@ -385,8 +432,15 @@ export function SafetyOfficerReportsView({
                             : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
                         }`}
                       >
-                        {item.reportNo} ({item.reportingPeriodType}) ·{' '}
-                        {item.periodStartDate}
+                        {formatSafetyReportChipLabel(
+                          [
+                            item.reportNo
+                              ? `${item.reportNo.trim()} (${item.reportingPeriodType})`
+                              : item.reportingPeriodType,
+                            item.periodStartDate,
+                          ],
+                          'SHES Report'
+                        )}
                       </button>
                     ))}
                   </div>
@@ -406,15 +460,22 @@ export function SafetyOfficerReportsView({
                       }))
                     }
                     onDelete={() =>
-                      onUpdateSafetyData((curr) => ({
-                        ...curr,
-                        shesReports: curr.shesReports.filter(
-                          (r) => r.id !== activeShes.id
+                      void confirmAndDeleteReport(
+                        formatSafetyReportChipLabel(
+                          [activeShes.reportNo, activeShes.periodStartDate],
+                          'SHES Report'
                         ),
-                      }))
+                        () =>
+                          onUpdateSafetyData((curr) => ({
+                            ...curr,
+                            shesReports: curr.shesReports.filter(
+                              (r) => r.id !== activeShes.id
+                            ),
+                          }))
+                      )
                     }
                     onPrint={() =>
-                      setPrintTarget({ kind: 'shes', report: activeShes })
+                      setPrintSelection({ kind: 'shes', id: activeShes.id })
                     }
                   />
                 ) : (
@@ -456,7 +517,10 @@ export function SafetyOfficerReportsView({
                             : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
                         }`}
                       >
-                        {item.tbmNo} · {item.date}
+                        {formatSafetyReportChipLabel(
+                          [item.tbmNo, item.date],
+                          'Toolbox Meeting'
+                        )}
                       </button>
                     ))}
                   </div>
@@ -476,15 +540,22 @@ export function SafetyOfficerReportsView({
                       }))
                     }
                     onDelete={() =>
-                      onUpdateSafetyData((curr) => ({
-                        ...curr,
-                        toolboxReports: curr.toolboxReports.filter(
-                          (r) => r.id !== activeTbm.id
+                      void confirmAndDeleteReport(
+                        formatSafetyReportChipLabel(
+                          [activeTbm.tbmNo, activeTbm.date],
+                          'Toolbox Meeting'
                         ),
-                      }))
+                        () =>
+                          onUpdateSafetyData((curr) => ({
+                            ...curr,
+                            toolboxReports: curr.toolboxReports.filter(
+                              (r) => r.id !== activeTbm.id
+                            ),
+                          }))
+                      )
                     }
                     onPrint={() =>
-                      setPrintTarget({ kind: 'tbm', report: activeTbm })
+                      setPrintSelection({ kind: 'tbm', id: activeTbm.id })
                     }
                   />
                 ) : (
@@ -526,7 +597,15 @@ export function SafetyOfficerReportsView({
                             : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300'
                         }`}
                       >
-                        {item.reportNo} · {item.recordType} ({item.date})
+                        {formatSafetyReportChipLabel(
+                          [
+                            item.reportNo,
+                            item.date
+                              ? `${item.recordType} (${item.date})`
+                              : item.recordType,
+                          ],
+                          item.recordType
+                        )}
                       </button>
                     ))}
                   </div>
@@ -546,17 +625,24 @@ export function SafetyOfficerReportsView({
                       }))
                     }
                     onDelete={() =>
-                      onUpdateSafetyData((curr) => ({
-                        ...curr,
-                        incidentReports: curr.incidentReports.filter(
-                          (r) => r.id !== activeIncident.id
+                      void confirmAndDeleteReport(
+                        formatSafetyReportChipLabel(
+                          [activeIncident.reportNo, activeIncident.recordType],
+                          activeIncident.recordType
                         ),
-                      }))
+                        () =>
+                          onUpdateSafetyData((curr) => ({
+                            ...curr,
+                            incidentReports: curr.incidentReports.filter(
+                              (r) => r.id !== activeIncident.id
+                            ),
+                          }))
+                      )
                     }
                     onPrint={() =>
-                      setPrintTarget({
+                      setPrintSelection({
                         kind: 'incident',
-                        report: activeIncident,
+                        id: activeIncident.id,
                       })
                     }
                   />
@@ -588,7 +674,7 @@ export function SafetyOfficerReportsView({
 
       <SafetyReportPrintModal
         open={Boolean(printTarget)}
-        onClose={() => setPrintTarget(null)}
+        onClose={() => setPrintSelection(null)}
         project={project}
         target={printTarget}
       />

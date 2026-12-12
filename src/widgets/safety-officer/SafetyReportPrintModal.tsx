@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Camera } from 'lucide-react';
+import {
+  formatSafetyPrintLabel,
+  resolveSafetyReportPrintDetails,
+} from '@/entities/project/safetyReports';
 import type { MastProjectState } from '@/entities/project/types';
 import {
   PrintModalHeader,
@@ -47,15 +51,12 @@ export function SafetyReportPrintModal({
 
   if (!open || !target) return null;
 
-  const projectTitle =
-    project.reportDetails?.projectName?.trim() || project.projectName;
-  const labelMap: Record<SafetyPrintReportTarget['kind'], string> = {
-    hirac: `HIRAC (${target.kind === 'hirac' ? target.report.documentNo : ''})`,
-    shes: `SHES Report (${target.kind === 'shes' ? target.report.reportNo : ''})`,
-    tbm: `Toolbox Meeting (${target.kind === 'tbm' ? target.report.tbmNo : ''})`,
-    incident: `${target.kind === 'incident' ? target.report.recordType : 'Incident'} (${target.kind === 'incident' ? target.report.reportNo : ''})`,
-  };
-  const docTitle = `${projectTitle} - ${labelMap[target.kind]}`;
+  const resolved = resolveSafetyReportPrintDetails(project, target);
+  const projectTitle = resolved.reportDetails.projectName?.trim() || '';
+  const reportLabel = formatSafetyPrintLabel(target);
+  const docTitle = projectTitle
+    ? `${projectTitle} - ${reportLabel}`
+    : reportLabel;
 
   return createPortal(
     <div
@@ -66,9 +67,15 @@ export function SafetyReportPrintModal({
         className={`report-modal-dialog bg-white w-full ${dialogMaxWidthClass} rounded-xl shadow-2xl border border-slate-300 overflow-hidden my-2 print:my-0 print:max-w-none print:rounded-none print:shadow-none print:border-none`}
         onClick={(e) => e.stopPropagation()}
       >
-        <ReportSignoffOverrideProvider project={project} enabled>
+        <ReportSignoffOverrideProvider
+          key={`${target.kind}-${target.report.id}`}
+          project={project}
+          enabled
+          defaults={resolved.signoffDefaults}
+          defaultIncludeSafetyOfficer={resolved.includeSafetyOfficerByDefault}
+        >
           <PrintModalHeader
-            title={`${labelMap[target.kind]} — Print / Save PDF`}
+            title={`${reportLabel} — Print / Save PDF`}
             subtitle="DOLE OSH Table Format · Adjust Landscape or Portrait in your browser print dialog"
             titleExtra={
               <label className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer select-none">

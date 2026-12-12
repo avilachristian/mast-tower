@@ -151,11 +151,78 @@ export function computeHiracSummary(rows: HiracHazardRow[]): HiracSummaryMetrics
 export function computePpeCompliancePct(
   totalInspected: number,
   goodCount: number
-): number {
+): number | null {
   const inspected = Math.max(0, Number(totalInspected) || 0);
-  if (inspected === 0) return 100;
+  if (inspected === 0) return null;
   const good = Math.max(0, Math.min(inspected, Number(goodCount) || 0));
   return Math.round((good / inspected) * 1000) / 10;
+}
+
+export function formatPpeCompliancePct(pct: number | null): string {
+  return pct === null ? '—' : `${pct}%`;
+}
+
+export function getValidHiracRows(rows: HiracHazardRow[] | undefined): HiracHazardRow[] {
+  return (rows ?? []).filter(
+    (r) => r.workActivity.trim().length > 0 || r.hazardDescription.trim().length > 0
+  );
+}
+
+export function getValidShesToolboxRows(
+  rows: ShesToolboxRow[] | undefined
+): ShesToolboxRow[] {
+  return (rows ?? []).filter(
+    (row) => row.topic.trim().length > 0 || (Number(row.attendeesCount) || 0) > 0
+  );
+}
+
+export function getValidShesPpeRows(rows: ShesPpeRow[] | undefined): ShesPpeRow[] {
+  return (rows ?? []).filter((row) => Math.max(0, Number(row.totalInspected) || 0) > 0);
+}
+
+export function getValidShesHazardRows(
+  rows: ShesHazardLogRow[] | undefined
+): ShesHazardLogRow[] {
+  return (rows ?? []).filter(
+    (row) => row.observation.trim().length > 0 || row.areaLocation.trim().length > 0
+  );
+}
+
+export function getValidShesWairRows(rows: ShesWairRow[] | undefined): ShesWairRow[] {
+  return (rows ?? []).filter((row) => {
+    const incidentNo = row.incidentNo.trim();
+    const isNilPlaceholder =
+      row.classification === 'Nil / Zero Incident' &&
+      (!incidentNo || incidentNo.toUpperCase() === 'NIL') &&
+      !row.involvedPerson.trim() &&
+      !row.natureOfInjury.trim() &&
+      !row.rootCause.trim();
+    if (isNilPlaceholder) return false;
+    const hasContent =
+      incidentNo.length > 0 ||
+      row.involvedPerson.trim().length > 0 ||
+      row.natureOfInjury.trim().length > 0 ||
+      row.rootCause.trim().length > 0;
+    return hasContent;
+  });
+}
+
+export function getValidIncidentPersons(
+  rows: SafetyInvolvedPersonRow[] | undefined
+): SafetyInvolvedPersonRow[] {
+  return (rows ?? []).filter(
+    (p) =>
+      p.name.trim().length > 0 ||
+      p.role.trim().length > 0 ||
+      p.injuryOrInvolvement.trim().length > 0 ||
+      p.medicalAction.trim().length > 0
+  );
+}
+
+export function getValidIncidentActions(
+  rows: SafetyCorrectiveActionRow[] | undefined
+): SafetyCorrectiveActionRow[] {
+  return (rows ?? []).filter((a) => a.action.trim().length > 0);
 }
 
 export interface ShesSummaryMetrics {
@@ -164,7 +231,8 @@ export interface ShesSummaryMetrics {
   totalPpeInspected: number;
   totalPpeGood: number;
   totalPpeDamaged: number;
-  overallPpeCompliancePct: number;
+  inspectedPpeCategoriesCount: number;
+  overallPpeCompliancePct: number | null;
   totalHazardsLogged: number;
   openHazardsCount: number;
   closedHazardsCount: number;
@@ -173,17 +241,13 @@ export interface ShesSummaryMetrics {
 }
 
 export function computeShesSummary(report: ShesReportEntry): ShesSummaryMetrics {
-  const validTbm = (report.toolboxMeetings ?? []).filter(
-    (row) => row.topic.trim().length > 0 || (Number(row.attendeesCount) || 0) > 0
-  );
+  const validTbm = getValidShesToolboxRows(report.toolboxMeetings);
   const totalTbmAttendees = validTbm.reduce(
     (sum, row) => sum + Math.max(0, Number(row.attendeesCount) || 0),
     0
   );
 
-  const validPpe = (report.ppeInspections ?? []).filter(
-    (row) => row.ppeType.trim().length > 0 || (Number(row.totalInspected) || 0) > 0
-  );
+  const validPpe = getValidShesPpeRows(report.ppeInspections);
   const totalPpeInspected = validPpe.reduce(
     (sum, row) => sum + Math.max(0, Number(row.totalInspected) || 0),
     0
@@ -197,13 +261,11 @@ export function computeShesSummary(report: ShesReportEntry): ShesSummaryMetrics 
     0
   );
 
-  const validHazards = (report.ehsHazards ?? []).filter(
-    (row) => row.observation.trim().length > 0 || row.areaLocation.trim().length > 0
-  );
+  const validHazards = getValidShesHazardRows(report.ehsHazards);
   const closedHazardsCount = validHazards.filter((h) => h.status === 'Closed').length;
   const openHazardsCount = validHazards.length - closedHazardsCount;
 
-  const wairRecordableCount = (report.wairSummary ?? []).filter(
+  const wairRecordableCount = getValidShesWairRows(report.wairSummary).filter(
     (row) =>
       row.classification !== 'Nil / Zero Incident' &&
       (row.involvedPerson.trim().length > 0 || row.natureOfInjury.trim().length > 0)
@@ -222,6 +284,7 @@ export function computeShesSummary(report: ShesReportEntry): ShesSummaryMetrics 
     totalPpeInspected,
     totalPpeGood,
     totalPpeDamaged,
+    inspectedPpeCategoriesCount: validPpe.length,
     overallPpeCompliancePct: computePpeCompliancePct(totalPpeInspected, totalPpeGood),
     totalHazardsLogged: validHazards.length,
     openHazardsCount,
@@ -231,12 +294,360 @@ export function computeShesSummary(report: ShesReportEntry): ShesSummaryMetrics 
   };
 }
 
+export type SafetyReportPrintTarget =
+  | { kind: 'hirac'; report: HiracReportEntry }
+  | { kind: 'shes'; report: ShesReportEntry }
+  | { kind: 'tbm'; report: ToolboxMeetingReportEntry }
+  | { kind: 'incident'; report: SafetyIncidentWairEntry };
+
+function normalizeLegacySafetyAuthor(
+  rawOverride: string | undefined,
+  projectPreparedBy: string
+): string {
+  const trimmed = rawOverride?.trim() ?? '';
+  if (!trimmed) return '';
+  // Treat legacy placeholder "Safety Officer" as inheriting Project Info when a real name is configured
+  if (
+    trimmed.toLowerCase() === 'safety officer' &&
+    projectPreparedBy &&
+    projectPreparedBy.toLowerCase() !== 'safety officer'
+  ) {
+    return '';
+  }
+  return trimmed;
+}
+
+function matchSignatureByName(
+  resolvedName: string,
+  baseName: string,
+  baseSignature?: string
+): string | undefined {
+  const sig = baseSignature?.trim();
+  if (!sig) return undefined;
+  const cleanResolved = resolvedName.trim();
+  const cleanBase = baseName.trim();
+  if (!cleanResolved) return undefined;
+  return cleanBase && cleanResolved.toLowerCase() === cleanBase.toLowerCase()
+    ? sig
+    : undefined;
+}
+
+export interface ResolvedSafetyReportPrintDetails {
+  reportDetails: NonNullable<MastProjectState['reportDetails']>;
+  resolvedTitle: string;
+  resolvedPreparedBy: string;
+  resolvedSafetyOfficerBy: string;
+  includeSafetyOfficerByDefault: boolean;
+  signoffDefaults: {
+    preparedBy: string;
+    preparedTitle: string;
+    preparedSignatureUrl?: string;
+    checkedBy: string;
+    checkedTitle: string;
+    checkedSignatureUrl?: string;
+    approvedBy: string;
+    approvedTitle: string;
+    approvedSignatureUrl?: string;
+    safetyOfficerBy: string;
+    safetyOfficerSignatureUrl?: string;
+  };
+}
+
+export function resolveSafetyReportPrintDetails(
+  project: Pick<
+    MastProjectState,
+    'projectType' | 'projectName' | 'location' | 'contractor' | 'preparedBy' | 'lastUpdated' | 'reportDetails'
+  >,
+  target: SafetyReportPrintTarget
+): ResolvedSafetyReportPrintDetails {
+  const base = project.reportDetails ?? {};
+
+  const projectName =
+    base.projectName !== undefined
+      ? base.projectName.trim()
+      : project.projectName?.trim() || '';
+  const projectLocation =
+    base.projectLocation !== undefined
+      ? base.projectLocation.trim()
+      : project.location?.trim() || '';
+  const contractor =
+    base.contractor !== undefined
+      ? base.contractor.trim()
+      : project.contractor?.trim() || '';
+  const basePreparedBy =
+    base.preparedBy !== undefined
+      ? base.preparedBy.trim()
+      : project.preparedBy?.trim() || '';
+  const baseCheckedBy = base.checkedBy?.trim() || '';
+  const baseApprovedBy = base.approvedBy?.trim() || '';
+  const baseSafetyOfficerBy = base.safetyOfficerBy?.trim() || '';
+
+  let defaultTitle = '';
+  let customTitle = '';
+  let reportDate = '';
+  let referenceNo = '';
+  let revision = '';
+  let notes = '';
+  let rawPreparedOverride: string | undefined;
+  let rawCheckedOverride: string | undefined;
+  let rawApprovedOverride: string | undefined;
+  let rawSafetyOfficerOverride: string | undefined;
+
+  if (target.kind === 'hirac') {
+    defaultTitle = 'HAZARD IDENTIFICATION, RISK ASSESSMENT & CONTROL (HIRAC)';
+    customTitle = target.report.customTitle?.trim() || '';
+    reportDate = target.report.assessmentDate?.trim() || '';
+    referenceNo = target.report.documentNo?.trim() || '';
+    revision = target.report.revision?.trim() || '';
+    notes = target.report.notes?.trim() || '';
+    rawPreparedOverride = target.report.assessedBy;
+    rawCheckedOverride = target.report.reviewedBy;
+    rawApprovedOverride = target.report.approvedBy;
+    rawSafetyOfficerOverride = target.report.safetyOfficerBy;
+  } else if (target.kind === 'shes') {
+    defaultTitle = 'SAFETY, HEALTH & ENVIRONMENT SUMMARY (SHES) REPORT';
+    customTitle = target.report.customTitle?.trim() || '';
+    reportDate =
+      target.report.periodEndDate?.trim() ||
+      target.report.periodStartDate?.trim() ||
+      '';
+    referenceNo = target.report.reportNo?.trim() || '';
+    revision = target.report.revision?.trim() || '';
+    notes = target.report.remarks?.trim() || '';
+    rawPreparedOverride = target.report.preparedBy;
+    rawCheckedOverride = target.report.reviewedBy;
+    rawApprovedOverride = target.report.approvedBy;
+    rawSafetyOfficerOverride = target.report.safetyOfficerBy;
+  } else if (target.kind === 'tbm') {
+    defaultTitle = 'TOOLBOX MEETING (TBM) & SAFETY BRIEFING RECORD';
+    customTitle = target.report.customTitle?.trim() || '';
+    reportDate = target.report.date?.trim() || '';
+    referenceNo = target.report.tbmNo?.trim() || '';
+    revision = target.report.revision?.trim() || '';
+    notes = target.report.remarks?.trim() || '';
+    rawPreparedOverride = target.report.conductedBy;
+    rawCheckedOverride = target.report.reviewedBy;
+    rawApprovedOverride = target.report.approvedBy;
+    rawSafetyOfficerOverride = target.report.safetyOfficerBy;
+  } else {
+    defaultTitle = `${target.report.recordType.toUpperCase()} REPORT`;
+    customTitle = target.report.customTitle?.trim() || '';
+    reportDate = target.report.date?.trim() || '';
+    referenceNo = target.report.reportNo?.trim() || '';
+    revision = target.report.revision?.trim() || '';
+    notes = target.report.remarks?.trim() || '';
+    rawPreparedOverride = target.report.reportedBy;
+    rawCheckedOverride = target.report.reviewedBy;
+    rawApprovedOverride = target.report.approvedBy;
+    rawSafetyOfficerOverride = target.report.safetyOfficerBy;
+  }
+
+  const preparedOverride = normalizeLegacySafetyAuthor(
+    rawPreparedOverride,
+    basePreparedBy
+  );
+  const resolvedPreparedBy = preparedOverride || basePreparedBy;
+  const resolvedCheckedBy = rawCheckedOverride?.trim() || baseCheckedBy;
+  const resolvedApprovedBy = rawApprovedOverride?.trim() || baseApprovedBy;
+  const resolvedSafetyOfficerBy =
+    rawSafetyOfficerOverride?.trim() || baseSafetyOfficerBy;
+
+  const isDuplicateSafetyOfficer =
+    Boolean(resolvedPreparedBy && resolvedSafetyOfficerBy) &&
+    resolvedPreparedBy.toLowerCase() === resolvedSafetyOfficerBy.toLowerCase();
+
+  const matchedSafetyOfficerSig = matchSignatureByName(
+    resolvedSafetyOfficerBy,
+    baseSafetyOfficerBy,
+    base.safetyOfficerSignatureUrl
+  );
+  const matchedPreparedSig =
+    matchSignatureByName(
+      resolvedPreparedBy,
+      basePreparedBy,
+      base.preparedSignatureUrl
+    ) ||
+    (isDuplicateSafetyOfficer ? matchedSafetyOfficerSig : undefined);
+  const matchedCheckedSig = matchSignatureByName(
+    resolvedCheckedBy,
+    baseCheckedBy,
+    base.checkedSignatureUrl
+  );
+  const matchedApprovedSig = matchSignatureByName(
+    resolvedApprovedBy,
+    baseApprovedBy,
+    base.approvedSignatureUrl
+  );
+
+  const resolvedPreparedTitle =
+    resolvedPreparedBy &&
+    basePreparedBy &&
+    resolvedPreparedBy.toLowerCase() === basePreparedBy.toLowerCase()
+      ? base.preparedTitle?.trim() || ''
+      : !preparedOverride
+        ? base.preparedTitle?.trim() || ''
+        : '';
+  const resolvedCheckedTitle =
+    resolvedCheckedBy &&
+    baseCheckedBy &&
+    resolvedCheckedBy.toLowerCase() === baseCheckedBy.toLowerCase()
+      ? base.checkedTitle?.trim() || ''
+      : '';
+  const resolvedApprovedTitle =
+    resolvedApprovedBy &&
+    baseApprovedBy &&
+    resolvedApprovedBy.toLowerCase() === baseApprovedBy.toLowerCase()
+      ? base.approvedTitle?.trim() || ''
+      : '';
+
+  const includeSafetyOfficerByDefault =
+    Boolean(resolvedSafetyOfficerBy) && !isDuplicateSafetyOfficer;
+
+  const resolvedTitle = customTitle || defaultTitle;
+
+  const reportDetails: NonNullable<MastProjectState['reportDetails']> = {
+    ...base,
+    projectName,
+    projectLocation,
+    contractor,
+    documentTitle: customTitle,
+    referenceNo,
+    revision,
+    reportDate,
+    preparedBy: resolvedPreparedBy,
+    preparedTitle: resolvedPreparedTitle,
+    preparedSignatureUrl: matchedPreparedSig,
+    checkedBy: resolvedCheckedBy,
+    checkedTitle: resolvedCheckedTitle,
+    checkedSignatureUrl: matchedCheckedSig,
+    approvedBy: resolvedApprovedBy,
+    approvedTitle: resolvedApprovedTitle,
+    approvedSignatureUrl: matchedApprovedSig,
+    safetyOfficerBy: resolvedSafetyOfficerBy,
+    safetyOfficerSignatureUrl: matchedSafetyOfficerSig,
+    notes,
+  };
+
+  return {
+    reportDetails,
+    resolvedTitle,
+    resolvedPreparedBy,
+    resolvedSafetyOfficerBy,
+    includeSafetyOfficerByDefault,
+    signoffDefaults: {
+      preparedBy: resolvedPreparedBy,
+      preparedTitle: resolvedPreparedTitle,
+      preparedSignatureUrl: matchedPreparedSig,
+      checkedBy: resolvedCheckedBy,
+      checkedTitle: resolvedCheckedTitle,
+      checkedSignatureUrl: matchedCheckedSig,
+      approvedBy: resolvedApprovedBy,
+      approvedTitle: resolvedApprovedTitle,
+      approvedSignatureUrl: matchedApprovedSig,
+      safetyOfficerBy: resolvedSafetyOfficerBy,
+      safetyOfficerSignatureUrl: matchedSafetyOfficerSig,
+    },
+  };
+}
+
+export function buildHiracSubtitle(
+  report: Pick<HiracReportEntry, 'workScope' | 'locationArea'>
+): string {
+  const parts: string[] = [];
+  const scope = report.workScope?.trim();
+  const area = report.locationArea?.trim();
+  if (scope) parts.push(`Work Scope: ${scope}`);
+  if (area) parts.push(`Area: ${area}`);
+  return parts.join(' · ');
+}
+
+export function buildShesSubtitle(
+  report: Pick<ShesReportEntry, 'periodStartDate' | 'periodEndDate'>,
+  formatDate: (iso: string) => string
+): string {
+  const start = report.periodStartDate?.trim();
+  const end = report.periodEndDate?.trim();
+  if (start && end) {
+    return start === end
+      ? `Reporting Date: ${formatDate(start)}`
+      : `Reporting Period: ${formatDate(start)} to ${formatDate(end)}`;
+  }
+  if (start) return `Reporting Period: From ${formatDate(start)}`;
+  if (end) return `Reporting Period: Through ${formatDate(end)}`;
+  return '';
+}
+
+export function buildTbmSubtitle(
+  report: Pick<ToolboxMeetingReportEntry, 'date' | 'timeStart' | 'timeEnd' | 'location'>,
+  formatDate: (iso: string) => string
+): string {
+  const parts: string[] = [];
+  const dateStr = report.date?.trim() ? formatDate(report.date.trim()) : '';
+  const start = report.timeStart?.trim() || '';
+  const end = report.timeEnd?.trim() || '';
+  const timeRange =
+    start && end ? `${start} – ${end}` : start || end;
+  if (dateStr && timeRange) {
+    parts.push(`${dateStr} (${timeRange})`);
+  } else if (dateStr) {
+    parts.push(dateStr);
+  } else if (timeRange) {
+    parts.push(timeRange);
+  }
+  const loc = report.location?.trim();
+  if (loc) parts.push(loc);
+  return parts.join(' · ');
+}
+
+export function buildIncidentSubtitle(
+  report: Pick<SafetyIncidentWairEntry, 'title' | 'recordType' | 'location'>
+): string {
+  const title = report.title?.trim();
+  if (title) return title;
+  const loc = report.location?.trim();
+  if (loc) return `${report.recordType} — ${loc}`;
+  return '';
+}
+
+export function formatSafetyReportChipLabel(
+  parts: Array<string | undefined | null>,
+  fallback: string
+): string {
+  const clean = parts.map((p) => p?.trim() || '').filter(Boolean);
+  return clean.length > 0 ? clean.join(' · ') : fallback;
+}
+
+export function formatSafetyPrintLabel(target: SafetyReportPrintTarget): string {
+  if (target.kind === 'hirac') {
+    const custom = target.report.customTitle?.trim();
+    const base = custom || 'HIRAC';
+    const ref = target.report.documentNo?.trim();
+    return ref ? `${base} (${ref})` : base;
+  }
+  if (target.kind === 'shes') {
+    const custom = target.report.customTitle?.trim();
+    const base = custom || 'SHES Report';
+    const ref = target.report.reportNo?.trim();
+    return ref ? `${base} (${ref})` : base;
+  }
+  if (target.kind === 'tbm') {
+    const custom = target.report.customTitle?.trim();
+    const base = custom || 'Toolbox Meeting';
+    const ref = target.report.tbmNo?.trim();
+    return ref ? `${base} (${ref})` : base;
+  }
+  const custom = target.report.customTitle?.trim();
+  const base = custom || target.report.recordType;
+  const ref = target.report.reportNo?.trim();
+  return ref ? `${base} (${ref})` : base;
+}
+
 export function createEmptySafetyPhoto(date?: string): SafetyReportPhotoItem {
   return {
     id: makeId('sph'),
     caption: '',
     location: '',
-    date: date || defaultIsoDate(),
+    date: date ?? '',
     remarks: '',
     photoDataUrl: undefined,
     photoName: undefined,
@@ -259,8 +670,8 @@ export function createEmptyHiracRow(
     proposedControls: '',
     residualLikelihood: 1,
     residualSeverity: 2,
-    personInCharge: 'Safety Officer / Site Foreman',
-    targetDate: defaultIsoDate(),
+    personInCharge: '',
+    targetDate: '',
     status: 'Open',
     ...overrides,
   };
@@ -383,16 +794,17 @@ export function createEmptyHiracReport(options?: {
   const seq = String(options?.index ?? 1).padStart(3, '0');
   return {
     id: makeId('hirac'),
+    customTitle: '',
     documentNo: `OSH-HIRAC-${seq}`,
-    revision: 'Rev 0',
+    revision: '',
     assessmentDate: today,
-    workScope: 'Site Construction & Civil/Erection Operations',
-    locationArea: options?.locationArea || 'Project Site',
-    assessedBy: options?.assessedBy || 'Safety Officer',
+    workScope: '',
+    locationArea: options?.locationArea?.trim() ?? '',
+    assessedBy: options?.assessedBy?.trim() ?? '',
     reviewedBy: '',
     approvedBy: '',
-    notes:
-      'All identified High/Extreme risks require signed Permit-to-Work (PTW) and engineering controls verified prior to activity start.',
+    safetyOfficerBy: '',
+    notes: '',
     showResidualRiskOnPrint: true,
     showPhotosOnPrint: true,
     rows: options?.includeStarterRows
@@ -412,7 +824,7 @@ export function buildDefaultShesPpeRows(): ShesPpeRow[] {
       totalInspected: 0,
       goodCount: 0,
       damagedCount: 0,
-      actionTaken: 'Verified chin strap & shell integrity',
+      actionTaken: '',
     },
     {
       id: makeId('ppe'),
@@ -420,7 +832,7 @@ export function buildDefaultShesPpeRows(): ShesPpeRow[] {
       totalInspected: 0,
       goodCount: 0,
       damagedCount: 0,
-      actionTaken: 'Checked sole grip & toe cap',
+      actionTaken: '',
     },
     {
       id: makeId('ppe'),
@@ -428,7 +840,7 @@ export function buildDefaultShesPpeRows(): ShesPpeRow[] {
       totalInspected: 0,
       goodCount: 0,
       damagedCount: 0,
-      actionTaken: 'Checked reflective strips',
+      actionTaken: '',
     },
     {
       id: makeId('ppe'),
@@ -436,7 +848,7 @@ export function buildDefaultShesPpeRows(): ShesPpeRow[] {
       totalInspected: 0,
       goodCount: 0,
       damagedCount: 0,
-      actionTaken: 'Inspected webbing, D-ring & snap hooks',
+      actionTaken: '',
     },
     {
       id: makeId('ppe'),
@@ -444,7 +856,7 @@ export function buildDefaultShesPpeRows(): ShesPpeRow[] {
       totalInspected: 0,
       goodCount: 0,
       damagedCount: 0,
-      actionTaken: 'Issued replacements as needed',
+      actionTaken: '',
     },
   ];
 }
@@ -455,12 +867,12 @@ export function createEmptyShesToolboxRow(
 ): ShesToolboxRow {
   return {
     id: makeId('stbm'),
-    date: date || defaultIsoDate(),
-    time: '07:30',
-    tradeOrCrew: 'All Site Crew',
+    date: date ?? defaultIsoDate(),
+    time: '',
+    tradeOrCrew: '',
     topic: '',
     attendeesCount: 0,
-    conductedBy: conductedBy || 'Safety Officer',
+    conductedBy: conductedBy?.trim() ?? '',
   };
 }
 
@@ -483,8 +895,8 @@ export function createEmptyShesHazardRow(date?: string): ShesHazardLogRow {
     category: 'Unsafe Condition',
     riskLevel: 'Medium',
     correctiveAction: '',
-    personResponsible: 'Site Foreman',
-    targetDate: date || defaultIsoDate(),
+    personResponsible: '',
+    targetDate: date ?? '',
     status: 'Open',
   };
 }
@@ -492,13 +904,13 @@ export function createEmptyShesHazardRow(date?: string): ShesHazardLogRow {
 export function createEmptyShesWairRow(date?: string): ShesWairRow {
   return {
     id: makeId('swair'),
-    incidentNo: 'NIL',
-    dateTime: date || defaultIsoDate(),
-    involvedPerson: 'None (Zero Incident)',
-    natureOfInjury: 'None',
-    classification: 'Nil / Zero Incident',
-    rootCause: 'N/A',
-    doleErsStatus: 'Not Applicable',
+    incidentNo: '',
+    dateTime: date ?? defaultIsoDate(),
+    involvedPerson: '',
+    natureOfInjury: '',
+    classification: 'Near Miss',
+    rootCause: '',
+    doleErsStatus: 'Pending Filing',
   };
 }
 
@@ -509,14 +921,18 @@ export function createEmptyShesReport(options?: {
   const today = defaultIsoDate();
   const now = new Date().toISOString();
   const seq = String(options?.index ?? 1).padStart(3, '0');
-  const officer = options?.preparedBy || 'Safety Officer';
   return {
     id: makeId('shes'),
+    customTitle: '',
     reportNo: `OSH-SHES-${seq}`,
+    revision: '',
     reportingPeriodType: 'Weekly',
     periodStartDate: today,
     periodEndDate: today,
-    preparedBy: officer,
+    preparedBy: options?.preparedBy?.trim() ?? '',
+    reviewedBy: '',
+    approvedBy: '',
+    safetyOfficerBy: '',
     manpowerCount: 0,
     manHoursPeriod: 0,
     cumulativeSafeManHours: 0,
@@ -525,12 +941,11 @@ export function createEmptyShesReport(options?: {
     firstAidCount: 0,
     medicalTreatmentCount: 0,
     propertyDamageCount: 0,
-    toolboxMeetings: [createEmptyShesToolboxRow(today, officer)],
+    toolboxMeetings: [],
     ppeInspections: buildDefaultShesPpeRows(),
     ehsHazards: [],
-    wairSummary: [createEmptyShesWairRow(today)],
-    remarks:
-      'Daily pre-shift toolbox meetings, PPE compliance verification, and site housekeeping inspections conducted in compliance with RA 11058 / DOLE DO 198-18.',
+    wairSummary: [],
+    remarks: '',
     showPhotosOnPrint: true,
     photos: [],
     createdAt: now,
@@ -542,7 +957,7 @@ export function createEmptyToolboxAttendee(): ToolboxAttendeeRow {
   return {
     id: makeId('att'),
     name: '',
-    designation: 'Worker',
+    designation: '',
     company: '',
     ppeVerified: true,
     remarks: '',
@@ -559,20 +974,21 @@ export function createEmptyToolboxReport(options?: {
   const seq = String(options?.index ?? 1).padStart(3, '0');
   return {
     id: makeId('tbm'),
+    customTitle: '',
     tbmNo: `OSH-TBM-${seq}`,
+    revision: '',
     date: today,
-    timeStart: '07:30',
-    timeEnd: '07:45',
-    location: options?.location || 'Site Assembly Area',
-    tradeOrCrew: 'Civil / Construction Crew',
-    topic: 'Mandatory PPE, Excavation Barricades & Safe Lifting Practices',
-    conductedBy: options?.conductedBy || 'Safety Officer',
-    safetyReminders: [
-      'Inspect all PPE (hard hat, safety shoes, harness, gloves) before starting shift.',
-      'Maintain safe clearance around active excavation pits and suspended loads.',
-      'Report any near-miss, unsafe act, or damaged tool immediately to the Safety Officer.',
-    ],
-    attendees: [createEmptyToolboxAttendee()],
+    timeStart: '',
+    timeEnd: '',
+    location: options?.location?.trim() ?? '',
+    tradeOrCrew: '',
+    topic: '',
+    conductedBy: options?.conductedBy?.trim() ?? '',
+    reviewedBy: '',
+    approvedBy: '',
+    safetyOfficerBy: '',
+    safetyReminders: [],
+    attendees: [],
     remarks: '',
     showPhotosOnPrint: true,
     photos: [],
@@ -597,8 +1013,8 @@ export function createEmptyCorrectiveAction(
   return {
     id: makeId('cap'),
     action: '',
-    responsible: 'Site Foreman',
-    targetDate: date || defaultIsoDate(),
+    responsible: '',
+    targetDate: date ?? '',
     status: 'Open',
   };
 }
@@ -614,20 +1030,25 @@ export function createEmptyIncidentReport(options?: {
   const seq = String(options?.index ?? 1).padStart(3, '0');
   return {
     id: makeId('inc'),
+    customTitle: '',
     reportNo: `OSH-IR-${seq}`,
+    revision: '',
     recordType: options?.recordType || 'Site Safety Inspection',
     date: today,
-    time: '09:00',
-    location: options?.location || 'Project Site',
+    time: '',
+    location: options?.location?.trim() ?? '',
     severity: 'Medium',
     title: '',
-    reportedBy: options?.reportedBy || 'Safety Officer',
+    reportedBy: options?.reportedBy?.trim() ?? '',
+    reviewedBy: '',
+    approvedBy: '',
+    safetyOfficerBy: '',
     doleErsStatus: 'Not Applicable',
     description: '',
     rootCause: '',
     immediateAction: '',
     involvedPersons: [],
-    correctiveActions: [createEmptyCorrectiveAction(today)],
+    correctiveActions: [],
     remarks: '',
     showPhotosOnPrint: true,
     photos: [],
@@ -656,9 +1077,9 @@ export function createCleanSafetyOfficerProject(options?: {
 }): MastProjectState {
   const today = defaultIsoDate();
   const projectName = options?.projectName?.trim() || 'New OSH & Safety Project';
-  const location = options?.location?.trim() || 'Project Site';
-  const contractor = options?.contractor?.trim() || 'Contractor';
-  const preparedBy = options?.preparedBy?.trim() || 'Safety Officer';
+  const location = options?.location?.trim() ?? '';
+  const contractor = options?.contractor?.trim() ?? '';
+  const preparedBy = options?.preparedBy?.trim() ?? '';
   const includeStarters = options?.includeStarterReports !== false;
 
   return {
@@ -674,10 +1095,12 @@ export function createCleanSafetyOfficerProject(options?: {
       projectLocation: location,
       contractor,
       preparedBy,
-      preparedTitle: 'Safety Officer (DOLE Accredited)',
-      safetyOfficerBy: preparedBy,
+      preparedTitle: preparedBy ? 'Safety Officer (DOLE Accredited)' : '',
+      safetyOfficerBy: '',
       reportDate: today,
-      revision: 'Rev 0',
+      referenceNo: '',
+      revision: '',
+      notes: '',
       logoHeightPx: 52,
     },
     foundations: [],
@@ -690,7 +1113,6 @@ export function createCleanSafetyOfficerProject(options?: {
           hiracReports: [
             createEmptyHiracReport({
               index: 1,
-              assessedBy: preparedBy,
               locationArea: location,
               includeStarterRows: true,
             }),
@@ -698,13 +1120,11 @@ export function createCleanSafetyOfficerProject(options?: {
           shesReports: [
             createEmptyShesReport({
               index: 1,
-              preparedBy,
             }),
           ],
           toolboxReports: [
             createEmptyToolboxReport({
               index: 1,
-              conductedBy: preparedBy,
               location,
             }),
           ],

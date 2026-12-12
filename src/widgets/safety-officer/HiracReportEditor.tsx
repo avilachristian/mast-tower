@@ -52,6 +52,14 @@ export function HiracReportEditor({
 }) {
   const [subTab, setSubTab] = useState<'register' | 'photos' | 'preview'>('register');
   const summary = computeHiracSummary(report.rows);
+  const inheritedPreparedBy =
+    project.reportDetails?.preparedBy !== undefined
+      ? project.reportDetails.preparedBy.trim()
+      : project.preparedBy?.trim() || '';
+  const inheritedCheckedBy = project.reportDetails?.checkedBy?.trim() || '';
+  const inheritedApprovedBy = project.reportDetails?.approvedBy?.trim() || '';
+  const inheritedSafetyOfficer =
+    project.reportDetails?.safetyOfficerBy?.trim() || '';
 
   const patchReport = (patch: Partial<HiracReportEntry>) => {
     onChange({
@@ -171,7 +179,7 @@ export function HiracReportEditor({
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
                 HIRAC Document Details
               </h4>
-              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] tabular-nums">
                 <span className="px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700 font-bold">
                   Extreme: {summary.extremeCount}
                 </span>
@@ -196,6 +204,7 @@ export function HiracReportEditor({
                   type="text"
                   value={report.documentNo}
                   onChange={(e) => patchReport({ documentNo: e.target.value })}
+                  placeholder="Leave blank to omit"
                   className="w-full h-8 px-2.5 rounded-md border border-slate-300 bg-white"
                 />
               </label>
@@ -207,6 +216,7 @@ export function HiracReportEditor({
                   type="text"
                   value={report.revision}
                   onChange={(e) => patchReport({ revision: e.target.value })}
+                  placeholder="Leave blank to omit"
                   className="w-full h-8 px-2.5 rounded-md border border-slate-300 bg-white"
                 />
               </label>
@@ -233,6 +243,7 @@ export function HiracReportEditor({
                   onChange={(e) =>
                     patchReport({ locationArea: e.target.value })
                   }
+                  placeholder="Leave blank to omit"
                   className="w-full h-8 px-2.5 rounded-md border border-slate-300 bg-white"
                 />
               </label>
@@ -244,32 +255,105 @@ export function HiracReportEditor({
                   type="text"
                   value={report.workScope}
                   onChange={(e) => patchReport({ workScope: e.target.value })}
+                  placeholder="Leave blank to omit"
                   className="w-full h-8 px-2.5 rounded-md border border-slate-300 bg-white"
                 />
               </label>
-              <label className="block">
+              <label className="sm:col-span-2 block">
                 <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Assessed By (Safety Officer)
+                  Custom Report Title (Optional)
                 </span>
                 <input
                   type="text"
-                  value={report.assessedBy}
-                  onChange={(e) => patchReport({ assessedBy: e.target.value })}
+                  value={report.customTitle ?? ''}
+                  onChange={(e) => patchReport({ customTitle: e.target.value })}
+                  placeholder="Leave blank for default HIRAC title"
                   className="w-full h-8 px-2.5 rounded-md border border-slate-300 bg-white"
                 />
               </label>
-              <label className="block">
-                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Reviewed / Approved By
-                </span>
-                <input
-                  type="text"
-                  value={report.reviewedBy}
-                  onChange={(e) => patchReport({ reviewedBy: e.target.value })}
-                  placeholder="Project Manager / Site Engr."
-                  className="w-full h-8 px-2.5 rounded-md border border-slate-300 bg-white"
-                />
-              </label>
+            </div>
+
+            <div className="pt-2.5 border-t border-slate-100 space-y-2">
+              <p className="text-[11px] text-slate-500">
+                <span className="font-semibold text-slate-700">
+                  Optional Signatory Overrides
+                </span>{' '}
+                — leave blank to follow Project Info automatically.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                <label className="block">
+                  <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Assessed / Prepared By
+                  </span>
+                  <input
+                    type="text"
+                    value={report.assessedBy}
+                    onChange={(e) =>
+                      patchReport({ assessedBy: e.target.value })
+                    }
+                    placeholder={
+                      inheritedPreparedBy
+                        ? `Inherits: ${inheritedPreparedBy}`
+                        : 'Leave blank to omit'
+                    }
+                    className="w-full h-8 px-2.5 rounded-md border border-slate-300 bg-white"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Checked / Reviewed By
+                  </span>
+                  <input
+                    type="text"
+                    value={report.reviewedBy}
+                    onChange={(e) =>
+                      patchReport({ reviewedBy: e.target.value })
+                    }
+                    placeholder={
+                      inheritedCheckedBy
+                        ? `Inherits: ${inheritedCheckedBy}`
+                        : 'Leave blank to omit'
+                    }
+                    className="w-full h-8 px-2.5 rounded-md border border-slate-300 bg-white"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Approved By
+                  </span>
+                  <input
+                    type="text"
+                    value={report.approvedBy ?? ''}
+                    onChange={(e) =>
+                      patchReport({ approvedBy: e.target.value })
+                    }
+                    placeholder={
+                      inheritedApprovedBy
+                        ? `Inherits: ${inheritedApprovedBy}`
+                        : 'Leave blank to omit'
+                    }
+                    className="w-full h-8 px-2.5 rounded-md border border-slate-300 bg-white"
+                  />
+                </label>
+                <label className="block">
+                  <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Safety Officer
+                  </span>
+                  <input
+                    type="text"
+                    value={report.safetyOfficerBy ?? ''}
+                    onChange={(e) =>
+                      patchReport({ safetyOfficerBy: e.target.value })
+                    }
+                    placeholder={
+                      inheritedSafetyOfficer
+                        ? `Inherits: ${inheritedSafetyOfficer}`
+                        : 'Leave blank to omit'
+                    }
+                    className="w-full h-8 px-2.5 rounded-md border border-slate-300 bg-white"
+                  />
+                </label>
+              </div>
             </div>
           </div>
 
@@ -598,6 +682,7 @@ export function HiracReportEditor({
                 rows={2}
                 value={report.notes ?? ''}
                 onChange={(e) => patchReport({ notes: e.target.value })}
+                placeholder="Optional notes or compliance remarks (leave blank to omit from print)..."
                 className="w-full rounded-lg border border-slate-300 p-2 text-xs"
               />
             </label>

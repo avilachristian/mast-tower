@@ -202,7 +202,7 @@ export function resolveMatchingSafetyOfficerSignature(
 export function resolveReportDetails(
   project: Pick<
     MastProjectState,
-    'projectName' | 'location' | 'preparedBy' | 'contractor' | 'lastUpdated' | 'reportDetails'
+    'projectType' | 'projectName' | 'location' | 'preparedBy' | 'contractor' | 'lastUpdated' | 'reportDetails'
   >,
   overrides?: {
     reportDate?: string;
@@ -213,12 +213,17 @@ export function resolveReportDetails(
   }
 ): ReportDetailsSpec {
   const base = project.reportDetails ?? {};
-  const basePreparedBy = base.preparedBy?.trim() || project.preparedBy?.trim() || '';
+  const basePreparedBy =
+    base.preparedBy !== undefined
+      ? base.preparedBy.trim()
+      : project.preparedBy?.trim() || '';
   const overridePreparedBy = overrides?.preparedBy?.trim() || '';
   const baseSafetyOfficerBy =
     base.safetyOfficerBy !== undefined
       ? base.safetyOfficerBy
-      : DEFAULT_SAFETY_OFFICER_NAME;
+      : project.projectType === 'safety_officer'
+        ? ''
+        : DEFAULT_SAFETY_OFFICER_NAME;
   const resolvedSafetyOfficerBy =
     overrides?.safetyOfficerBy !== undefined
       ? overrides.safetyOfficerBy
@@ -226,16 +231,25 @@ export function resolveReportDetails(
 
   return {
     ...base,
-    projectName: base.projectName?.trim() || project.projectName,
-    projectLocation: base.projectLocation?.trim() || project.location,
-    contractor: base.contractor?.trim() || project.contractor,
+    projectName:
+      base.projectName !== undefined ? base.projectName.trim() : project.projectName,
+    projectLocation:
+      base.projectLocation !== undefined
+        ? base.projectLocation.trim()
+        : project.location,
+    contractor:
+      base.contractor !== undefined ? base.contractor.trim() : project.contractor,
     preparedBy: overridePreparedBy || basePreparedBy,
     preparedSignatureUrl:
       overrides?.preparedSignatureUrl !== undefined
         ? overrides.preparedSignatureUrl.trim() || undefined
         : resolveMatchingPreparedSignature(project, overridePreparedBy),
     reportDate:
-      overrides?.reportDate?.trim() || base.reportDate?.trim() || project.lastUpdated,
+      overrides?.reportDate !== undefined
+        ? overrides.reportDate.trim()
+        : base.reportDate !== undefined
+          ? base.reportDate.trim()
+          : project.lastUpdated,
     safetyOfficerBy: resolvedSafetyOfficerBy,
     safetyOfficerSignatureUrl:
       overrides?.safetyOfficerSignatureUrl !== undefined
@@ -276,19 +290,27 @@ export function ReportLetterhead({
   );
   const logoHeight = Math.min(110, Math.max(28, effectiveDetails?.logoHeightPx ?? 52));
   const projectName =
-    effectiveDetails?.projectName?.trim() || fallbackProjectName?.trim() || '';
+    effectiveDetails?.projectName !== undefined
+      ? effectiveDetails.projectName.trim()
+      : fallbackProjectName?.trim() || '';
   const projectLocation =
-    effectiveDetails?.projectLocation?.trim() || fallbackLocation?.trim() || '';
+    effectiveDetails?.projectLocation !== undefined
+      ? effectiveDetails.projectLocation.trim()
+      : fallbackLocation?.trim() || '';
   const contractor =
-    effectiveDetails?.contractor?.trim() || fallbackContractor?.trim() || '';
+    effectiveDetails?.contractor !== undefined
+      ? effectiveDetails.contractor.trim()
+      : fallbackContractor?.trim() || '';
   const mainTitle =
     (allowDocumentTitleOverride ? effectiveDetails?.documentTitle?.trim() : '') ||
     defaultTitle;
   const rawDate =
-    effectiveDetails?.reportDate?.trim() ||
-    fallbackDate?.trim() ||
-    todayLocalIso();
-  const displayDate = formatDateWithWeekday(rawDate);
+    effectiveDetails?.reportDate !== undefined
+      ? effectiveDetails.reportDate.trim()
+      : fallbackDate !== undefined
+        ? fallbackDate.trim()
+        : todayLocalIso();
+  const displayDate = rawDate ? formatDateWithWeekday(rawDate) : '';
 
   const metaItems: { label: string; value: string }[] = [
     ...(projectName ? [{ label: 'Project Name', value: projectName }] : []),
@@ -357,12 +379,14 @@ export function ReportLetterhead({
           )}
         </div>
         <div className="text-right text-[10px] text-slate-500 leading-snug">
-          <div>
-            <span className="uppercase tracking-wider font-semibold text-slate-400 mr-1">
-              Date:
-            </span>
-            <span className="font-semibold text-slate-800">{displayDate}</span>
-          </div>
+          {displayDate && (
+            <div>
+              <span className="uppercase tracking-wider font-semibold text-slate-400 mr-1">
+                Date:
+              </span>
+              <span className="font-semibold text-slate-800">{displayDate}</span>
+            </div>
+          )}
           {effectiveDetails?.referenceNo?.trim() && (
             <div>
               <span className="uppercase tracking-wider font-semibold text-slate-400 mr-1">
@@ -429,13 +453,27 @@ export function ReportSignoffFooter({
   const resolvedPreparedName =
     signoffOverrides?.prepared?.name !== undefined
       ? effectiveDetails?.preparedBy?.trim()
-      : effectiveDetails?.preparedBy?.trim() || fallbackPreparedBy?.trim();
+      : effectiveDetails?.preparedBy !== undefined
+        ? effectiveDetails.preparedBy.trim()
+        : fallbackPreparedBy?.trim();
+  const resolvedSafetyOfficerName = effectiveDetails?.safetyOfficerBy?.trim() || '';
+  const resolvedSafetyOfficerSig =
+    effectiveDetails?.safetyOfficerSignatureUrl?.trim() || undefined;
+  const isDuplicateSafetyOfficer =
+    Boolean(resolvedPreparedName && resolvedSafetyOfficerName) &&
+    resolvedPreparedName!.toLowerCase() === resolvedSafetyOfficerName.toLowerCase();
+  const resolvedPreparedSig =
+    effectiveDetails?.preparedSignatureUrl?.trim() ||
+    (isDuplicateSafetyOfficer ? resolvedSafetyOfficerSig : undefined);
+  const shouldRenderSafetyOfficer =
+    showSafetyOfficer && !isDuplicateSafetyOfficer;
+
   const signatories = [
     {
       role: 'Prepared By',
       name: resolvedPreparedName,
       title: effectiveDetails?.preparedTitle?.trim(),
-      signatureUrl: effectiveDetails?.preparedSignatureUrl?.trim() || undefined,
+      signatureUrl: resolvedPreparedSig,
     },
     {
       role: 'Checked / Reviewed By',
@@ -449,14 +487,13 @@ export function ReportSignoffFooter({
       title: effectiveDetails?.approvedTitle?.trim(),
       signatureUrl: effectiveDetails?.approvedSignatureUrl?.trim() || undefined,
     },
-    ...(showSafetyOfficer
+    ...(shouldRenderSafetyOfficer
       ? [
           {
             role: 'Safety Officer',
-            name: effectiveDetails?.safetyOfficerBy?.trim(),
+            name: resolvedSafetyOfficerName,
             title: 'Safety Officer',
-            signatureUrl:
-              effectiveDetails?.safetyOfficerSignatureUrl?.trim() || undefined,
+            signatureUrl: resolvedSafetyOfficerSig,
           },
         ]
       : []),
@@ -467,8 +504,12 @@ export function ReportSignoffFooter({
   }
 
   const rawDate =
-    effectiveDetails?.reportDate?.trim() || fallbackDate?.trim() || todayLocalIso();
-  const displayDate = formatDateWithWeekday(rawDate);
+    effectiveDetails?.reportDate !== undefined
+      ? effectiveDetails.reportDate.trim()
+      : fallbackDate !== undefined
+        ? fallbackDate.trim()
+        : todayLocalIso();
+  const displayDate = rawDate ? formatDateWithWeekday(rawDate) : '';
   const gridColsClass =
     signatories.length === 1
       ? 'grid-cols-1 max-w-xs'
@@ -510,9 +551,11 @@ export function ReportSignoffFooter({
                 {sig.title && (
                   <div className="text-[9.5px] text-slate-500">{sig.title}</div>
                 )}
-                <div className="text-[9px] text-slate-400 mt-0.5">
-                  Date: {displayDate}
-                </div>
+                {displayDate && (
+                  <div className="text-[9px] text-slate-400 mt-0.5">
+                    Date: {displayDate}
+                  </div>
+                )}
               </div>
             </div>
           ))}

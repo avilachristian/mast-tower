@@ -7,6 +7,8 @@ import {
   createEmptyShesPpeRow,
   createEmptyShesToolboxRow,
   createEmptyShesWairRow,
+  formatPpeCompliancePct,
+  getValidShesWairRows,
 } from '@/entities/project/safetyReports';
 import type {
   DoleErsFilingStatus,
@@ -49,6 +51,15 @@ export function ShesReportEditor({
 }) {
   const [section, setSection] = useState<ShesSectionTab>('overview');
   const summary = computeShesSummary(report);
+  const validWairCount = getValidShesWairRows(report.wairSummary).length;
+  const inheritedPreparedBy =
+    project.reportDetails?.preparedBy !== undefined
+      ? project.reportDetails.preparedBy.trim()
+      : project.preparedBy?.trim() || '';
+  const inheritedCheckedBy = project.reportDetails?.checkedBy?.trim() || '';
+  const inheritedApprovedBy = project.reportDetails?.approvedBy?.trim() || '';
+  const inheritedSafetyOfficer =
+    project.reportDetails?.safetyOfficerBy?.trim() || '';
 
   const patch = (nextPatch: Partial<ShesReportEntry>) => {
     onChange({
@@ -61,9 +72,12 @@ export function ShesReportEditor({
   const tabs: Array<{ id: ShesSectionTab; label: string }> = [
     { id: 'overview', label: 'A. Man-Hours & Stats' },
     { id: 'tbm', label: `B. Toolbox (${summary.totalTbmSessions})` },
-    { id: 'ppe', label: `C. PPE (${summary.overallPpeCompliancePct}%)` },
+    {
+      id: 'ppe',
+      label: `C. PPE (${formatPpeCompliancePct(summary.overallPpeCompliancePct)})`,
+    },
     { id: 'hazards', label: `D. Hazards (${summary.totalHazardsLogged})` },
-    { id: 'wair', label: `E. DOLE WAIR (${report.wairSummary.length})` },
+    { id: 'wair', label: `E. DOLE WAIR (${validWairCount})` },
     { id: 'photos', label: `Photos (${report.photos.length})` },
     { id: 'preview', label: 'Table Sheet Preview' },
   ];
@@ -136,6 +150,19 @@ export function ShesReportEditor({
                 type="text"
                 value={report.reportNo}
                 onChange={(e) => patch({ reportNo: e.target.value })}
+                placeholder="Leave blank to omit"
+                className="w-full h-8 px-2.5 rounded-md border border-slate-300"
+              />
+            </label>
+            <label className="block">
+              <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Revision
+              </span>
+              <input
+                type="text"
+                value={report.revision ?? ''}
+                onChange={(e) => patch({ revision: e.target.value })}
+                placeholder="Leave blank to omit"
                 className="w-full h-8 px-2.5 rounded-md border border-slate-300"
               />
             </label>
@@ -182,17 +209,93 @@ export function ShesReportEditor({
                 className="w-full h-8 px-2 rounded-md border border-slate-300"
               />
             </label>
-            <label className="block">
+            <label className="sm:col-span-2 lg:col-span-5 block">
               <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Prepared By (Safety Officer)
+                Custom Report Title (Optional)
               </span>
               <input
                 type="text"
-                value={report.preparedBy}
-                onChange={(e) => patch({ preparedBy: e.target.value })}
+                value={report.customTitle ?? ''}
+                onChange={(e) => patch({ customTitle: e.target.value })}
+                placeholder="Leave blank for default SHES title"
                 className="w-full h-8 px-2.5 rounded-md border border-slate-300"
               />
             </label>
+          </div>
+
+          <div className="pt-2.5 border-t border-slate-100 space-y-2">
+            <p className="text-[11px] text-slate-500">
+              <span className="font-semibold text-slate-700">
+                Optional Signatory Overrides
+              </span>{' '}
+              — leave blank to follow Project Info automatically.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <label className="block">
+                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Prepared By
+                </span>
+                <input
+                  type="text"
+                  value={report.preparedBy}
+                  onChange={(e) => patch({ preparedBy: e.target.value })}
+                  placeholder={
+                    inheritedPreparedBy
+                      ? `Inherits: ${inheritedPreparedBy}`
+                      : 'Leave blank to omit'
+                  }
+                  className="w-full h-8 px-2.5 rounded-md border border-slate-300"
+                />
+              </label>
+              <label className="block">
+                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Checked / Reviewed By
+                </span>
+                <input
+                  type="text"
+                  value={report.reviewedBy ?? ''}
+                  onChange={(e) => patch({ reviewedBy: e.target.value })}
+                  placeholder={
+                    inheritedCheckedBy
+                      ? `Inherits: ${inheritedCheckedBy}`
+                      : 'Leave blank to omit'
+                  }
+                  className="w-full h-8 px-2.5 rounded-md border border-slate-300"
+                />
+              </label>
+              <label className="block">
+                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Approved By
+                </span>
+                <input
+                  type="text"
+                  value={report.approvedBy ?? ''}
+                  onChange={(e) => patch({ approvedBy: e.target.value })}
+                  placeholder={
+                    inheritedApprovedBy
+                      ? `Inherits: ${inheritedApprovedBy}`
+                      : 'Leave blank to omit'
+                  }
+                  className="w-full h-8 px-2.5 rounded-md border border-slate-300"
+                />
+              </label>
+              <label className="block">
+                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Safety Officer
+                </span>
+                <input
+                  type="text"
+                  value={report.safetyOfficerBy ?? ''}
+                  onChange={(e) => patch({ safetyOfficerBy: e.target.value })}
+                  placeholder={
+                    inheritedSafetyOfficer
+                      ? `Inherits: ${inheritedSafetyOfficer}`
+                      : 'Leave blank to omit'
+                  }
+                  className="w-full h-8 px-2.5 rounded-md border border-slate-300"
+                />
+              </label>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
@@ -227,7 +330,7 @@ export function ShesReportEditor({
                       [field.key]: Math.max(0, Number(e.target.value) || 0),
                     })
                   }
-                  className="w-full h-8 px-2 rounded border border-slate-300 bg-white font-bold text-slate-900"
+                  className="w-full h-8 px-2 rounded border border-slate-300 bg-white font-bold text-slate-900 tabular-nums"
                 />
               </label>
             ))}
@@ -241,6 +344,7 @@ export function ShesReportEditor({
               rows={2}
               value={report.remarks ?? ''}
               onChange={(e) => patch({ remarks: e.target.value })}
+              placeholder="Optional summary remarks (leave blank to omit from print)..."
               className="w-full rounded-lg border border-slate-300 p-2 text-xs"
             />
           </label>
@@ -266,7 +370,7 @@ export function ShesReportEditor({
                     ...report.toolboxMeetings,
                     createEmptyShesToolboxRow(
                       report.periodStartDate,
-                      report.preparedBy
+                      report.preparedBy || inheritedPreparedBy
                     ),
                   ],
                 })
@@ -291,7 +395,19 @@ export function ShesReportEditor({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {report.toolboxMeetings.map((row) => {
+                {report.toolboxMeetings.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={7}
+                      className="px-4 py-6 text-center text-slate-500"
+                    >
+                      No toolbox meetings logged yet. Click{' '}
+                      <strong>Add TBM Row</strong> to record briefings held during
+                      this period.
+                    </td>
+                  </tr>
+                ) : (
+                  report.toolboxMeetings.map((row) => {
                   const updateTbm = (p: Partial<ShesToolboxRow>) =>
                     patch({
                       toolboxMeetings: report.toolboxMeetings.map((r) =>
@@ -379,7 +495,8 @@ export function ShesReportEditor({
                       </td>
                     </tr>
                   );
-                })}
+                })
+                )}
               </tbody>
             </table>
           </div>
@@ -393,12 +510,20 @@ export function ShesReportEditor({
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800">
                 Section C — PPE Inspection &amp; Compliance Table
               </h4>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-[11px] text-slate-500 tabular-nums">
                 Overall Compliance:{' '}
-                <strong className="text-emerald-700">
-                  {summary.overallPpeCompliancePct}%
+                <strong
+                  className={
+                    summary.overallPpeCompliancePct === null
+                      ? 'text-slate-600'
+                      : 'text-emerald-700'
+                  }
+                >
+                  {formatPpeCompliancePct(summary.overallPpeCompliancePct)}
                 </strong>{' '}
-                ({summary.totalPpeGood}/{summary.totalPpeInspected} passed)
+                {summary.totalPpeInspected > 0
+                  ? `(${summary.totalPpeGood}/${summary.totalPpeInspected} passed)`
+                  : '(no items inspected yet — uninspected rows are omitted on print)'}
               </p>
             </div>
             <button
@@ -431,108 +556,140 @@ export function ShesReportEditor({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {report.ppeInspections.map((row) => {
-                  const updatePpe = (p: Partial<ShesPpeRow>) =>
-                    patch({
-                      ppeInspections: report.ppeInspections.map((r) =>
-                        r.id === row.id ? { ...r, ...p } : r
-                      ),
-                    });
-                  const pct = computePpeCompliancePct(
-                    row.totalInspected,
-                    row.goodCount
-                  );
-                  return (
-                    <tr key={row.id}>
-                      <td className="p-1.5">
-                        <input
-                          type="text"
-                          value={row.ppeType}
-                          onChange={(e) =>
-                            updatePpe({ ppeType: e.target.value })
-                          }
-                          className="w-full h-8 px-2 rounded border border-slate-300"
-                        />
-                      </td>
-                      <td className="p-1.5">
-                        <input
-                          type="number"
-                          min={0}
-                          value={row.totalInspected}
-                          onChange={(e) =>
-                            updatePpe({
-                              totalInspected: Math.max(
-                                0,
-                                Number(e.target.value) || 0
-                              ),
-                            })
-                          }
-                          className="w-full h-8 px-2 rounded border border-slate-300 text-right"
-                        />
-                      </td>
-                      <td className="p-1.5">
-                        <input
-                          type="number"
-                          min={0}
-                          value={row.goodCount}
-                          onChange={(e) =>
-                            updatePpe({
-                              goodCount: Math.max(
-                                0,
-                                Number(e.target.value) || 0
-                              ),
-                            })
-                          }
-                          className="w-full h-8 px-2 rounded border border-slate-300 text-right text-emerald-700 font-semibold"
-                        />
-                      </td>
-                      <td className="p-1.5">
-                        <input
-                          type="number"
-                          min={0}
-                          value={row.damagedCount}
-                          onChange={(e) =>
-                            updatePpe({
-                              damagedCount: Math.max(
-                                0,
-                                Number(e.target.value) || 0
-                              ),
-                            })
-                          }
-                          className="w-full h-8 px-2 rounded border border-slate-300 text-right text-rose-700 font-semibold"
-                        />
-                      </td>
-                      <td className="p-1.5 text-right font-bold text-slate-900">
-                        {pct}%
-                      </td>
-                      <td className="p-1.5">
-                        <input
-                          type="text"
-                          value={row.actionTaken}
-                          onChange={(e) =>
-                            updatePpe({ actionTaken: e.target.value })
-                          }
-                          className="w-full h-8 px-2 rounded border border-slate-300"
-                        />
-                      </td>
-                      <td className="p-1.5 text-center">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            patch({
-                              ppeInspections: report.ppeInspections.filter(
-                                (r) => r.id !== row.id
-                              ),
-                            })
-                          }
-                          className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
+                {report.ppeInspections.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={7}
+                      className="px-4 py-6 text-center text-slate-500"
+                    >
+                      No PPE inspection rows yet. Click <strong>Add PPE Item</strong>{' '}
+                      to record inspected equipment.
+                    </td>
+                  </tr>
+                ) : (
+                  report.ppeInspections.map((row) => {
+                    const updatePpe = (p: Partial<ShesPpeRow>) =>
+                      patch({
+                        ppeInspections: report.ppeInspections.map((r) =>
+                          r.id === row.id ? { ...r, ...p } : r
+                        ),
+                      });
+                    const pct = computePpeCompliancePct(
+                      row.totalInspected,
+                      row.goodCount
+                    );
+                    const hasCountMismatch =
+                      row.goodCount + row.damagedCount > row.totalInspected;
+                    return (
+                      <tr
+                        key={row.id}
+                        className={hasCountMismatch ? 'bg-amber-50/70' : undefined}
+                      >
+                        <td className="p-1.5">
+                          <input
+                            type="text"
+                            value={row.ppeType}
+                            onChange={(e) =>
+                              updatePpe({ ppeType: e.target.value })
+                            }
+                            placeholder="PPE category..."
+                            className="w-full h-8 px-2 rounded border border-slate-300 bg-white"
+                          />
+                        </td>
+                        <td className="p-1.5">
+                          <input
+                            type="number"
+                            min={0}
+                            value={row.totalInspected}
+                            onChange={(e) =>
+                              updatePpe({
+                                totalInspected: Math.max(
+                                  0,
+                                  Number(e.target.value) || 0
+                                ),
+                              })
+                            }
+                            className="w-full h-8 px-2 rounded border border-slate-300 bg-white text-right tabular-nums"
+                          />
+                        </td>
+                        <td className="p-1.5">
+                          <input
+                            type="number"
+                            min={0}
+                            value={row.goodCount}
+                            onChange={(e) =>
+                              updatePpe({
+                                goodCount: Math.max(
+                                  0,
+                                  Number(e.target.value) || 0
+                                ),
+                              })
+                            }
+                            className={`w-full h-8 px-2 rounded border bg-white text-right text-emerald-700 font-semibold tabular-nums ${
+                              hasCountMismatch
+                                ? 'border-amber-400'
+                                : 'border-slate-300'
+                            }`}
+                          />
+                        </td>
+                        <td className="p-1.5">
+                          <input
+                            type="number"
+                            min={0}
+                            value={row.damagedCount}
+                            onChange={(e) =>
+                              updatePpe({
+                                damagedCount: Math.max(
+                                  0,
+                                  Number(e.target.value) || 0
+                                ),
+                              })
+                            }
+                            className={`w-full h-8 px-2 rounded border bg-white text-right text-rose-700 font-semibold tabular-nums ${
+                              hasCountMismatch
+                                ? 'border-amber-400'
+                                : 'border-slate-300'
+                            }`}
+                          />
+                        </td>
+                        <td className="p-1.5 text-right font-bold text-slate-900 tabular-nums">
+                          <div>{formatPpeCompliancePct(pct)}</div>
+                          {hasCountMismatch && (
+                            <div className="text-[10px] font-semibold text-amber-700 leading-tight mt-0.5">
+                              Good + Damaged &gt; Inspected
+                            </div>
+                          )}
+                        </td>
+                        <td className="p-1.5">
+                          <input
+                            type="text"
+                            value={row.actionTaken}
+                            onChange={(e) =>
+                              updatePpe({ actionTaken: e.target.value })
+                            }
+                            placeholder="Optional remarks..."
+                            className="w-full h-8 px-2 rounded border border-slate-300 bg-white"
+                          />
+                        </td>
+                        <td className="p-1.5 text-center">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              patch({
+                                ppeInspections: report.ppeInspections.filter(
+                                  (r) => r.id !== row.id
+                                ),
+                              })
+                            }
+                            className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
@@ -759,7 +916,22 @@ export function ShesReportEditor({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {report.wairSummary.map((row) => {
+                {report.wairSummary.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={8}
+                      className="px-4 py-6 text-center text-slate-500"
+                    >
+                      No recordable incidents logged — prints as{' '}
+                      <strong className="text-emerald-700">
+                        NIL (Zero Incident)
+                      </strong>
+                      . Click <strong>Add WAIR Entry</strong> only when reporting
+                      an incident or near miss.
+                    </td>
+                  </tr>
+                ) : (
+                  report.wairSummary.map((row) => {
                   const updateWair = (p: Partial<ShesWairRow>) =>
                     patch({
                       wairSummary: report.wairSummary.map((r) =>
@@ -871,7 +1043,8 @@ export function ShesReportEditor({
                       </td>
                     </tr>
                   );
-                })}
+                })
+                )}
               </tbody>
             </table>
           </div>

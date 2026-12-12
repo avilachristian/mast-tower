@@ -81,7 +81,9 @@ export function SafetyPhotosEditor({
 
       {photos.length === 0 ? (
         <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50/70 px-4 py-5 text-center text-xs text-slate-500">
-          No photos attached. Images are optional — click <span className="font-semibold text-slate-700">Add Photo Slot</span> only when visual evidence is needed for this report.
+          No photos attached. Images are optional — click{' '}
+          <span className="font-semibold text-slate-700">Add Photo Slot</span>{' '}
+          only when visual evidence is needed for this report.
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -146,8 +148,12 @@ export function SafetyPhotosEditor({
               ) : (
                 <label className="h-28 rounded-lg border-2 border-dashed border-slate-300 hover:border-emerald-500 bg-white flex flex-col items-center justify-center gap-1 text-slate-500 hover:text-emerald-700 cursor-pointer transition-colors">
                   <ImagePlus className="w-5 h-5" />
-                  <span className="text-xs font-semibold">Upload Photo (Optional)</span>
-                  <span className="text-[10px] text-slate-400">JPG, PNG, or WebP</span>
+                  <span className="text-xs font-semibold">
+                    Upload Photo (Optional)
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    JPG, PNG, or WebP
+                  </span>
                   <input
                     type="file"
                     accept="image/*"
@@ -185,7 +191,16 @@ export function SafetyPhotosEditor({
                   onChange={(e) =>
                     handleUpdate(photo.id, { date: e.target.value })
                   }
-                  className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs"
+                  className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
+                />
+                <input
+                  type="text"
+                  value={photo.remarks ?? ''}
+                  onChange={(e) =>
+                    handleUpdate(photo.id, { remarks: e.target.value })
+                  }
+                  placeholder="Optional remarks (leave blank to omit)..."
+                  className="sm:col-span-2 w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
                 />
               </div>
             </div>

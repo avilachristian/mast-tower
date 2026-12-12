@@ -785,6 +785,7 @@ export interface HiracHazardRow {
 
 export interface HiracReportEntry {
   id: string;
+  customTitle?: string;
   documentNo: string;
   revision: string;
   assessmentDate: string;
@@ -793,6 +794,7 @@ export interface HiracReportEntry {
   assessedBy: string;
   reviewedBy: string;
   approvedBy: string;
+  safetyOfficerBy?: string;
   notes?: string;
   showResidualRiskOnPrint?: boolean;
   showPhotosOnPrint?: boolean;
@@ -860,11 +862,16 @@ export interface ShesWairRow {
 
 export interface ShesReportEntry {
   id: string;
+  customTitle?: string;
   reportNo: string;
+  revision?: string;
   reportingPeriodType: 'Daily' | 'Weekly' | 'Monthly';
   periodStartDate: string;
   periodEndDate: string;
   preparedBy: string;
+  reviewedBy?: string;
+  approvedBy?: string;
+  safetyOfficerBy?: string;
   manpowerCount: number;
   manHoursPeriod: number;
   cumulativeSafeManHours: number;
@@ -895,7 +902,9 @@ export interface ToolboxAttendeeRow {
 
 export interface ToolboxMeetingReportEntry {
   id: string;
+  customTitle?: string;
   tbmNo: string;
+  revision?: string;
   date: string;
   timeStart: string;
   timeEnd: string;
@@ -903,6 +912,9 @@ export interface ToolboxMeetingReportEntry {
   tradeOrCrew: string;
   topic: string;
   conductedBy: string;
+  reviewedBy?: string;
+  approvedBy?: string;
+  safetyOfficerBy?: string;
   safetyReminders: string[];
   attendees: ToolboxAttendeeRow[];
   remarks?: string;
@@ -936,7 +948,9 @@ export interface SafetyCorrectiveActionRow {
 
 export interface SafetyIncidentWairEntry {
   id: string;
+  customTitle?: string;
   reportNo: string;
+  revision?: string;
   recordType: SafetyIncidentRecordType;
   date: string;
   time: string;
@@ -944,6 +958,9 @@ export interface SafetyIncidentWairEntry {
   severity: HiracRiskLevel;
   title: string;
   reportedBy: string;
+  reviewedBy?: string;
+  approvedBy?: string;
+  safetyOfficerBy?: string;
   doleErsStatus: DoleErsFilingStatus;
   description: string;
   rootCause: string;
