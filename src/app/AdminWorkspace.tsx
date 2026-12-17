@@ -98,6 +98,11 @@ const SafetyOfficerReportsView = lazy(() =>
     default: m.SafetyOfficerReportsView,
   }))
 );
+const SiteSurveyWorkspaceView = lazy(() =>
+  import('@/widgets/site-survey/SiteSurveyWorkspaceView').then((m) => ({
+    default: m.SiteSurveyWorkspaceView,
+  }))
+);
 const HaulingInventoryView = lazy(() =>
   import('@/widgets/hauling/HaulingInventoryView').then((m) => ({
     default: m.HaulingInventoryView,
@@ -232,6 +237,7 @@ export function AdminWorkspace() {
     setProjectPhase,
     updateReportDetails,
     updateSafetyData,
+    updateSiteSurveyData,
     resetCleanBaseline,
     exportProjectJson,
     importProjectJson,
@@ -246,6 +252,7 @@ export function AdminWorkspace() {
       setProjectPhase: s.setProjectPhase,
       updateReportDetails: s.updateReportDetails,
       updateSafetyData: s.updateSafetyData,
+      updateSiteSurveyData: s.updateSiteSurveyData,
       resetCleanBaseline: s.resetCleanBaseline,
       exportProjectJson: s.exportProjectJson,
       importProjectJson: s.importProjectJson,
@@ -417,6 +424,8 @@ export function AdminWorkspace() {
 
   const isVerticalMast = project.projectType === 'vertical_mast';
   const isSafetyProject = project.projectType === 'safety_officer';
+  const isSiteSurveyProject = project.projectType === 'site_survey';
+  const isStandaloneProject = isSafetyProject || isSiteSurveyProject;
   const updateAvailable = usePwaStore((s) => s.updateAvailable);
   const isUpdating = usePwaStore((s) => s.isUpdating);
   const applyUpdate = usePwaStore((s) => s.applyUpdate);
@@ -670,8 +679,11 @@ export function AdminWorkspace() {
     const confirmed = await requestConfirm({
       tone: 'danger',
       title: 'Reset All Project Data?',
-      message:
-        'Reset all foundation & vertical mast progress, photos, daily logs, and material inputs?',
+      message: isSiteSurveyProject
+        ? 'Reset all Site Survey reports, hazards, and photos for this project? Letterhead logos and signatories will be preserved.'
+        : isSafetyProject
+          ? 'Reset all OSH safety reports and photos for this project?'
+          : 'Reset all foundation & vertical mast progress, photos, daily logs, and material inputs?',
       confirmLabel: 'Reset All',
     });
     if (confirmed) {
@@ -826,7 +838,7 @@ export function AdminWorkspace() {
   );
 
   const mainContentElement = (
-    <main className={`flex-1 ${!projectBrowserOpen && !isSafetyProject ? 'pb-20 md:pb-0' : ''} ${anyPrintModalOpen ? 'print:hidden' : ''}`}>
+    <main className={`flex-1 ${!projectBrowserOpen && !isStandaloneProject ? 'pb-20 md:pb-0' : ''} ${anyPrintModalOpen ? 'print:hidden' : ''}`}>
       <Suspense fallback={<WorkspaceTabFallback />}>
         {projectBrowserOpen ? (
           <ProjectLauncherView onClose={() => setProjectBrowserOpen(false)} />
@@ -838,6 +850,14 @@ export function AdminWorkspace() {
             onUpdateSafetyData={updateSafetyData}
             onUpdateReportDetails={updateReportDetails}
             showProjectInfoTab
+          />
+        ) : isSiteSurveyProject ? (
+          <SiteSurveyWorkspaceView
+            key={activeProjectId}
+            project={project}
+            projectId={activeProjectId}
+            onUpdateSiteSurveyData={updateSiteSurveyData}
+            onUpdateReportDetails={updateReportDetails}
           />
         ) : activeAppTab === 'project_status' ? (
           isVerticalMast ? (
@@ -934,13 +954,23 @@ export function AdminWorkspace() {
                 )}
 
                 {!projectBrowserOpen && (
-                  <span className="hidden md:inline-flex items-center gap-1.5 px-2 py-1 border border-stone-300 bg-[#F7F6F2] text-[10px] font-mono text-neutral-700 shrink-0 tabular-nums">
-                    <span>Found: {completedCount}/{project.foundations.length}</span>
-                    <span className="text-stone-400">·</span>
-                    <span>
-                      Mast: {verticalMastMetrics ? `${verticalMastMetrics.erectedSections}/${verticalMastMetrics.totalSections}` : '0/41'}
+                  isSiteSurveyProject ? (
+                    <span className="hidden md:inline-flex items-center px-2 py-1 border border-indigo-300 bg-indigo-50 text-[10px] font-mono font-bold uppercase text-indigo-800 shrink-0">
+                      Site Survey
                     </span>
-                  </span>
+                  ) : isSafetyProject ? (
+                    <span className="hidden md:inline-flex items-center px-2 py-1 border border-emerald-300 bg-emerald-50 text-[10px] font-mono font-bold uppercase text-emerald-800 shrink-0">
+                      Safety / OSH
+                    </span>
+                  ) : (
+                    <span className="hidden md:inline-flex items-center gap-1.5 px-2 py-1 border border-stone-300 bg-[#F7F6F2] text-[10px] font-mono text-neutral-700 shrink-0 tabular-nums">
+                      <span>Found: {completedCount}/{project.foundations.length}</span>
+                      <span className="text-stone-400">·</span>
+                      <span>
+                        Mast: {verticalMastMetrics ? `${verticalMastMetrics.erectedSections}/${verticalMastMetrics.totalSections}` : '0/41'}
+                      </span>
+                    </span>
+                  )
                 )}
               </div>
 
@@ -987,7 +1017,7 @@ export function AdminWorkspace() {
             </div>
             </div>
 
-            {!projectBrowserOpen && (
+            {!projectBrowserOpen && !isStandaloneProject && (
               <nav className="px-3 pb-2 pt-1.5 border-t border-stone-300 bg-[#F7F6F2] flex flex-col md:flex-row md:flex-wrap md:items-center gap-1.5">
                 <div
                   role="group"
@@ -1090,7 +1120,13 @@ export function AdminWorkspace() {
                   )}
 
                   {!projectBrowserOpen && (
-                    isSafetyProject ? (
+                    isSiteSurveyProject ? (
+                      <div className="pt-1">
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-indigo-100 border border-indigo-300 text-[10px] font-mono font-bold uppercase tracking-wider text-indigo-800">
+                          Site Survey Report
+                        </span>
+                      </div>
+                    ) : isSafetyProject ? (
                       <div className="pt-1">
                         <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-100 border border-emerald-300 text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-800">
                           Safety Officer / OSH
@@ -1119,7 +1155,7 @@ export function AdminWorkspace() {
                 </div>
 
                 {/* Engineering Phase Toggle */}
-                {!projectBrowserOpen && !isSafetyProject && (
+                {!projectBrowserOpen && !isStandaloneProject && (
                   <div className="space-y-1.5 pt-3 border-t border-stone-300">
                     <div className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
                       Engineering Phase
@@ -1156,7 +1192,7 @@ export function AdminWorkspace() {
                 )}
 
                 {/* 01..07 Module Navigation */}
-                {!projectBrowserOpen && !isSafetyProject && (
+                {!projectBrowserOpen && !isStandaloneProject && (
                   <nav className="space-y-1 pt-3 border-t border-stone-300 text-[11px] font-mono uppercase tracking-wider">
                     <div className="text-[10px] text-neutral-500 mb-1.5">Modules</div>
                     {workspaceTabs.map((tab) => {
@@ -1233,60 +1269,64 @@ export function AdminWorkspace() {
                         </span>
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={handleOpenReport}
-                        className="w-full py-2 px-3 bg-neutral-950 hover:bg-neutral-800 text-white text-[11px] font-mono uppercase tracking-wider inline-flex items-center justify-between gap-2 cursor-pointer"
-                      >
-                        <span>Open Report PDF</span>
-                        <FileText className="w-3.5 h-3.5 shrink-0" />
-                      </button>
+                      {!isStandaloneProject && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={handleOpenReport}
+                            className="w-full py-2 px-3 bg-neutral-950 hover:bg-neutral-800 text-white text-[11px] font-mono uppercase tracking-wider inline-flex items-center justify-between gap-2 cursor-pointer"
+                          >
+                            <span>Open Report PDF</span>
+                            <FileText className="w-3.5 h-3.5 shrink-0" />
+                          </button>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveAppTab('project_status');
-                          setProjectStatusSubTab('weekly_report');
-                        }}
-                        className="w-full py-1.5 px-2.5 border border-stone-300 bg-white text-neutral-800 hover:border-neutral-950 text-[11px] font-mono uppercase tracking-wider inline-flex items-center justify-between gap-2 cursor-pointer transition-colors"
-                      >
-                        <span className="inline-flex items-center gap-1.5">
-                          <CalendarRange className="w-3.5 h-3.5 shrink-0" />
-                          <span>Weekly Report</span>
-                        </span>
-                        {(project.weeklyReports?.length ?? 0) > 0 && (
-                          <span className="text-[10px] opacity-75 tabular-nums">
-                            {project.weeklyReports?.length}
-                          </span>
-                        )}
-                      </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveAppTab('project_status');
+                              setProjectStatusSubTab('weekly_report');
+                            }}
+                            className="w-full py-1.5 px-2.5 border border-stone-300 bg-white text-neutral-800 hover:border-neutral-950 text-[11px] font-mono uppercase tracking-wider inline-flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                          >
+                            <span className="inline-flex items-center gap-1.5">
+                              <CalendarRange className="w-3.5 h-3.5 shrink-0" />
+                              <span>Weekly Report</span>
+                            </span>
+                            {(project.weeklyReports?.length ?? 0) > 0 && (
+                              <span className="text-[10px] opacity-75 tabular-nums">
+                                {project.weeklyReports?.length}
+                              </span>
+                            )}
+                          </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setMaterialsReportOpen(true, 'active')}
-                        className="w-full py-1.5 px-2.5 border border-stone-300 bg-white text-neutral-800 hover:border-neutral-950 text-[11px] font-mono uppercase tracking-wider inline-flex items-center justify-between gap-2 cursor-pointer transition-colors"
-                      >
-                        <span className="inline-flex items-center gap-1.5">
-                          <Package className="w-3.5 h-3.5 shrink-0" />
-                          <span>Materials Report</span>
-                        </span>
-                      </button>
+                          <button
+                            type="button"
+                            onClick={() => setMaterialsReportOpen(true, 'active')}
+                            className="w-full py-1.5 px-2.5 border border-stone-300 bg-white text-neutral-800 hover:border-neutral-950 text-[11px] font-mono uppercase tracking-wider inline-flex items-center justify-between gap-2 cursor-pointer transition-colors"
+                          >
+                            <span className="inline-flex items-center gap-1.5">
+                              <Package className="w-3.5 h-3.5 shrink-0" />
+                              <span>Materials Report</span>
+                            </span>
+                          </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setClientModalProjectId(activeProjectId)}
-                        className={`w-full py-1.5 px-2.5 border text-[11px] font-mono uppercase tracking-wider inline-flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                          activeRecord?.clientSettings?.enabled
-                            ? 'border-emerald-700 bg-white text-emerald-800 font-bold hover:bg-emerald-50'
-                            : 'border-stone-300 bg-white text-neutral-800 hover:border-neutral-950'
-                        }`}
-                      >
-                        <span className="inline-flex items-center gap-1.5">
-                          <Globe className="w-3.5 h-3.5 shrink-0" />
-                          <span>Client Share</span>
-                        </span>
-                        <span>{activeRecord?.clientSettings?.enabled ? 'Live' : 'Private'}</span>
-                      </button>
+                          <button
+                            type="button"
+                            onClick={() => setClientModalProjectId(activeProjectId)}
+                            className={`w-full py-1.5 px-2.5 border text-[11px] font-mono uppercase tracking-wider inline-flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                              activeRecord?.clientSettings?.enabled
+                                ? 'border-emerald-700 bg-white text-emerald-800 font-bold hover:bg-emerald-50'
+                                : 'border-stone-300 bg-white text-neutral-800 hover:border-neutral-950'
+                            }`}
+                          >
+                            <span className="inline-flex items-center gap-1.5">
+                              <Globe className="w-3.5 h-3.5 shrink-0" />
+                              <span>Client Share</span>
+                            </span>
+                            <span>{activeRecord?.clientSettings?.enabled ? 'Live' : 'Private'}</span>
+                          </button>
+                        </>
+                      )}
 
                       <div className="grid grid-cols-2 gap-1.5">
                         <button
@@ -1310,20 +1350,22 @@ export function AdminWorkspace() {
                     </>
                   )}
 
-                  <div className={`grid ${projectBrowserOpen ? 'grid-cols-1' : 'grid-cols-2'} gap-1.5`}>
-                    <button
-                      type="button"
-                      disabled={openingClientView}
-                      onClick={() => void handleOpenClientView()}
-                      className="py-1.5 px-2 border border-stone-300 bg-white hover:border-neutral-950 disabled:opacity-60 text-[10px] font-mono uppercase text-neutral-800 inline-flex items-center justify-center gap-1 cursor-pointer"
-                    >
-                      {openingClientView ? (
-                        <Loader2 className="w-3 h-3 animate-spin" />
-                      ) : (
-                        <ExternalLink className="w-3 h-3 shrink-0" />
-                      )}
-                      <span>{openingClientView ? 'Syncing' : 'Client View'}</span>
-                    </button>
+                  <div className={`grid ${projectBrowserOpen || isStandaloneProject ? 'grid-cols-1' : 'grid-cols-2'} gap-1.5`}>
+                    {(projectBrowserOpen || !isStandaloneProject) && (
+                      <button
+                        type="button"
+                        disabled={openingClientView}
+                        onClick={() => void handleOpenClientView()}
+                        className="py-1.5 px-2 border border-stone-300 bg-white hover:border-neutral-950 disabled:opacity-60 text-[10px] font-mono uppercase text-neutral-800 inline-flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        {openingClientView ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <ExternalLink className="w-3 h-3 shrink-0" />
+                        )}
+                        <span>{openingClientView ? 'Syncing' : 'Client View'}</span>
+                      </button>
+                    )}
 
                     {!projectBrowserOpen && (
                       <button
@@ -1429,7 +1471,11 @@ export function AdminWorkspace() {
                 )}
 
                 {!projectBrowserOpen && (
-                  isSafetyProject ? (
+                  isSiteSurveyProject ? (
+                    <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-[11px] font-bold text-indigo-700 shrink-0">
+                      Site Survey Report
+                    </span>
+                  ) : isSafetyProject ? (
                     <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-700 shrink-0">
                       Safety Officer / OSH
                     </span>
@@ -1464,7 +1510,7 @@ export function AdminWorkspace() {
                         <span>{isUpdating ? 'Updating...' : 'Update'}</span>
                       </button>
                     )}
-                    {!isSafetyProject && (
+                    {!isStandaloneProject && (
                       <div ref={reportsMenuRef} className="relative inline-flex items-center">
                         <button
                           type="button"
@@ -1670,7 +1716,7 @@ export function AdminWorkspace() {
 
                   <R2StorageHeaderPill />
 
-                  {!projectBrowserOpen && (
+                  {!projectBrowserOpen && !isStandaloneProject && (
                     <button
                       type="button"
                       onClick={() => setClientModalProjectId(activeProjectId)}
@@ -1691,22 +1737,24 @@ export function AdminWorkspace() {
 
                   <CloudSyncControls />
 
-                  <button
-                    type="button"
-                    disabled={openingClientView}
-                    onClick={() => void handleOpenClientView()}
-                    title="Sync pending edits and open Public Client Showcase Page"
-                    className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-xs font-semibold text-slate-700 transition cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    {openingClientView ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-600" />
-                    ) : (
-                      <ExternalLink className="w-3.5 h-3.5 text-slate-500" />
-                    )}
-                    <span className="hidden lg:inline">
-                      {openingClientView ? 'Syncing...' : 'Client View'}
-                    </span>
-                  </button>
+                  {(projectBrowserOpen || !isStandaloneProject) && (
+                    <button
+                      type="button"
+                      disabled={openingClientView}
+                      onClick={() => void handleOpenClientView()}
+                      title="Sync pending edits and open Public Client Showcase Page"
+                      className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-xs font-semibold text-slate-700 transition cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      {openingClientView ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-600" />
+                      ) : (
+                        <ExternalLink className="w-3.5 h-3.5 text-slate-500" />
+                      )}
+                      <span className="hidden lg:inline">
+                        {openingClientView ? 'Syncing...' : 'Client View'}
+                      </span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -1775,7 +1823,7 @@ export function AdminWorkspace() {
             </div>
 
             {/* Navigation Bar (Phase Toggle on all viewports; Text Tabs on Desktop >= md) */}
-            {!projectBrowserOpen && !isSafetyProject && (
+            {!projectBrowserOpen && !isStandaloneProject && (
               <nav className="px-2.5 sm:px-3 pb-2 bg-slate-50/70 border-t border-slate-100 pt-1.5 flex flex-col md:flex-row md:flex-wrap md:items-center gap-1.5">
                 <div
                   role="group"
@@ -1875,11 +1923,15 @@ export function AdminWorkspace() {
                   </div>
                   {!projectBrowserOpen && (
                     <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                      Foundation: {completedCount}/{project.foundations.length} · Mast:{' '}
-                      {verticalMastMetrics
-                        ? `${verticalMastMetrics.erectedSections}/${verticalMastMetrics.totalSections}`
-                        : '0/41'}{' '}
-                      Sec
+                      {isSiteSurveyProject
+                        ? 'Site Survey Report Project'
+                        : isSafetyProject
+                          ? 'Safety Officer / OSH Project'
+                          : `Foundation: ${completedCount}/${project.foundations.length} · Mast: ${
+                              verticalMastMetrics
+                                ? `${verticalMastMetrics.erectedSections}/${verticalMastMetrics.totalSections}`
+                                : '0/41'
+                            } Sec`}
                     </div>
                   )}
                 </div>
@@ -1973,7 +2025,7 @@ export function AdminWorkspace() {
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                     Client Showcase
                   </div>
-                  {!projectBrowserOpen && (
+                  {!projectBrowserOpen && !isStandaloneProject && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1996,21 +2048,23 @@ export function AdminWorkspace() {
                     </button>
                   )}
 
-                  <button
-                    type="button"
-                    disabled={openingClientView}
-                    onClick={() => void handleOpenClientView()}
-                    className="w-full py-2 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    {openingClientView ? (
-                      <Loader2 className="w-4 h-4 animate-spin text-sky-600" />
-                    ) : (
-                      <ExternalLink className="w-4 h-4 text-slate-500" />
-                    )}
-                    <span>
-                      {openingClientView ? 'Syncing & Opening Client View...' : 'Open Client View'}
-                    </span>
-                  </button>
+                  {(projectBrowserOpen || !isStandaloneProject) && (
+                    <button
+                      type="button"
+                      disabled={openingClientView}
+                      onClick={() => void handleOpenClientView()}
+                      className="w-full py-2 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
+                    >
+                      {openingClientView ? (
+                        <Loader2 className="w-4 h-4 animate-spin text-sky-600" />
+                      ) : (
+                        <ExternalLink className="w-4 h-4 text-slate-500" />
+                      )}
+                      <span>
+                        {openingClientView ? 'Syncing & Opening Client View...' : 'Open Client View'}
+                      </span>
+                    </button>
+                  )}
                 </section>
 
                 {/* Project Tools */}
@@ -2035,42 +2089,46 @@ export function AdminWorkspace() {
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileMenuOpen(false);
-                        handleOpenReport();
-                      }}
-                      className="w-full py-2 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <FileText className="w-4 h-4" />
-                      <span>Open Report Preview</span>
-                    </button>
+                    {!isStandaloneProject && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMobileMenuOpen(false);
+                            handleOpenReport();
+                          }}
+                          className="w-full py-2 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <FileText className="w-4 h-4" />
+                          <span>Open Report Preview</span>
+                        </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileMenuOpen(false);
-                        setActiveAppTab('project_status');
-                        setProjectStatusSubTab('weekly_report');
-                      }}
-                      className="w-full py-2 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <CalendarRange className="w-4 h-4 text-sky-600" />
-                      <span>Weekly Progress Report</span>
-                    </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMobileMenuOpen(false);
+                            setActiveAppTab('project_status');
+                            setProjectStatusSubTab('weekly_report');
+                          }}
+                          className="w-full py-2 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <CalendarRange className="w-4 h-4 text-sky-600" />
+                          <span>Weekly Progress Report</span>
+                        </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileMenuOpen(false);
-                        setMaterialsReportOpen(true, 'active');
-                      }}
-                      className="w-full py-2 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <Package className="w-4 h-4 text-sky-600" />
-                      <span>Materials Inventory Report</span>
-                    </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMobileMenuOpen(false);
+                            setMaterialsReportOpen(true, 'active');
+                          }}
+                          className="w-full py-2 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <Package className="w-4 h-4 text-sky-600" />
+                          <span>Materials Inventory Report</span>
+                        </button>
+                      </>
+                    )}
 
                     <div className="grid grid-cols-2 gap-2">
                       <button
@@ -2314,10 +2372,10 @@ export function AdminWorkspace() {
       )}
 
       {/* PWA Offline / Update Notification Banner */}
-      <PwaStatusBanner hasBottomNav={!projectBrowserOpen && !isSafetyProject} />
+      <PwaStatusBanner hasBottomNav={!projectBrowserOpen && !isStandaloneProject} />
 
       {/* Dedicated Mobile Bottom Icon-Only Navigation Bar */}
-      {!projectBrowserOpen && !isSafetyProject && (
+      {!projectBrowserOpen && !isStandaloneProject && (
         <nav
           aria-label="Mobile Bottom Navigation"
           className={`md:hidden print:hidden fixed bottom-0 inset-x-0 z-30 border-t safe-area-pb ${

@@ -151,6 +151,7 @@ export async function uploadOrStageProjectImage(params: {
     | 'daily_log'
     | 'weekly_report'
     | 'safety_report'
+    | 'site_survey'
     | 'logo'
     | 'signature';
   maxDimension?: number;

@@ -375,6 +375,7 @@ export const apiClient = {
       | 'daily_log'
       | 'weekly_report'
       | 'safety_report'
+      | 'site_survey'
       | 'logo'
       | 'signature';
   }) => {

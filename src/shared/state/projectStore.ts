@@ -23,6 +23,11 @@ import {
   ensureSafetyData,
 } from '@/entities/project/safetyReports';
 import {
+  createCleanSiteSurveyProject,
+  ensureSiteSurveyData,
+  extractInheritedMastReportDetails,
+} from '@/entities/project/siteSurvey';
+import {
   createCleanVerticalMastProject,
   createInitialVerticalMastState,
   createSampleVerticalMastProject,
@@ -93,6 +98,7 @@ import type {
   SavedProjectRecord,
   SectorId,
   SiteEquipmentItem,
+  SiteSurveyWorkspaceData,
   TowerSectionChecklist,
   TowerSectionRecord,
   TowerSectionStatus,
@@ -194,7 +200,10 @@ function buildSavedRecord(
 function isValidProjectState(value: unknown): value is MastProjectState {
   const candidate = value as Partial<MastProjectState> | null | undefined;
   if (!candidate || typeof candidate !== 'object') return false;
-  if (candidate.projectType === 'safety_officer') {
+  if (
+    candidate.projectType === 'safety_officer' ||
+    candidate.projectType === 'site_survey'
+  ) {
     return (
       typeof candidate.projectName === 'string' &&
       Array.isArray(candidate.foundations)
@@ -884,6 +893,9 @@ interface ProjectStore {
   updateSafetyData: (
     updater: (current: SafetyOfficerWorkspaceData) => SafetyOfficerWorkspaceData
   ) => void;
+  updateSiteSurveyData: (
+    updater: (current: SiteSurveyWorkspaceData) => SiteSurveyWorkspaceData
+  ) => void;
   updateInventoryItem: (
     id: string,
     patch: Partial<Pick<SiteEquipmentItem, 'onHandQty' | 'deliveredQty' | 'remarks'>>
@@ -1119,6 +1131,44 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     createProject: (options = {}) => {
       const s = get();
       const projectType: ProjectType = options.projectType ?? 'foundation';
+      if (projectType === 'site_survey') {
+        const inherited = extractInheritedMastReportDetails(
+          s.projects,
+          s.activeProjectId
+        );
+        const nextState = createCleanSiteSurveyProject({
+          projectName:
+            options.projectName?.trim() || `Site Survey ${s.projects.length + 1}`,
+          location: options.location?.trim() || '',
+          contractor:
+            options.contractor !== undefined
+              ? options.contractor.trim()
+              : inherited.contractor,
+          preparedBy:
+            options.preparedBy !== undefined
+              ? options.preparedBy.trim()
+              : inherited.preparedBy,
+          referenceNo: options.referenceNo?.trim() || '',
+          inherited,
+          copyLogos: options.copyLogosFromCurrent !== false,
+          includeStarterReport: options.template === 'sample',
+        });
+        const record: SavedProjectRecord = {
+          ...buildSavedRecord(nextState),
+          syncStatus: 'pending',
+        };
+        const projects = [record, ...s.projects];
+        persistWorkspace(record.id, projects);
+        set({
+          projects,
+          activeProjectId: record.id,
+          project: record.state,
+          selectedFoundationId: 'PF-0',
+        });
+        activeSyncHooks.onProjectCreated?.(record);
+        return record.id;
+      }
+
       const base =
         projectType === 'safety_officer'
           ? createCleanSafetyOfficerProject({
@@ -2501,6 +2551,18 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         return commitActiveProject(s, next);
       }),
 
+    updateSiteSurveyData: (updater) =>
+      set((s) => {
+        const current = ensureSiteSurveyData(s.project.siteSurveyData);
+        const nextSiteSurveyData = updater(current);
+        const next: MastProjectState = {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          siteSurveyData: nextSiteSurveyData,
+        };
+        return commitActiveProject(s, next);
+      }),
+
     updateInventoryItem: (id, patch) =>
       set((s) => {
         const inventory = s.project.inventory.map((item) =>
@@ -2536,19 +2598,50 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       ),
 
     resetCleanBaseline: () =>
-      set((s) =>
-        commitActiveProject(
+      set((s) => {
+        if (s.project.projectType === 'site_survey') {
+          const inherited = extractInheritedMastReportDetails(
+            [{ id: s.activeProjectId, updatedAt: s.project.lastUpdated, state: s.project }],
+            s.activeProjectId
+          );
+          return commitActiveProject(
+            s,
+            createCleanSiteSurveyProject({
+              projectName: s.project.projectName,
+              location: s.project.location,
+              contractor: s.project.contractor,
+              preparedBy: s.project.preparedBy,
+              referenceNo: s.project.reportDetails?.referenceNo,
+              inherited,
+              copyLogos: true,
+              includeStarterReport: false,
+            })
+          );
+        }
+        if (s.project.projectType === 'safety_officer') {
+          return commitActiveProject(
+            s,
+            createCleanSafetyOfficerProject({
+              projectName: s.project.projectName,
+              location: s.project.location,
+              contractor: s.project.contractor,
+              preparedBy: s.project.preparedBy,
+              includeStarterReports: false,
+            })
+          );
+        }
+        return commitActiveProject(
           s,
           s.project.projectType === 'vertical_mast'
             ? createCleanVerticalMastProject()
             : createCleanBaselineProject()
-        )
-      ),
+        );
+      }),
 
     importProjectJson: (jsonText) => {
       const parsed = JSON.parse(jsonText) as MastProjectState;
-      if (!parsed || !Array.isArray(parsed.foundations) || parsed.foundations.length !== 13) {
-        throw new Error('Invalid Mast Tower project JSON file (expected 13 foundations).');
+      if (!isValidProjectState(parsed)) {
+        throw new Error('Invalid project JSON file.');
       }
       const cleaned = stripLegacyBoilerplateNotes(parsed);
       const normalized: MastProjectState = cleaned.verticalMast
@@ -2559,7 +2652,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         : cleaned;
       set((s) => ({
         ...commitActiveProject(s, normalized),
-        selectedFoundationId: normalized.foundations[0].id,
+        selectedFoundationId: normalized.foundations[0]?.id ?? 'PF-0',
       }));
     },
 

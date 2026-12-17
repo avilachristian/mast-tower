@@ -22,7 +22,7 @@ export function ProjectReportDetailsPanel({
 }: {
   project: MastProjectState;
   projectId?: string;
-  mode?: 'civil' | 'safety';
+  mode?: 'civil' | 'safety' | 'site_survey';
   defaultReportTitle?: string;
   reportKicker?: string;
   description?: string;
@@ -31,6 +31,8 @@ export function ProjectReportDetailsPanel({
 }) {
   const isSafetyMode =
     mode === 'safety' || (mode === undefined && project.projectType === 'safety_officer');
+  const isSiteSurveyMode =
+    mode === 'site_survey' || (mode === undefined && project.projectType === 'site_survey');
   const details: ReportDetailsSpec = project.reportDetails ?? {};
   const resolvedLogos = resolveReportLogos(details.logos);
   const previewDetails: ReportDetailsSpec = isSafetyMode
@@ -305,17 +307,21 @@ export function ProjectReportDetailsPanel({
               {!isSafetyMode && (
                 <label className="sm:col-span-2 block">
                   <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    Activity Report Title Override (Optional)
+                    {isSiteSurveyMode
+                      ? 'Default Survey Report Title Override (Optional)'
+                      : 'Activity Report Title Override (Optional)'}
                   </span>
                   <input
                     type="text"
-                    placeholder={`Applies to Activity Report only (default: ${defaultReportTitle})`}
+                    placeholder={`Default: ${defaultReportTitle}`}
                     value={details.documentTitle ?? ''}
                     onChange={(e) => update({ documentTitle: e.target.value })}
                     className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
                   />
                   <span className="mt-1 block text-[10px] text-slate-400">
-                    Specialized reports (Daily Logs, Materials, Inspections, and Overall Status) always keep their dedicated headings.
+                    {isSiteSurveyMode
+                      ? 'Applies to Site Survey reports unless overridden on an individual survey.'
+                      : 'Specialized reports (Daily Logs, Materials, Inspections, and Overall Status) always keep their dedicated headings.'}
                   </span>
                 </label>
               )}
@@ -567,18 +573,26 @@ export function ProjectReportDetailsPanel({
 
               {!isSafetyMode && (
                 <>
-                  <div className="sm:col-span-2 rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5 text-[10.5px] text-slate-500">
-                    Inspection-specific <span className="font-semibold text-slate-700">Inspected By</span> &amp;{' '}
-                    <span className="font-semibold text-slate-700">Verified By</span> signatures can be uploaded directly inside the Foundation &amp; Vertical Mast Inspection tabs.
-                  </div>
+                  {!isSiteSurveyMode && (
+                    <div className="sm:col-span-2 rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5 text-[10.5px] text-slate-500">
+                      Inspection-specific <span className="font-semibold text-slate-700">Inspected By</span> &amp;{' '}
+                      <span className="font-semibold text-slate-700">Verified By</span> signatures can be uploaded directly inside the Foundation &amp; Vertical Mast Inspection tabs.
+                    </div>
+                  )}
 
                   <label className="sm:col-span-2 block">
                     <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                      General Notes / Civil Remarks
+                      {isSiteSurveyMode
+                        ? 'General Notes / Survey Remarks'
+                        : 'General Notes / Civil Remarks'}
                     </span>
                     <textarea
                       rows={2}
-                      placeholder="e.g. All civil works and anchor installations per approved foundation drawings."
+                      placeholder={
+                        isSiteSurveyMode
+                          ? 'Optional default remarks printed at the footer unless overridden per survey report.'
+                          : 'e.g. All civil works and anchor installations per approved foundation drawings.'
+                      }
                       value={details.notes ?? ''}
                       onChange={(e) => update({ notes: e.target.value })}
                       className="w-full p-2 text-xs border border-slate-300 rounded bg-white"

@@ -28,6 +28,7 @@ export type MediaCategory =
   | 'daily_log'
   | 'weekly_report'
   | 'safety_report'
+  | 'site_survey'
   | 'logo'
   | 'signature';
 
@@ -181,6 +182,16 @@ export function extractMediaKeysFromProjectState(
   }
 
   for (const report of state.safetyData?.incidentReports ?? []) {
+    for (const photo of report.photos ?? []) {
+      collectUrl(photo.photoDataUrl);
+    }
+  }
+
+  for (const report of state.siteSurveyData?.reports ?? []) {
+    collectUrl(report.siteSketchDataUrl);
+    for (const hazard of report.hazards ?? []) {
+      collectUrl(hazard.photoDataUrl);
+    }
     for (const photo of report.photos ?? []) {
       collectUrl(photo.photoDataUrl);
     }

@@ -414,7 +414,10 @@ function extractClientDtoFromRow(row: ProjectRow): {
 function isValidProjectStatePayload(value: unknown): value is MastProjectState {
   const candidate = value as Partial<MastProjectState> | null | undefined;
   if (!candidate || typeof candidate !== 'object') return false;
-  if (candidate.projectType === 'safety_officer') {
+  if (
+    candidate.projectType === 'safety_officer' ||
+    candidate.projectType === 'site_survey'
+  ) {
     return (
       typeof candidate.projectName === 'string' &&
       Array.isArray(candidate.foundations)
@@ -2034,6 +2037,7 @@ export function createWorkerApp(options?: WorkerAppOptions) {
         categoryRaw === 'daily_log' ||
         categoryRaw === 'weekly_report' ||
         categoryRaw === 'safety_report' ||
+        categoryRaw === 'site_survey' ||
         categoryRaw === 'logo' ||
         categoryRaw === 'signature'
           ? categoryRaw

@@ -1,4 +1,8 @@
-export type ProjectType = 'foundation' | 'vertical_mast' | 'safety_officer';
+export type ProjectType =
+  | 'foundation'
+  | 'vertical_mast'
+  | 'safety_officer'
+  | 'site_survey';
 
 export type FoundationType = 'principal' | 'anchor_a' | 'anchor_b' | 'anchor_c';
 
@@ -981,6 +985,114 @@ export interface SafetyOfficerWorkspaceData {
   incidentReports: SafetyIncidentWairEntry[];
 }
 
+export type SiteSurveyConditionRating =
+  | ''
+  | 'Good'
+  | 'Fair'
+  | 'Challenging'
+  | 'Critical'
+  | 'N/A';
+
+export type SiteSurveyHazardSeverity = 'Low' | 'Medium' | 'High' | 'Critical';
+
+export type SiteSurveyHazardCategory =
+  | 'Geotechnical / Slope'
+  | 'Access / Traffic'
+  | 'Electrical / Overhead'
+  | 'Drainage / Flood'
+  | 'Working at Heights'
+  | 'Vegetation / Falling Objects'
+  | 'Structural / Obstruction'
+  | 'Environmental / Weather'
+  | 'Community / Security'
+  | 'Other';
+
+export type SiteSurveySuitabilityVerdict =
+  | ''
+  | 'Suitable'
+  | 'Suitable with Mitigations'
+  | 'Further Investigation Required'
+  | 'Not Recommended';
+
+export type SiteSurveyRecommendationPriority =
+  | 'Low'
+  | 'Medium'
+  | 'High'
+  | 'Urgent';
+
+export interface SiteSurveySituationItem {
+  id: string;
+  category: string;
+  condition: SiteSurveyConditionRating;
+  observations: string;
+  actionRequired: string;
+}
+
+export interface SiteSurveyHazardItem {
+  id: string;
+  hazardTitle: string;
+  category: SiteSurveyHazardCategory;
+  severity: SiteSurveyHazardSeverity;
+  locationArea: string;
+  mitigationControl: string;
+  photoDataUrl?: string;
+  photoName?: string;
+  remarks: string;
+}
+
+export interface SiteSurveyRecommendationItem {
+  id: string;
+  action: string;
+  priority: SiteSurveyRecommendationPriority;
+  responsibleParty: string;
+  targetTimeline: string;
+}
+
+export interface SiteSurveyPhotoItem {
+  id: string;
+  caption: string;
+  areaViewpoint?: string;
+  date?: string;
+  remarks?: string;
+  photoDataUrl?: string;
+  photoName?: string;
+}
+
+export interface SiteSurveyReportEntry {
+  id: string;
+  customTitle?: string;
+  reportNo: string;
+  revision: string;
+  surveyDate: string;
+  surveyPurpose: string;
+  weatherConditions: string;
+  coordinates: string;
+  elevationM: string;
+  accessSummary: string;
+  surveyTeam: string;
+  preparedBy: string;
+  checkedBy?: string;
+  approvedBy?: string;
+  executiveSummary: string;
+  situationItems: SiteSurveySituationItem[];
+  hazards: SiteSurveyHazardItem[];
+  suitabilityVerdict: SiteSurveySuitabilityVerdict;
+  recommendations: SiteSurveyRecommendationItem[];
+  preMobilizationNotes: string;
+  conclusionRemarks: string;
+  siteSketchDataUrl?: string;
+  siteSketchName?: string;
+  siteSketchCaption?: string;
+  showPhotosOnPrint?: boolean;
+  photos: SiteSurveyPhotoItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SiteSurveyWorkspaceData {
+  reports: SiteSurveyReportEntry[];
+}
+
 export interface MastProjectState {
   projectType?: ProjectType;
   projectName: string;
@@ -1008,6 +1120,8 @@ export interface MastProjectState {
   inventory: SiteEquipmentItem[];
   /** Safety Officer OSH reports (HIRAC, SHES, Toolbox Meetings, Incident/WAIR & Site Safety Inspections). */
   safetyData?: SafetyOfficerWorkspaceData;
+  /** Independent Admin Site Survey & Investigation reports. */
+  siteSurveyData?: SiteSurveyWorkspaceData;
 }
 
 export type ClientShowcasePhaseMode = 'both' | 'foundation' | 'vertical_mast';

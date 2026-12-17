@@ -6,6 +6,7 @@ import {
   Cloud,
   CloudOff,
   CloudUpload,
+  Compass,
   Copy,
   Download,
   Eye,
@@ -23,6 +24,10 @@ import {
 } from 'lucide-react';
 import { computeProjectMetrics, formatDateWithWeekday } from '@/entities/project/calculations';
 import { countSafetyProjectReports } from '@/entities/project/safetyReports';
+import {
+  countSiteSurveyProjectMetrics,
+  extractInheritedMastReportDetails,
+} from '@/entities/project/siteSurvey';
 import type { ProjectSyncStatus, ProjectType, SavedProjectRecord } from '@/entities/project/types';
 import { resolveReportLogos } from '@/shared/assets/defaultLogos';
 import { todayLocalIso } from '@/shared/lib/dateUtils';
@@ -105,6 +110,11 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
 
   const importInputRef = useRef<HTMLInputElement>(null);
 
+  const inheritedMastBranding = useMemo(
+    () => extractInheritedMastReportDetails(projects, activeProjectId),
+    [projects, activeProjectId]
+  );
+
   const enrichedProjects = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return projects
@@ -120,6 +130,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
         const metrics = computeProjectMetrics(state);
         const mastMetrics: VerticalMastMetrics = computeVerticalMastMetrics(state);
         const safetyCounts = countSafetyProjectReports(state);
+        const surveyMetrics = countSiteSurveyProjectMetrics(state);
         return {
           record,
           projectType,
@@ -130,6 +141,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
           metrics,
           mastMetrics,
           safetyCounts,
+          surveyMetrics,
         };
       })
       .filter((item) => {
@@ -142,6 +154,22 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
         );
       });
   }, [projects, searchQuery]);
+
+  const handleSelectProjectType = (nextType: ProjectType) => {
+    const defaultMastPrefix = `Guyed Mast Tower – Mast `;
+    const defaultSurveyPrefix = `Site Survey – Site `;
+    setNewProjectType(nextType);
+    if (nextType === 'site_survey') {
+      if (!newName.trim() || newName.startsWith(defaultMastPrefix)) {
+        setNewName(`${defaultSurveyPrefix}${projects.length + 1}`);
+      }
+      setNewContractor(inheritedMastBranding.contractor);
+      setNewPreparedBy(inheritedMastBranding.preparedBy);
+      setCopyLogos(true);
+    } else if (newName.startsWith(defaultSurveyPrefix)) {
+      setNewName(`${defaultMastPrefix}${projects.length + 1}`);
+    }
+  };
 
   const handleOpenCreate = () => {
     setNewName(`Guyed Mast Tower – Mast ${projects.length + 1}`);
@@ -365,7 +393,11 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Create New Project</h3>
                 <p className="text-[11px] text-slate-500">
-                  Unified workspace with both Foundation Phase (13 pads) &amp; Vertical Mast Phase (S01–S41 &amp; L01–L16) — switch anytime via the Phase Toggle
+                  {newProjectType === 'site_survey'
+                    ? 'Admin-only site investigation workspace — inherits letterhead logos, Prepared By, and signatories without linking to another site.'
+                    : newProjectType === 'safety_officer'
+                      ? 'Dedicated OSH workspace for Safety Officers covering HIRAC, SHES, Toolbox Meetings, and Incident / WAIR reports.'
+                      : 'Unified workspace with both Foundation Phase (13 pads) & Vertical Mast Phase (S01–S41 & L01–L16) — switch anytime via the Phase Toggle'}
                 </p>
               </div>
               <button
@@ -378,10 +410,10 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
             </div>
 
             {/* Project Type Selector */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <button
                 type="button"
-                onClick={() => setNewProjectType('foundation')}
+                onClick={() => handleSelectProjectType('foundation')}
                 className={`text-left rounded-lg border p-3 transition cursor-pointer ${
                   newProjectType === 'foundation'
                     ? 'border-sky-500 bg-sky-50/70 ring-1 ring-sky-500'
@@ -403,7 +435,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
 
               <button
                 type="button"
-                onClick={() => setNewProjectType('vertical_mast')}
+                onClick={() => handleSelectProjectType('vertical_mast')}
                 className={`text-left rounded-lg border p-3 transition cursor-pointer ${
                   newProjectType === 'vertical_mast'
                     ? 'border-teal-500 bg-teal-50/70 ring-1 ring-teal-500'
@@ -425,7 +457,32 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
 
               <button
                 type="button"
-                onClick={() => setNewProjectType('safety_officer')}
+                onClick={() => handleSelectProjectType('site_survey')}
+                className={`text-left rounded-lg border p-3 transition cursor-pointer ${
+                  newProjectType === 'site_survey'
+                    ? 'border-indigo-600 bg-indigo-50/70 ring-1 ring-indigo-600'
+                    : 'border-slate-200 hover:border-slate-300 bg-white'
+                }`}
+              >
+                <div className="font-bold text-slate-900 flex items-center justify-between gap-1">
+                  <span className="inline-flex items-center gap-1">
+                    <Compass className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                    Site Survey Report
+                  </span>
+                  {newProjectType === 'site_survey' && (
+                    <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100 px-1.5 py-0.5 rounded shrink-0">
+                      Selected
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Independent admin site investigation report with situation assessment, hazard log &amp; photos, and recommendations.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSelectProjectType('safety_officer')}
                 className={`text-left rounded-lg border p-3 transition cursor-pointer ${
                   newProjectType === 'safety_officer'
                     ? 'border-emerald-600 bg-emerald-50/70 ring-1 ring-emerald-600'
@@ -448,6 +505,17 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                 </p>
               </button>
             </div>
+
+            {newProjectType === 'site_survey' && (
+              <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 px-3 py-2 text-[11px] text-indigo-900">
+                <strong className="font-semibold">Shared Branding &amp; Signatories:</strong>{' '}
+                Letterhead logos, Prepared By{inheritedMastBranding.preparedBy ? ` (${inheritedMastBranding.preparedBy})` : ''}, signature images, and signatories will be copied from{' '}
+                {inheritedMastBranding.sourceProjectName
+                  ? `"${inheritedMastBranding.sourceProjectName}"`
+                  : 'your active Mast Tower project'}{' '}
+                while keeping this survey site completely independent.
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <label className="block">
@@ -522,21 +590,22 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                 />
               </label>
 
-              {newProjectType !== 'safety_officer' && (
-                <label className="block">
-                  <span className="block font-semibold text-slate-700 mb-1">
-                    Tower Height (m)
-                  </span>
-                  <input
-                    type="number"
-                    min={1}
-                    step="1"
-                    value={newHeightM}
-                    onChange={(e) => setNewHeightM(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-slate-900 focus:border-sky-500 focus:outline-none"
-                  />
-                </label>
-              )}
+              {newProjectType !== 'safety_officer' &&
+                newProjectType !== 'site_survey' && (
+                  <label className="block">
+                    <span className="block font-semibold text-slate-700 mb-1">
+                      Tower Height (m)
+                    </span>
+                    <input
+                      type="number"
+                      min={1}
+                      step="1"
+                      value={newHeightM}
+                      onChange={(e) => setNewHeightM(e.target.value)}
+                      className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-slate-900 focus:border-sky-500 focus:outline-none"
+                    />
+                  </label>
+                )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -558,11 +627,13 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                   )}
                 </div>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  {newProjectType === 'safety_officer'
-                    ? 'Starts with empty HIRAC, SHES, Toolbox Meeting, and Incident / WAIR registers ready to log.'
-                    : newProjectType === 'vertical_mast'
-                      ? 'All 41 sections and 16 guy layers start pending (0%) with empty logs and clean checklists.'
-                      : 'All 13 foundations start pending (0%) with empty daily logs and clean checklists.'}
+                  {newProjectType === 'site_survey'
+                    ? 'Starts with a clean Site Survey Report ready to log site situation, hazards, photos, and recommendations.'
+                    : newProjectType === 'safety_officer'
+                      ? 'Starts with empty HIRAC, SHES, Toolbox Meeting, and Incident / WAIR registers ready to log.'
+                      : newProjectType === 'vertical_mast'
+                        ? 'All 41 sections and 16 guy layers start pending (0%) with empty logs and clean checklists.'
+                        : 'All 13 foundations start pending (0%) with empty daily logs and clean checklists.'}
                 </p>
               </button>
 
@@ -578,9 +649,11 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                 <div className="font-bold text-slate-900 flex items-center justify-between">
                   <span className="inline-flex items-center gap-1">
                     <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                    {newProjectType === 'safety_officer'
-                      ? 'Starter OSH Templates'
-                      : 'Sample Demo Data'}
+                    {newProjectType === 'site_survey'
+                      ? 'Sample Survey Template'
+                      : newProjectType === 'safety_officer'
+                        ? 'Starter OSH Templates'
+                        : 'Sample Demo Data'}
                   </span>
                   {newTemplate === 'sample' && (
                     <span className="text-[10px] font-bold text-sky-700 bg-sky-100 px-1.5 py-0.5 rounded">
@@ -589,9 +662,11 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                   )}
                 </div>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  {newProjectType === 'safety_officer'
-                    ? 'Pre-loaded construction HIRAC risk matrix, DOLE SHES PPE checklist, and Toolbox Meeting template.'
-                    : 'Pre-populated example progress, pours, and sample daily worker logs for testing.'}
+                  {newProjectType === 'site_survey'
+                    ? 'Pre-loaded example site situation assessment, sample hazards, and pre-mobilization recommendations.'
+                    : newProjectType === 'safety_officer'
+                      ? 'Pre-loaded construction HIRAC risk matrix, DOLE SHES PPE checklist, and Toolbox Meeting template.'
+                      : 'Pre-populated example progress, pours, and sample daily worker logs for testing.'}
                 </p>
               </button>
             </div>
@@ -659,9 +734,12 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
               metrics,
               mastMetrics,
               safetyCounts,
+              surveyMetrics,
             }) => {
               const isActive = record.id === activeProjectId;
               const isSafety = projectType === 'safety_officer';
+              const isSiteSurvey = projectType === 'site_survey';
+              const isStandalone = isSafety || isSiteSurvey;
               const cardProgressPct =
                 projectType === 'vertical_mast'
                   ? mastMetrics.overallProgressPct
@@ -686,21 +764,26 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                         <div className="mt-1 flex flex-wrap items-center gap-1.5">
                           <span
                             className={`inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.2 rounded border ${
-                              isSafety
-                                ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
-                                : projectType === 'vertical_mast'
-                                  ? 'text-teal-700 bg-teal-50 border-teal-200'
-                                  : 'text-amber-700 bg-amber-50 border-amber-200'
+                              isSiteSurvey
+                                ? 'text-indigo-800 bg-indigo-50 border-indigo-200'
+                                : isSafety
+                                  ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
+                                  : projectType === 'vertical_mast'
+                                    ? 'text-teal-700 bg-teal-50 border-teal-200'
+                                    : 'text-amber-700 bg-amber-50 border-amber-200'
                             }`}
                           >
+                            {isSiteSurvey && <Compass className="w-2.5 h-2.5" />}
                             {isSafety && <ShieldCheck className="w-2.5 h-2.5" />}
-                            {isSafety
-                              ? 'Safety Officer / OSH'
-                              : projectType === 'vertical_mast'
-                                ? 'Vertical Mast Phase'
-                                : 'Foundation Phase'}
+                            {isSiteSurvey
+                              ? 'Site Survey Report'
+                              : isSafety
+                                ? 'Safety Officer / OSH'
+                                : projectType === 'vertical_mast'
+                                  ? 'Vertical Mast Phase'
+                                  : 'Foundation Phase'}
                           </span>
-                          {!isSafety && (
+                          {!isStandalone && (
                             <span className="inline-block text-[10px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 px-1.5 py-0.2 rounded">
                               {record.state.towerHeightM}m Tower
                             </span>
@@ -710,7 +793,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                               {displayRef}
                             </span>
                           )}
-                          {!isSafety && (
+                          {!isStandalone && (
                             record.clientSettings?.enabled ? (
                               <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.2 rounded">
                                 <Eye className="w-2.5 h-2.5" />
@@ -780,17 +863,52 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                     </div>
 
                     {/* Progress Bar & Counters */}
-                    {isSafety ? (
+                    {isSiteSurvey ? (
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-semibold text-slate-700">
+                            Site Investigation Summary
+                          </span>
+                          {surveyMetrics.latestVerdict ? (
+                            <span className="font-bold text-indigo-700 truncate max-w-[140px]">
+                              {surveyMetrics.latestVerdict}
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-slate-400">Draft</span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5 pt-0.5 text-center text-[10px] tabular-nums">
+                          <div className="rounded-md bg-indigo-50/70 border border-indigo-200 py-1 px-1.5">
+                            <div className="font-bold text-slate-900">
+                              {surveyMetrics.reportCount}
+                            </div>
+                            <div className="text-slate-600">Surveys</div>
+                          </div>
+                          <div className="rounded-md bg-indigo-50/70 border border-indigo-200 py-1 px-1.5">
+                            <div className="font-bold text-slate-900">
+                              {surveyMetrics.totalHazards}
+                            </div>
+                            <div className="text-slate-600">Hazards</div>
+                          </div>
+                          <div className="rounded-md bg-indigo-50/70 border border-indigo-200 py-1 px-1.5">
+                            <div className="font-bold text-rose-700">
+                              {surveyMetrics.highOrCriticalHazards}
+                            </div>
+                            <div className="text-slate-600">High / Crit</div>
+                          </div>
+                        </div>
+                      </div>
+                    ) : isSafety ? (
                       <div className="space-y-1.5 pt-1">
                         <div className="flex items-center justify-between text-[11px]">
                           <span className="font-semibold text-slate-700">
                             OSH Safety Reports Logged
                           </span>
-                          <span className="font-bold text-emerald-700">
+                          <span className="font-bold text-emerald-700 tabular-nums">
                             {safetyCounts.total}
                           </span>
                         </div>
-                        <div className="grid grid-cols-3 gap-1.5 pt-0.5 text-center text-[10px]">
+                        <div className="grid grid-cols-3 gap-1.5 pt-0.5 text-center text-[10px] tabular-nums">
                           <div className="rounded-md bg-emerald-50/70 border border-emerald-200 py-1 px-1.5">
                             <div className="font-bold text-slate-900">
                               {safetyCounts.hirac}
@@ -817,7 +935,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                           <span className="font-semibold text-slate-700">
                             Overall Progress
                           </span>
-                          <span className="font-bold text-slate-900">
+                          <span className="font-bold text-slate-900 tabular-nums">
                             {cardProgressPct}%
                           </span>
                         </div>
@@ -831,7 +949,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                             style={{ width: `${cardProgressPct}%` }}
                           />
                         </div>
-                        <div className="grid grid-cols-3 gap-1.5 pt-1 text-center text-[10px]">
+                        <div className="grid grid-cols-3 gap-1.5 pt-1 text-center text-[10px] tabular-nums">
                           <div className="rounded-md bg-slate-50 border border-slate-200 py-1 px-1.5">
                             <div className="font-bold text-slate-900">
                               {metrics.completedCount}/{record.state.foundations.length}
@@ -873,19 +991,21 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                         {isActive ? 'Resume Workspace' : 'Open Project'}
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setVisibilityProjectId(record.id)}
-                        title="Client Showcase visibility & sharing"
-                        aria-label={`Client Showcase settings for ${displayName}`}
-                        className={`h-10 w-10 sm:h-auto sm:w-auto inline-flex items-center justify-center p-2 sm:p-1.5 rounded-lg border cursor-pointer ${
-                          record.clientSettings?.enabled
-                            ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                            : 'border-slate-200 hover:bg-slate-50 text-slate-600'
-                        }`}
-                      >
-                        <Globe className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                      </button>
+                      {!isStandalone && (
+                        <button
+                          type="button"
+                          onClick={() => setVisibilityProjectId(record.id)}
+                          title="Client Showcase visibility & sharing"
+                          aria-label={`Client Showcase settings for ${displayName}`}
+                          className={`h-10 w-10 sm:h-auto sm:w-auto inline-flex items-center justify-center p-2 sm:p-1.5 rounded-lg border cursor-pointer ${
+                            record.clientSettings?.enabled
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                              : 'border-slate-200 hover:bg-slate-50 text-slate-600'
+                          }`}
+                        >
+                          <Globe className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                        </button>
+                      )}
 
                       <button
                         type="button"

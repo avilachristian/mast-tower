@@ -53,6 +53,14 @@ export interface InlineImageCapableState {
       photos?: Array<{ photoDataUrl?: string; photoName?: string }>;
     }>;
   };
+  siteSurveyData?: {
+    reports?: Array<{
+      siteSketchDataUrl?: string;
+      siteSketchName?: string;
+      hazards?: Array<{ photoDataUrl?: string; photoName?: string }>;
+      photos?: Array<{ photoDataUrl?: string; photoName?: string }>;
+    }>;
+  };
   reportDetails?: {
     preparedSignatureUrl?: string;
     checkedSignatureUrl?: string;
@@ -72,6 +80,7 @@ export interface InlineImageRef {
     | 'daily_log'
     | 'weekly_report'
     | 'safety_report'
+    | 'site_survey'
     | 'logo'
     | 'signature';
   nameHint: string;
@@ -174,6 +183,46 @@ export function collectInlineImageRefs(
         refs.push({
           category: 'safety_report',
           nameHint: photo.photoName || 'safety-photo.jpg',
+          getValue: () => photo.photoDataUrl,
+          setValue: (next) => {
+            photo.photoDataUrl = next;
+          },
+        });
+      }
+    }
+  }
+
+  for (const report of state.siteSurveyData?.reports ?? []) {
+    if (
+      report.siteSketchDataUrl &&
+      report.siteSketchDataUrl.startsWith('data:image/')
+    ) {
+      refs.push({
+        category: 'site_survey',
+        nameHint: report.siteSketchName || 'site-sketch.jpg',
+        getValue: () => report.siteSketchDataUrl,
+        setValue: (next) => {
+          report.siteSketchDataUrl = next;
+        },
+      });
+    }
+    for (const hazard of report.hazards ?? []) {
+      if (hazard.photoDataUrl && hazard.photoDataUrl.startsWith('data:image/')) {
+        refs.push({
+          category: 'site_survey',
+          nameHint: hazard.photoName || 'survey-hazard.jpg',
+          getValue: () => hazard.photoDataUrl,
+          setValue: (next) => {
+            hazard.photoDataUrl = next;
+          },
+        });
+      }
+    }
+    for (const photo of report.photos ?? []) {
+      if (photo.photoDataUrl && photo.photoDataUrl.startsWith('data:image/')) {
+        refs.push({
+          category: 'site_survey',
+          nameHint: photo.photoName || 'survey-photo.jpg',
           getValue: () => photo.photoDataUrl,
           setValue: (next) => {
             photo.photoDataUrl = next;

@@ -91,9 +91,12 @@ export function resolveClientShowcaseSettings(
     record.state.reportDetails?.projectName?.trim() || record.state.projectName;
   const raw = record.clientSettings;
   const rawSlug = raw?.slug?.trim();
+  const isInternalStandalone =
+    record.state.projectType === 'safety_officer' ||
+    record.state.projectType === 'site_survey';
   return {
-    enabled: Boolean(raw?.enabled),
-    featured: Boolean(raw?.featured),
+    enabled: isInternalStandalone ? false : Boolean(raw?.enabled),
+    featured: isInternalStandalone ? false : Boolean(raw?.featured),
     slug: rawSlug
       ? slugifyProjectSlug(rawSlug, record.id)
       : slugifyProjectSlug(displayName, record.id),
