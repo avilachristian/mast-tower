@@ -376,7 +376,7 @@ export function SiteSurveyPrintSheet({
                         <img
                           src={hazard.photoDataUrl}
                           alt={hazard.hazardTitle || `Hazard ${idx + 1}`}
-                          className="w-full max-h-32 object-cover border border-slate-300 mx-auto"
+                          className="max-w-full max-h-36 w-auto h-auto object-contain border border-slate-300 mx-auto block"
                         />
                         {hazard.photoName && (
                           <div className="text-[8.5px] text-slate-500 truncate">
@@ -496,11 +496,13 @@ export function SiteSurveyPrintSheet({
               <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
                 Site Layout Sketch / Location Map
               </div>
-              <img
-                src={report.siteSketchDataUrl}
-                alt={report.siteSketchCaption || 'Site Layout Sketch'}
-                className="w-full max-h-80 object-contain bg-slate-50 border border-slate-200"
-              />
+              <div className="w-full bg-slate-50/50 border border-slate-200 p-1.5 flex items-center justify-center">
+                <img
+                  src={report.siteSketchDataUrl}
+                  alt={report.siteSketchCaption || 'Site Layout Sketch'}
+                  className="max-w-full max-h-80 w-auto h-auto object-contain block"
+                />
+              </div>
               {report.siteSketchCaption?.trim() && (
                 <div className="mt-1.5 text-[10px] text-slate-700 font-medium">
                   {report.siteSketchCaption.trim()}
@@ -517,11 +519,13 @@ export function SiteSurveyPrintSheet({
                   className="border border-slate-300 p-2 break-inside-avoid flex flex-col gap-1.5"
                 >
                   {photo.photoDataUrl && (
-                    <img
-                      src={photo.photoDataUrl}
-                      alt={photo.caption || `Site Photo ${idx + 1}`}
-                      className="w-full h-44 object-cover border border-slate-200"
-                    />
+                    <div className="w-full h-48 bg-slate-50/50 border border-slate-200 p-1 flex items-center justify-center">
+                      <img
+                        src={photo.photoDataUrl}
+                        alt={photo.caption || `Site Photo ${idx + 1}`}
+                        className="max-w-full max-h-full w-auto h-auto object-contain block"
+                      />
+                    </div>
                   )}
                   <div className="space-y-0.5">
                     <div className="font-bold text-slate-900 text-[10.5px]">

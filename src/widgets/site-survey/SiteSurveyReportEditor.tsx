@@ -958,11 +958,11 @@ export function SiteSurveyReportEditor({
                         </span>
                         {hazard.photoDataUrl ? (
                           <div className="space-y-2">
-                            <div className="rounded-lg border border-slate-200 bg-slate-50 overflow-hidden">
+                            <div className="rounded-lg border border-slate-200 bg-slate-50 p-1.5 h-44 flex items-center justify-center overflow-hidden">
                               <img
                                 src={hazard.photoDataUrl}
                                 alt={hazard.hazardTitle || `Hazard ${idx + 1} photo`}
-                                className="w-full h-40 object-cover"
+                                className="max-w-full max-h-full w-auto h-auto object-contain rounded"
                               />
                             </div>
                             <div className="flex items-center justify-between gap-2">
@@ -1275,11 +1275,13 @@ export function SiteSurveyReportEditor({
 
               {report.siteSketchDataUrl ? (
                 <div className="space-y-2">
-                  <img
-                    src={report.siteSketchDataUrl}
-                    alt={report.siteSketchCaption || 'Site sketch'}
-                    className="w-full max-h-72 object-contain bg-white border border-slate-200 rounded-lg"
-                  />
+                  <div className="w-full rounded-lg border border-slate-200 bg-slate-50 p-2 flex items-center justify-center">
+                    <img
+                      src={report.siteSketchDataUrl}
+                      alt={report.siteSketchCaption || 'Site sketch'}
+                      className="max-w-full max-h-72 w-auto h-auto object-contain rounded"
+                    />
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <input
                       type="text"
@@ -1371,11 +1373,13 @@ export function SiteSurveyReportEditor({
 
                       {photo.photoDataUrl ? (
                         <div className="space-y-1.5">
-                          <img
-                            src={photo.photoDataUrl}
-                            alt={photo.caption || `Site photo ${idx + 1}`}
-                            className="w-full h-44 object-cover rounded border border-slate-200"
-                          />
+                          <div className="w-full h-48 rounded border border-slate-200 bg-slate-50 p-1.5 flex items-center justify-center overflow-hidden">
+                            <img
+                              src={photo.photoDataUrl}
+                              alt={photo.caption || `Site photo ${idx + 1}`}
+                              className="max-w-full max-h-full w-auto h-auto object-contain rounded"
+                            />
+                          </div>
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[10px] text-slate-500 truncate">
                               {photo.photoName || 'Attached photo'}
