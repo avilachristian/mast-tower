@@ -91,6 +91,7 @@ import type {
   HaulingRateConfig,
   ManpowerMember,
   MastProjectState,
+  ProjectMaterialsTracking,
   ProjectSyncStatus,
   ProjectType,
   ReportDetailsSpec,
@@ -106,6 +107,11 @@ import type {
   WeekStartDay,
   WeeklyProgressReportEntry,
 } from '@/entities/project/types';
+import {
+  applyMaterialsTrackingToLatestWeeklyReport,
+  resolveProjectMaterialsTracking,
+  syncMaterialsTrackingFromSavedWeeklyReport,
+} from '@/entities/project/materialsTracking';
 import {
   normalizeWeeklyDelayItems,
   normalizeWeeklyLogHaulingItems,
@@ -217,15 +223,17 @@ function isValidProjectState(value: unknown): value is MastProjectState {
 
 function normalizeProjectRecord(record: SavedProjectRecord): SavedProjectRecord {
   const cleaned = stripLegacyBoilerplateNotes(record.state);
-  return cleaned.verticalMast
+  const withVerticalMast = cleaned.verticalMast
     ? {
-      ...record,
-      state: {
         ...cleaned,
         verticalMast: normalizeVerticalMastState(cleaned.verticalMast),
-      },
-    }
-    : { ...record, state: cleaned };
+      }
+    : cleaned;
+  const withMaterials: MastProjectState = {
+    ...withVerticalMast,
+    materialsTracking: resolveProjectMaterialsTracking(withVerticalMast),
+  };
+  return { ...record, state: withMaterials };
 }
 
 export function parseWorkspacePayload(raw: unknown): WorkspacePayload | null {
@@ -846,6 +854,7 @@ interface ProjectStore {
   ) => void;
   addCentralMaterial: (item: Omit<CentralMaterialItem, 'id'>) => string;
   deleteCentralMaterial: (id: string) => void;
+  setProjectMaterialsTracking: (next: ProjectMaterialsTracking) => void;
   addHaulerRosterMember: (name: string) => void;
   addHaulerPayout: (payout: Omit<HaulerPayoutRecord, 'id'>) => void;
   deleteHaulerPayout: (id: string) => void;
@@ -1793,6 +1802,18 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         return commitActiveProject(s, next);
       }),
 
+    setProjectMaterialsTracking: (tracking) =>
+      set((s) => {
+        const next = applyMaterialsTrackingToLatestWeeklyReport(
+          {
+            ...s.project,
+            lastUpdated: todayLocalIso(),
+          },
+          tracking
+        );
+        return commitActiveProject(s, next);
+      }),
+
     addHaulerRosterMember: (name) =>
       set((s) => {
         const nextRoster = appendHaulerToRoster(s.project.haulerRoster, name);
@@ -2426,11 +2447,14 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           ...(s.project.weeklyReports ?? []),
           record,
         ]);
-        const next: MastProjectState = {
-          ...s.project,
-          lastUpdated: todayLocalIso(),
-          weeklyReports,
-        };
+        const next = syncMaterialsTrackingFromSavedWeeklyReport(
+          {
+            ...s.project,
+            lastUpdated: todayLocalIso(),
+            weeklyReports,
+          },
+          id
+        );
         return commitActiveProject(s, next);
       });
       flushProjectPersistence(get().activeProjectId);
@@ -2564,11 +2588,14 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             };
           })
         );
-        const next: MastProjectState = {
-          ...s.project,
-          lastUpdated: todayLocalIso(),
-          weeklyReports,
-        };
+        const next = syncMaterialsTrackingFromSavedWeeklyReport(
+          {
+            ...s.project,
+            lastUpdated: todayLocalIso(),
+            weeklyReports,
+          },
+          id
+        );
         return commitActiveProject(s, next);
       });
       flushProjectPersistence(get().activeProjectId);

@@ -238,6 +238,19 @@ export function computeProjectConflictDiff(
     `${cloudHaulingLogs} hauling logs`
   );
 
+  const localPoolCount = localState.materialsTracking?.centralPool?.length ?? 0;
+  const cloudPoolCount = cloudState.materialsTracking?.centralPool?.length ?? 0;
+  const localPadItemsCount =
+    localState.materialsTracking?.foundationItems?.length ?? 0;
+  const cloudPadItemsCount =
+    cloudState.materialsTracking?.foundationItems?.length ?? 0;
+  addDiff(
+    manpowerSection,
+    'Materials Tracking',
+    `${localPoolCount} central · ${localPadItemsCount} pad rows`,
+    `${cloudPoolCount} central · ${cloudPadItemsCount} pad rows`
+  );
+
   const localPayrollSnapshots =
     (localState.civilPayrollHistory?.length ?? 0) +
     (localState.haulerPayrollHistory?.length ?? 0);

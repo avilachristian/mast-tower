@@ -3,11 +3,11 @@ import { AlertTriangle, Plus, Scale, Trash2, Truck, X } from 'lucide-react';
 import {
   computeHaulerCreditLedgers,
   computeHaulingBlockCredits,
-  resolveCentralMaterials,
   resolveHaulingRateConfig,
   suggestHaulingMaterialCategory,
   type HaulingTripSummary,
 } from '@/entities/project/haulingInventory';
+import { buildUnifiedHaulingMaterialOptions } from '@/entities/project/materialsTracking';
 import type { CentralMaterialItem, HaulingMaterialCategory, MastProjectState } from '@/entities/project/types';
 import type { HaulingTripInput } from '@/shared/state/projectStore';
 import { todayLocalIso } from '@/shared/lib/dateUtils';
@@ -56,7 +56,7 @@ export function HaulingTripModal({
   onSave,
 }: HaulingTripModalProps) {
   const centralMaterials = useMemo(
-    () => resolveCentralMaterials(project),
+    () => buildUnifiedHaulingMaterialOptions(project),
     [project]
   );
 

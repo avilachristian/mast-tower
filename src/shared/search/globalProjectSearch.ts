@@ -420,15 +420,16 @@ export function searchProject(
     }
   }
 
-  for (const cm of project.centralMaterials ?? []) {
-    const cmStr = `${cm.name} ${cm.category} ${cm.unit} ${cm.remarks ?? ''}`;
+  const unifiedPool = project.materialsTracking?.centralPool ?? [];
+  for (const cm of unifiedPool) {
+    const cmStr = `${cm.materialName} ${cm.unit ?? ''} ${cm.remarks ?? ''}`;
     if (cmStr.toLowerCase().includes(trimmed)) {
       results.push({
-        id: `central-mat-${cm.id}`,
+        id: `central-pool-${cm.id}`,
         category: 'hauling',
-        title: `Material: ${cm.name}`,
-        subtitle: `Target: ${cm.targetQty} ${cm.unit} • Stockyard: ${cm.stockYardTotalQty} ${cm.unit}`,
-        badge: 'Material Item',
+        title: `Material: ${cm.materialName || 'Material'}`,
+        subtitle: `Req: ${cm.estimatedRequiredQty ?? 0} ${cm.unit ?? ''} • Yard: ${cm.stockyardQty} • On-Site: ${cm.siteQty}`,
+        badge: 'Central Pool',
         badgeTone: 'slate',
         snippet: cm.remarks ? extractSnippet(cm.remarks, trimmed) : undefined,
         navigation: {

@@ -10,46 +10,78 @@ import {
 } from '../src/widgets/report/ReportSignoffOverrideContext';
 
 describe('MaterialsReportSheet', () => {
-  it('renders combined Stock Yard and On-Site balances with cu.m conversions and daily log consumption', () => {
+  it('renders consolidated Central Source and Per-Foundation allocations seeded from Weekly Report with hauling weight summary', () => {
     const base = createCleanBaselineProject();
     const project = {
       ...base,
       projectType: 'foundation' as const,
+      // Stale centralMaterials should be overridden by authoritative latest Weekly Report data
       centralMaterials: [
         {
           id: 'mat-cement',
-          name: 'Cement',
+          name: 'Stale Cement',
           category: 'foundation' as const,
           unit: 'bags',
           haulingMaterialKey: 'cement' as const,
-          defaultKgPerUnit: 40,
-          targetQty: 100,
-          stockYardTotalQty: 80,
-          onSiteOpeningQty: 10,
-          remarks: '40 kg/bag Portland cement',
-        },
-        {
-          id: 'mat-sand',
-          name: 'Sand',
-          category: 'foundation' as const,
-          unit: 'bags',
-          haulingMaterialKey: 'sand' as const,
-          purchaseUnit: 'cu.m',
-          unitsPerPurchaseUnit: 36,
-          defaultKgPerUnit: 40,
-          targetQty: 72,
-          stockYardTotalQty: 72,
+          targetQty: 999,
+          stockYardTotalQty: 999,
           onSiteOpeningQty: 0,
         },
+      ],
+      weeklyReports: [
         {
-          id: 'part-tower-section',
-          name: 'Modular Tower Section (3.0m)',
-          category: 'vertical_mast' as const,
-          unit: 'sec',
-          haulingMaterialKey: 'tower_section' as const,
-          targetQty: 41,
-          stockYardTotalQty: 41,
-          onSiteOpeningQty: 0,
+          id: 'wk-latest',
+          weekNumber: 2,
+          title: 'Week 2 Progress Report',
+          weekStartDate: '2026-11-16',
+          weekEndDate: '2026-11-21',
+          activities: [],
+          centralMaterialPool: [
+            {
+              id: 'wpool-cement',
+              materialName: 'Portland Cement',
+              unit: 'bags',
+              estimatedRequiredQty: 100,
+              stockyardQty: 40,
+              siteQty: 60,
+              remarks: '40 kg/bag Portland cement',
+              category: 'foundation' as const,
+            },
+            {
+              id: 'wpool-sand',
+              materialName: 'Washed Sand',
+              unit: 'bags',
+              estimatedRequiredQty: 72,
+              stockyardQty: 0,
+              siteQty: 72,
+              category: 'foundation' as const,
+            },
+            {
+              id: 'wpool-tower-sec',
+              materialName: 'Modular Tower Section (3.0m)',
+              unit: 'sec',
+              estimatedRequiredQty: 41,
+              stockyardQty: 41,
+              siteQty: 0,
+              category: 'vertical_mast' as const,
+            },
+          ],
+          materialDeliveryItems: [
+            {
+              id: 'wmat-pf0-cement',
+              foundationId: 'PF-0',
+              sourceMaterialId: 'wpool-cement',
+              materialName: 'Portland Cement',
+              unit: 'bags',
+              estimatedRequiredQty: 50,
+              stockyardQty: 10,
+              siteQty: 40,
+              remarks: 'First batch delivered',
+            },
+          ],
+          documentationItems: [],
+          createdAt: '2026-11-21T10:00:00.000Z',
+          updatedAt: '2026-11-21T10:00:00.000Z',
         },
       ],
       haulingLogs: [
@@ -58,8 +90,8 @@ describe('MaterialsReportSheet', () => {
           date: '2026-11-16',
           haulerName: 'Mang Ben',
           tripNumber: 1,
-          materialId: 'mat-cement',
-          itemLabel: 'Cement',
+          materialId: 'wpool-cement',
+          itemLabel: 'Portland Cement',
           horsesUsed: 2,
           tripsCount: 1,
           material: 'cement' as const,
@@ -77,8 +109,8 @@ describe('MaterialsReportSheet', () => {
           date: '2026-11-16',
           haulerName: 'Mang Ben',
           tripNumber: 2,
-          materialId: 'mat-sand',
-          itemLabel: 'Sand',
+          materialId: 'wpool-sand',
+          itemLabel: 'Washed Sand',
           horsesUsed: 2,
           tripsCount: 1,
           material: 'sand' as const,
@@ -92,35 +124,7 @@ describe('MaterialsReportSheet', () => {
           remarks: '',
         },
       ],
-      dailyLogs: [
-        {
-          id: 'log-1',
-          dayNumber: 1,
-          date: '2026-11-16',
-          weather: 'Sunny' as const,
-          foundationsWorked: ['PF-0'],
-          workers: [],
-          totalWorkers: 0,
-          totalManHours: 0,
-          cementUsedBags: 15,
-          sandUsedBags: 0,
-          gravelUsedBags: 0,
-          activitiesSummary: 'Concrete pour prep',
-          materialsOnSite: [
-            {
-              id: 'mat-cement',
-              name: 'Cement',
-              unit: 'bags',
-              onSiteQty: 40,
-              deliveredQty: 0,
-              usedTodayQty: 15,
-              remainingQty: 25,
-              remarks: '',
-            },
-          ],
-          issuesOrDelays: '',
-        },
-      ],
+      dailyLogs: [],
     };
 
     const activeHtml = renderToStaticMarkup(
@@ -128,33 +132,34 @@ describe('MaterialsReportSheet', () => {
     );
 
     expect(activeHtml).toContain('MATERIALS INVENTORY REPORT');
-    expect(activeHtml).toContain('Stock Yard');
-    expect(activeHtml).toContain('On-Site Flow &amp; Balance');
-    expect(activeHtml).toContain('Cement');
-    expect(activeHtml).toContain('Sand');
+    expect(activeHtml).toContain('1. Central Sitewide Material Source');
+    expect(activeHtml).toContain(
+      '2. Per-Foundation Material Allocation &amp; Delivery Breakdown'
+    );
+    expect(activeHtml).toContain('Portland Cement');
+    expect(activeHtml).toContain('Washed Sand');
+    expect(activeHtml).toContain('PF-0');
+    expect(activeHtml).toContain('80%');
+    expect(activeHtml).toContain('4,080 kg');
+    // Authoritative Weekly Report pool overrides stale centralMaterials
+    expect(activeHtml).not.toContain('Stale Cement');
     // Vertical mast item omitted in active foundation phase
     expect(activeHtml).not.toContain('Modular Tower Section (3.0m)');
-    // Cement calculations: Yard Purchased 80, Hauled 30 (1,200 kg), Yard Remaining 50;
-    // Opening 10, Delivered 40, Used 15, On Site 25, Target 100, Need 60
-    expect(activeHtml).toContain('4,080 kg');
-    expect(activeHtml).toContain('1,200 kg');
-    expect(activeHtml).toContain('2 cu.m');
-    expect(activeHtml).toContain('Need 60');
-    expect(activeHtml).toContain('Complete');
 
     const allHtml = renderToStaticMarkup(
       createElement(MaterialsReportSheet, { project, phaseScope: 'all' })
     );
     expect(allHtml).toContain('Modular Tower Section (3.0m)');
-    expect(allHtml).toContain('Vertical Mast');
     expect(allHtml).toContain('All Project Materials');
   });
 
-  it('renders empty state cleanly when centralMaterials is empty', () => {
+  it('renders empty state cleanly when unified materialsTracking has no items', () => {
     const base = createCleanBaselineProject();
     const emptyProject = {
       ...base,
+      materialsTracking: { centralPool: [], foundationItems: [] },
       centralMaterials: [],
+      weeklyReports: [],
       haulingLogs: [],
       dailyLogs: [],
     };
@@ -164,7 +169,8 @@ describe('MaterialsReportSheet', () => {
     );
 
     expect(html).toContain('MATERIALS INVENTORY REPORT');
-    expect(html).toContain('No materials recorded');
+    expect(html).toContain('No central sitewide materials configured yet');
+    expect(html).toContain('No per-foundation material allocations recorded');
   });
 
   it('omits Safety Officer signatory by default on MaterialsReportSheet and shows it when overridden on', () => {

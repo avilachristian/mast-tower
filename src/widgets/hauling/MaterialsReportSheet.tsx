@@ -1,24 +1,26 @@
-import { useMemo } from 'react';
-import { computeCentralMaterialStatuses } from '@/entities/project/haulingInventory';
+import { Fragment, useMemo } from 'react';
+import {
+  buildUnifiedMaterialsReportProjection,
+  type MaterialsReportPhaseScope,
+} from '@/entities/project/materialsTracking';
 import type { MastProjectState } from '@/entities/project/types';
+import {
+  computeMaterialDeliveryPct,
+  formatMaterialDeliveryPct,
+  resolveWeeklyMaterialDisplayName,
+} from '@/entities/project/weeklyReport';
 import {
   ReportLetterhead,
   ReportSignoffFooter,
   resolveReportDetails,
 } from '@/widgets/report/ReportLetterhead';
 
-export type MaterialsReportPhaseScope = 'active' | 'all';
+export type { MaterialsReportPhaseScope };
 
 function formatNum(n: number): string {
   return Number.isInteger(n)
     ? n.toLocaleString()
     : n.toLocaleString(undefined, { maximumFractionDigits: 2 });
-}
-
-function formatCategoryLabel(category: 'foundation' | 'vertical_mast' | 'shared'): string {
-  if (category === 'foundation') return 'Foundation';
-  if (category === 'vertical_mast') return 'Vertical Mast';
-  return 'Shared';
 }
 
 export function MaterialsReportSheet({
@@ -29,38 +31,23 @@ export function MaterialsReportSheet({
   phaseScope?: MaterialsReportPhaseScope;
 }) {
   const activePhase = project.projectType ?? 'foundation';
-  const allRows = useMemo(() => computeCentralMaterialStatuses(project), [project]);
-  const filteredRows = useMemo(() => {
-    if (phaseScope === 'all') return allRows;
-    return allRows.filter(
-      (row) => row.item.category === activePhase || row.item.category === 'shared'
-    );
-  }, [allRows, phaseScope, activePhase]);
+  const projection = useMemo(
+    () => buildUnifiedMaterialsReportProjection(project, phaseScope),
+    [project, phaseScope]
+  );
 
-  const metrics = useMemo(() => {
-    let totalHauledKg = 0;
-    let stockedAtYardCount = 0;
-    let yardDeficitCount = 0;
-    let stillNeededCount = 0;
-    let targetsMetCount = 0;
-
-    for (const row of filteredRows) {
-      totalHauledKg += row.hauledKg;
-      if (row.stockYardRemainingQty > 0) stockedAtYardCount += 1;
-      if (row.stockYardRemainingQty < 0) yardDeficitCount += 1;
-      if (row.stillNeededOnSiteQty > 0) stillNeededCount += 1;
-      else if (row.item.targetQty > 0) targetsMetCount += 1;
-    }
-
-    return {
-      totalTracked: filteredRows.length,
-      totalHauledKg: Math.round(totalHauledKg * 100) / 100,
-      stockedAtYardCount,
-      yardDeficitCount,
-      stillNeededCount,
-      targetsMetCount,
-    };
-  }, [filteredRows]);
+  const {
+    tracking,
+    centralBalances,
+    foundationGroups,
+    overallSummary,
+    totalEstimatedRequired,
+    totalStockyardPool,
+    totalSitePool,
+    totalAllocatedToPads,
+    totalFreePool,
+    totalHauledKg,
+  } = projection;
 
   const reportDetails = useMemo(() => resolveReportDetails(project), [project]);
   const scopeLabel =
@@ -71,254 +58,160 @@ export function MaterialsReportSheet({
         : 'Foundation Phase';
 
   return (
-    <div className="bg-white text-slate-900 p-4 sm:p-6 pdf-desktop:p-6 print:p-2">
+    <div className="bg-white text-slate-900 p-4 sm:p-6 pdf-desktop:p-6 print:p-2 space-y-4">
       <ReportLetterhead
         details={reportDetails}
         defaultTitle="MATERIALS INVENTORY REPORT"
-        subtitle={`Stock Yard & On-Site Balance · ${scopeLabel} · ${metrics.totalTracked} Tracked Items · ${formatNum(metrics.totalHauledKg)} kg Hauled`}
+        subtitle={`Consolidated Central Source & Foundation Allocations · ${scopeLabel} · ${centralBalances.length} Central Items · ${foundationGroups.length} ${foundationGroups.length === 1 ? 'Group' : 'Groups'}`}
         fallbackProjectName={project.projectName}
         fallbackLocation={project.location}
         fallbackContractor={project.contractor}
         fallbackDate={project.lastUpdated}
       />
 
+      {/* 4-Column Summary KPI Strip */}
       <div className="border-2 border-slate-900 bg-white text-xs">
-        {/* 4-Column Summary KPI Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 pdf-desktop:grid-cols-4 print:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x pdf-desktop:divide-y-0 pdf-desktop:divide-x print:divide-y-0 print:divide-x divide-slate-900 border-b-2 border-slate-900">
+        <div className="grid grid-cols-2 sm:grid-cols-4 pdf-desktop:grid-cols-4 print:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x pdf-desktop:divide-y-0 pdf-desktop:divide-x print:divide-y-0 print:divide-x divide-slate-900">
           <div className="p-2.5">
             <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
-              Tracked Materials
+              Central Pool Materials
             </div>
             <div className="text-sm font-bold text-slate-900 tabular-nums mt-0.5">
-              {metrics.totalTracked} {metrics.totalTracked === 1 ? 'item' : 'items'}
-            </div>
-            <div className="text-[10px] text-slate-500">{scopeLabel}</div>
-          </div>
-
-          <div className="p-2.5">
-            <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
-              Total Hauled Weight
-            </div>
-            <div className="text-sm font-bold text-slate-900 tabular-nums mt-0.5">
-              {formatNum(metrics.totalHauledKg)} kg
+              {centralBalances.length}{' '}
+              {centralBalances.length === 1 ? 'material' : 'materials'}
             </div>
             <div className="text-[10px] text-slate-500">
-              Horse hauling transfers to site
+              {scopeLabel} · Est. Req: {formatNum(totalEstimatedRequired)}
             </div>
           </div>
 
           <div className="p-2.5">
             <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
-              Stock Yard Status
+              Stockyard &amp; On-Site Pool
             </div>
             <div className="text-sm font-bold text-slate-900 tabular-nums mt-0.5">
-              {metrics.stockedAtYardCount} stocked
+              Yard {formatNum(totalStockyardPool)} · Site{' '}
+              {formatNum(totalSitePool)}
             </div>
-            <div
-              className={`text-[10px] ${
-                metrics.yardDeficitCount > 0 ? 'text-amber-700 font-semibold' : 'text-slate-500'
-              }`}
-            >
-              {metrics.yardDeficitCount > 0
-                ? `${metrics.yardDeficitCount} over-hauled vs yard`
-                : 'Yard balances reconciled'}
+            <div className="text-[10px] text-slate-500 tabular-nums">
+              Allocated: {formatNum(totalAllocatedToPads)} · Free:{' '}
+              {formatNum(totalFreePool)}
             </div>
           </div>
 
           <div className="p-2.5">
             <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
-              On-Site Delivery Status
+              Foundation Allocations
             </div>
             <div className="text-sm font-bold text-slate-900 tabular-nums mt-0.5">
-              {metrics.stillNeededCount} needed
+              {foundationGroups.length}{' '}
+              {foundationGroups.length === 1 ? 'group' : 'groups'}
             </div>
-            <div className="text-[10px] text-emerald-700 font-semibold">
-              {metrics.targetsMetCount} site target{metrics.targetsMetCount === 1 ? '' : 's'} met
+            <div className="text-[10px] text-emerald-700 font-semibold tabular-nums">
+              {formatMaterialDeliveryPct(overallSummary.overallDeliveryPct)} overall delivery
+            </div>
+          </div>
+
+          <div className="p-2.5">
+            <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
+              Horse Hauling Logged
+            </div>
+            <div className="text-sm font-bold text-slate-900 tabular-nums mt-0.5">
+              {formatNum(totalHauledKg)} kg
+            </div>
+            <div className="text-[10px] text-slate-500 tabular-nums">
+              {projection.haulingTripsCount}{' '}
+              {projection.haulingTripsCount === 1 ? 'trip entry' : 'trip entries'}
             </div>
           </div>
         </div>
+      </div>
 
-        {/* Combined Stock Yard & On-Site Balance Table */}
+      {/* Table 1: Central Sitewide Material Source */}
+      <div className="border-2 border-slate-900 bg-white text-xs">
+        <div className="px-3 py-1.5 border-b border-slate-900 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-800">
+          1. Central Sitewide Material Source
+        </div>
         <div className="overflow-x-auto print:overflow-visible">
           <table className="w-full border-collapse text-left text-[10.5px]">
             <thead>
-              <tr className="border-b border-slate-900 bg-slate-100 text-[9.5px] font-bold uppercase tracking-wider text-slate-700">
-                <th
-                  rowSpan={2}
-                  className="px-2.5 py-1.5 border-r border-slate-900 align-bottom"
-                >
-                  Material &amp; Unit
-                </th>
-                <th
-                  colSpan={3}
-                  className="px-2 py-1 border-r border-slate-900 text-center bg-slate-100"
-                >
-                  Stock Yard
-                </th>
-                <th
-                  colSpan={4}
-                  className="px-2 py-1 border-r border-slate-900 text-center bg-sky-50/70 text-sky-900"
-                >
-                  On-Site Flow &amp; Balance
-                </th>
-                <th
-                  colSpan={2}
-                  className="px-2 py-1 text-center bg-slate-100"
-                >
-                  Target &amp; Status
-                </th>
-              </tr>
               <tr className="border-b-2 border-slate-900 bg-slate-50 text-[9.5px] font-bold uppercase text-slate-600">
-                <th className="px-2 py-1.5 border-r border-slate-300 text-right whitespace-nowrap">
-                  Purchased
+                <th className="px-2.5 py-1.5 border-r border-slate-900">
+                  Sitewide Material &amp; Unit
                 </th>
-                <th className="px-2 py-1.5 border-r border-slate-300 text-right whitespace-nowrap">
-                  Hauled
+                <th className="px-2 py-1.5 border-r border-slate-300 text-right">
+                  Est. Req
                 </th>
-                <th className="px-2 py-1.5 border-r border-slate-900 text-right whitespace-nowrap">
-                  Remaining
+                <th className="px-2 py-1.5 border-r border-slate-300 text-right">
+                  Stockyard Qty
                 </th>
-                <th className="px-2 py-1.5 border-r border-slate-300 text-right whitespace-nowrap">
-                  Opening
+                <th className="px-2 py-1.5 border-r border-slate-300 text-right">
+                  Total On-Site
                 </th>
-                <th className="px-2 py-1.5 border-r border-slate-300 text-right whitespace-nowrap">
-                  Delivered
+                <th className="px-2 py-1.5 border-r border-slate-300 text-right">
+                  Used by Pads
                 </th>
-                <th className="px-2 py-1.5 border-r border-slate-300 text-right whitespace-nowrap">
-                  Used
+                <th className="px-2 py-1.5 border-r border-slate-300 text-right">
+                  Free / Unallocated
                 </th>
-                <th className="px-2 py-1.5 border-r border-slate-900 text-right whitespace-nowrap">
-                  On Site
-                </th>
-                <th className="px-2 py-1.5 border-r border-slate-300 text-right whitespace-nowrap">
-                  Target
-                </th>
-                <th className="px-2 py-1.5 text-right whitespace-nowrap">
-                  Still Needed
-                </th>
+                <th className="px-2 py-1.5">Remarks</th>
               </tr>
             </thead>
             <tbody>
-              {filteredRows.length === 0 ? (
+              {centralBalances.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="px-4 py-8 text-center text-slate-500">
-                    No materials recorded for {scopeLabel.toLowerCase()}. Add material items in Hauling &amp; Inventory or switch to All Materials.
+                  <td
+                    colSpan={7}
+                    className="px-4 py-6 text-center text-slate-500"
+                  >
+                    No central sitewide materials configured yet. Add materials in Materials Inventory or the Weekly Progress Report.
                   </td>
                 </tr>
               ) : (
-                filteredRows.map((row) => {
-                  const { item } = row;
-                  const yardDeficit = row.stockYardRemainingQty < 0;
-                  const siteComplete =
-                    row.stillNeededOnSiteQty <= 0 && item.targetQty > 0;
-
+                centralBalances.map((bal) => {
+                  const { poolItem } = bal;
                   return (
                     <tr
-                      key={item.id}
+                      key={poolItem.id}
                       className="border-b last:border-b-0 border-slate-300 odd:bg-white even:bg-slate-50/40 break-inside-avoid"
                     >
-                      <td className="px-2.5 py-2 border-r border-slate-900 align-top">
-                        <div className="font-bold text-slate-900 leading-snug">
-                          {item.name}
-                        </div>
-                        <div className="text-[9.5px] text-slate-500 mt-0.5">
-                          <span>{item.unit}</span>
-                          {phaseScope === 'all' && (
-                            <>
-                              <span aria-hidden="true"> · </span>
-                              <span>{formatCategoryLabel(item.category)}</span>
-                            </>
-                          )}
-                          {item.remarks?.trim() && (
-                            <>
-                              <span aria-hidden="true"> · </span>
-                              <span>{item.remarks.trim()}</span>
-                            </>
-                          )}
-                        </div>
+                      <td className="px-2.5 py-1.5 border-r border-slate-900 font-bold text-slate-900">
+                        {poolItem.materialName || 'Material'}{' '}
+                        <span className="font-normal text-slate-500">
+                          ({poolItem.unit || 'bags'})
+                        </span>
                       </td>
-
-                      {/* Stock Yard: Purchased */}
-                      <td className="px-2 py-2 border-r border-slate-200 text-right tabular-nums align-top">
-                        <div className="font-semibold text-slate-800">
-                          {formatNum(row.stockYardTotalQty)}
-                        </div>
-                        {row.stockYardTotalCuM !== null && (
-                          <div className="text-[9px] text-slate-400">
-                            {formatNum(row.stockYardTotalCuM)} cu.m
-                          </div>
-                        )}
+                      <td className="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums text-slate-700">
+                        {formatNum(Number(poolItem.estimatedRequiredQty) || 0)}
                       </td>
-
-                      {/* Stock Yard: Hauled */}
-                      <td className="px-2 py-2 border-r border-slate-200 text-right tabular-nums align-top">
-                        <div className="text-slate-700">{formatNum(row.hauledQty)}</div>
-                        {row.hauledKg > 0 && (
-                          <div className="text-[9px] text-slate-400">
-                            {formatNum(row.hauledKg)} kg
-                          </div>
-                        )}
+                      <td className="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums text-slate-800">
+                        {formatNum(Number(poolItem.stockyardQty) || 0)}
                       </td>
-
-                      {/* Stock Yard: Remaining */}
-                      <td className="px-2 py-2 border-r border-slate-900 text-right tabular-nums align-top">
-                        <div
-                          className={`font-bold ${
-                            yardDeficit ? 'text-amber-700' : 'text-slate-900'
-                          }`}
-                        >
-                          {formatNum(row.stockYardRemainingQty)}
-                        </div>
-                        {row.stockYardRemainingCuM !== null && (
-                          <div className="text-[9px] text-slate-400">
-                            {formatNum(row.stockYardRemainingCuM)} cu.m
-                          </div>
-                        )}
+                      <td className="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums font-bold text-sky-900">
+                        {formatNum(bal.totalSiteQty)}
                       </td>
-
-                      {/* On-Site: Opening */}
-                      <td className="px-2 py-2 border-r border-slate-200 text-right tabular-nums text-slate-700 align-top">
-                        {formatNum(row.onSiteOpeningQty)}
+                      <td className="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums text-slate-700">
+                        {formatNum(bal.allocatedSiteQty)}
                       </td>
-
-                      {/* On-Site: Delivered */}
-                      <td className="px-2 py-2 border-r border-slate-200 text-right tabular-nums font-semibold text-slate-800 align-top">
-                        {formatNum(row.totalDeliveredToSiteQty)}
-                      </td>
-
-                      {/* On-Site: Used */}
-                      <td className="px-2 py-2 border-r border-slate-200 text-right tabular-nums text-slate-700 align-top">
-                        {formatNum(row.usedOnSiteQty)}
-                      </td>
-
-                      {/* On-Site: Remaining */}
-                      <td className="px-2 py-2 border-r border-slate-900 text-right tabular-nums font-bold text-slate-900 align-top bg-sky-50/30">
-                        {formatNum(row.onSiteRemainingQty)}
-                      </td>
-
-                      {/* Target */}
-                      <td className="px-2 py-2 border-r border-slate-200 text-right tabular-nums text-slate-700 align-top">
-                        {formatNum(item.targetQty)}
-                      </td>
-
-                      {/* Still Needed / Status */}
-                      <td className="px-2 py-2 text-right tabular-nums align-top">
-                        {row.stillNeededOnSiteQty > 0 ? (
-                          <div>
-                            <div className="font-bold text-amber-700">
-                              Need {formatNum(row.stillNeededOnSiteQty)}
-                            </div>
-                            {row.stillNeededCuM !== null && (
-                              <div className="text-[9px] text-amber-600">
-                                {formatNum(row.stillNeededCuM)} cu.m
-                              </div>
-                            )}
-                          </div>
-                        ) : siteComplete ? (
-                          <span className="font-bold text-emerald-700">Complete</span>
+                      <td className="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums font-bold">
+                        {bal.overAllocatedQty > 0 ? (
+                          <span className="text-rose-700">
+                            Over -{formatNum(bal.overAllocatedQty)}
+                          </span>
                         ) : (
-                          <span className="text-slate-400">—</span>
+                          <span
+                            className={
+                              bal.freeSiteQty > 0
+                                ? 'text-emerald-700'
+                                : 'text-slate-500'
+                            }
+                          >
+                            {formatNum(bal.freeSiteQty)}
+                          </span>
                         )}
+                      </td>
+                      <td className="px-2 py-1.5 text-slate-600">
+                        {poolItem.remarks?.trim() || '—'}
                       </td>
                     </tr>
                   );
@@ -327,12 +220,138 @@ export function MaterialsReportSheet({
             </tbody>
           </table>
         </div>
+      </div>
+
+      {/* Table 2: Per-Foundation Material Delivery Breakdown */}
+      <div className="border-2 border-slate-900 bg-white text-xs">
+        <div className="px-3 py-1.5 border-b border-slate-900 bg-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-800">
+          2. Per-Foundation Material Allocation &amp; Delivery Breakdown
+        </div>
+        <div className="overflow-x-auto print:overflow-visible">
+          <table className="w-full border-collapse text-left text-[10.5px]">
+            <thead>
+              <tr className="border-b-2 border-slate-900 bg-slate-50 text-[9.5px] font-bold uppercase text-slate-600">
+                <th className="px-2 py-1.5 border-r border-slate-900 w-8 text-center">
+                  #
+                </th>
+                <th className="px-2.5 py-1.5 border-r border-slate-900">
+                  Material
+                </th>
+                <th className="px-2 py-1.5 border-r border-slate-300 text-center w-16">
+                  Unit
+                </th>
+                <th className="px-2 py-1.5 border-r border-slate-300 text-right w-24">
+                  Est. Req
+                </th>
+                <th className="px-2 py-1.5 border-r border-slate-300 text-right w-24">
+                  Stockyard
+                </th>
+                <th className="px-2 py-1.5 border-r border-slate-300 text-right w-24">
+                  On-Site
+                </th>
+                <th className="px-2 py-1.5 border-r border-slate-900 text-right w-20">
+                  Delivery %
+                </th>
+                <th className="px-2 py-1.5">Remarks</th>
+              </tr>
+            </thead>
+            <tbody>
+              {foundationGroups.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={8}
+                    className="px-4 py-6 text-center text-slate-500"
+                  >
+                    No per-foundation material allocations recorded for{' '}
+                    {scopeLabel.toLowerCase()}.
+                  </td>
+                </tr>
+              ) : (
+                foundationGroups.map((group) => (
+                  <Fragment key={group.foundationId || '__general__'}>
+                    <tr className="bg-slate-100/90 border-t border-b border-slate-900 font-bold text-slate-900 break-inside-avoid">
+                      <td
+                        colSpan={3}
+                        className="px-2.5 py-1.5 border-r border-slate-300 uppercase tracking-wide text-[10px]"
+                      >
+                        {group.label}
+                        {group.sublabel ? ` — ${group.sublabel}` : ''}
+                      </td>
+                      <td className="px-2 py-1.5 border-r border-slate-300 text-right tabular-nums">
+                        {formatNum(group.summary.totalEstimatedRequired)}
+                      </td>
+                      <td className="px-2 py-1.5 border-r border-slate-300 text-right tabular-nums">
+                        {formatNum(group.summary.totalStockyardQty)}
+                      </td>
+                      <td className="px-2 py-1.5 border-r border-slate-300 text-right tabular-nums text-sky-900">
+                        {formatNum(group.summary.totalSiteQty)}
+                      </td>
+                      <td className="px-2 py-1.5 border-r border-slate-900 text-right tabular-nums">
+                        {formatMaterialDeliveryPct(
+                          group.summary.overallDeliveryPct
+                        )}
+                      </td>
+                      <td className="px-2 py-1.5 text-[9.5px] font-normal text-slate-600">
+                        {group.summary.itemCount}{' '}
+                        {group.summary.itemCount === 1 ? 'material' : 'materials'}
+                      </td>
+                    </tr>
+                    {group.items.map((mat, idx) => {
+                      const pct = computeMaterialDeliveryPct(
+                        mat.estimatedRequiredQty,
+                        mat.siteQty
+                      );
+                      return (
+                        <tr
+                          key={mat.id}
+                          className="border-b border-slate-200 odd:bg-white even:bg-slate-50/40 break-inside-avoid"
+                        >
+                          <td className="px-2 py-1.5 border-r border-slate-900 text-center text-slate-500 tabular-nums">
+                            {idx + 1}
+                          </td>
+                          <td className="px-2.5 py-1.5 border-r border-slate-900 font-semibold text-slate-900">
+                            {resolveWeeklyMaterialDisplayName(
+                              mat,
+                              tracking.centralPool
+                            )}
+                          </td>
+                          <td className="px-2 py-1.5 border-r border-slate-200 text-center text-slate-600">
+                            {mat.unit?.trim() || '—'}
+                          </td>
+                          <td className="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums text-slate-700">
+                            {formatNum(Number(mat.estimatedRequiredQty) || 0)}
+                          </td>
+                          <td className="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums text-slate-700">
+                            {formatNum(Number(mat.stockyardQty) || 0)}
+                          </td>
+                          <td className="px-2 py-1.5 border-r border-slate-200 text-right tabular-nums font-semibold text-sky-900">
+                            {formatNum(Number(mat.siteQty) || 0)}
+                          </td>
+                          <td className="px-2 py-1.5 border-r border-slate-900 text-right tabular-nums font-bold text-slate-900">
+                            {formatMaterialDeliveryPct(pct)}
+                          </td>
+                          <td className="px-2 py-1.5 text-slate-600">
+                            {mat.remarks?.trim() || '—'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </Fragment>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
 
         <div className="border-t border-slate-900 bg-slate-50 px-3 py-1.5 text-[9.5px] text-slate-500 flex flex-wrap items-center justify-between gap-2">
           <span>
-            Yard Remaining = Purchased − Hauled Out · Total Delivered = On-Site Opening + Hauled Out · On-Site Balance = Total Delivered − Daily Log Used
+            Consolidated from Project Materials Tracking &amp; Latest Weekly Report · Quantities reconcile Central Source vs. Foundation Pad allocations
           </span>
-          <span>Sand &amp; Gravel conversion: 1 cu.m = 36 bags</span>
+          {tracking.notes?.trim() && (
+            <span className="font-medium text-slate-700">
+              Notes: {tracking.notes.trim()}
+            </span>
+          )}
         </div>
       </div>
 

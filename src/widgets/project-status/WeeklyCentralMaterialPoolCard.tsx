@@ -62,7 +62,9 @@ interface WeeklyCentralMaterialPoolCardProps {
   balances: readonly CentralMaterialPoolBalance[];
   onAddPoolItem: () => void;
   onAddStandardPool: () => void;
-  onImportFromInventory: () => void;
+  onSyncFromInventory?: () => void;
+  syncButtonLabel?: string;
+  syncStatusBadge?: string;
   onUpdatePoolItem: (
     id: string,
     patch: Partial<WeeklyReportCentralMaterialPoolItem>
@@ -75,11 +77,21 @@ export function WeeklyCentralMaterialPoolCard({
   balances,
   onAddPoolItem,
   onAddStandardPool,
-  onImportFromInventory,
+  onSyncFromInventory,
+  syncButtonLabel = 'Pull Live Inventory',
+  syncStatusBadge,
   onUpdatePoolItem,
   onRemovePoolItem,
 }: WeeklyCentralMaterialPoolCardProps) {
   const balanceById = new Map(balances.map((b) => [b.poolItem.id, b]));
+  const totalEstimatedRequired = pool.reduce(
+    (sum, p) => sum + Math.max(0, Number(p.estimatedRequiredQty) || 0),
+    0
+  );
+  const totalStockyardPool = pool.reduce(
+    (sum, p) => sum + Math.max(0, Number(p.stockyardQty) || 0),
+    0
+  );
   const totalSitePool = balances.reduce((sum, b) => sum + b.totalSiteQty, 0);
   const totalAllocated = balances.reduce((sum, b) => sum + b.allocatedSiteQty, 0);
   const totalFree = balances.reduce((sum, b) => sum + b.freeSiteQty, 0);
@@ -108,6 +120,11 @@ export function WeeklyCentralMaterialPoolCard({
                   {uniquePoolCount === 1 ? 'Material' : 'Materials'}
                 </span>
               )}
+              {syncStatusBadge && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-semibold text-emerald-700">
+                  {syncStatusBadge}
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-slate-600">
               Input total sitewide materials here (sand, gravel, cement, rebars) — foundations draw free unused on-site stock from this central pool
@@ -115,15 +132,17 @@ export function WeeklyCentralMaterialPoolCard({
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onImportFromInventory}
-            className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md border border-sky-200 bg-white hover:bg-sky-50 text-[11px] font-semibold text-sky-800 transition cursor-pointer"
-            title="Load live sitewide material quantities from Hauling & Inventory into the central source"
-          >
-            <FileDown className="w-3 h-3" />
-            <span>Import from Inventory</span>
-          </button>
+          {onSyncFromInventory && (
+            <button
+              type="button"
+              onClick={onSyncFromInventory}
+              className="inline-flex items-center gap-1 h-7 px-2.5 rounded-md border border-sky-200 bg-white hover:bg-sky-50 text-[11px] font-semibold text-sky-800 transition cursor-pointer"
+              title="Pull live quantities from the project's consolidated Materials Inventory into this report"
+            >
+              <FileDown className="w-3 h-3" />
+              <span>{syncButtonLabel}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onAddStandardPool}
@@ -167,14 +186,16 @@ export function WeeklyCentralMaterialPoolCard({
               <Plus className="w-3.5 h-3.5" />
               <span>Add Custom Material</span>
             </button>
-            <button
-              type="button"
-              onClick={onImportFromInventory}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sky-200 bg-white hover:bg-sky-50 text-sky-800 text-xs font-semibold cursor-pointer"
-            >
-              <FileDown className="w-3.5 h-3.5" />
-              <span>Import from Inventory</span>
-            </button>
+            {onSyncFromInventory && (
+              <button
+                type="button"
+                onClick={onSyncFromInventory}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sky-200 bg-white hover:bg-sky-50 text-sky-800 text-xs font-semibold cursor-pointer"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                <span>{syncButtonLabel}</span>
+              </button>
+            )}
           </div>
         </div>
       ) : (
@@ -242,7 +263,21 @@ export function WeeklyCentralMaterialPoolCard({
                       className="h-8 rounded-md border border-slate-300 bg-white px-2 text-xs text-slate-700 text-center"
                     />
                   </div>
-                  <div className="grid grid-cols-3 gap-2 text-xs">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                    <label className="block space-y-0.5">
+                      <span className="text-[10px] font-bold uppercase text-slate-500">
+                        Est. Req
+                      </span>
+                      <PoolQtyInput
+                        value={item.estimatedRequiredQty ?? 0}
+                        onCommit={(next) =>
+                          onUpdatePoolItem(item.id, {
+                            estimatedRequiredQty: next,
+                          })
+                        }
+                        className="w-full h-8 rounded-md border border-slate-300 bg-white px-2 text-xs text-right tabular-nums"
+                      />
+                    </label>
                     <label className="block space-y-0.5">
                       <span className="text-[10px] font-bold uppercase text-slate-500">
                         Stockyard
@@ -289,6 +324,9 @@ export function WeeklyCentralMaterialPoolCard({
                   <th className="py-1.5 pl-2 pr-1 w-8 text-center">#</th>
                   <th className="py-1.5 px-1.5">Sitewide Material</th>
                   <th className="py-1.5 px-1.5 w-20 text-center">Unit</th>
+                  <th className="py-1.5 px-1.5 w-28 text-right">
+                    Est. Req Qty
+                  </th>
                   <th className="py-1.5 px-1.5 w-28 text-right">
                     Stockyard Qty
                   </th>
@@ -346,6 +384,18 @@ export function WeeklyCentralMaterialPoolCard({
                           }
                           placeholder="bags"
                           className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-slate-700 text-center focus:border-sky-500 focus:outline-none"
+                        />
+                      </td>
+                      <td className="px-1.5 py-1.5">
+                        <PoolQtyInput
+                          ariaLabel={`Central estimated required quantity ${idx + 1}`}
+                          value={item.estimatedRequiredQty ?? 0}
+                          onCommit={(next) =>
+                            onUpdatePoolItem(item.id, {
+                              estimatedRequiredQty: next,
+                            })
+                          }
+                          className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-right text-slate-800 tabular-nums focus:border-sky-500 focus:outline-none"
                         />
                       </td>
                       <td className="px-1.5 py-1.5">
@@ -417,10 +467,16 @@ export function WeeklyCentralMaterialPoolCard({
               <tfoot>
                 <tr className="border-t border-slate-200 bg-slate-50/90 text-[11px] font-bold text-slate-700">
                   <td
-                    colSpan={4}
+                    colSpan={3}
                     className="py-1.5 pl-2 pr-1.5 uppercase tracking-wider text-slate-500"
                   >
-                    Central Pool Totals (Internal only — quantities never print on PDF)
+                    Central Pool Totals
+                  </td>
+                  <td className="py-1.5 px-1.5 text-right text-slate-800 tabular-nums">
+                    {totalEstimatedRequired.toLocaleString()}
+                  </td>
+                  <td className="py-1.5 px-1.5 text-right text-slate-800 tabular-nums">
+                    {totalStockyardPool.toLocaleString()}
                   </td>
                   <td className="py-1.5 px-1.5 text-right text-sky-900 tabular-nums">
                     {totalSitePool.toLocaleString()}

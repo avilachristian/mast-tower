@@ -5,10 +5,9 @@ import {
   Building2,
   Download,
   LogOut,
-  Package,
   Printer,
   RefreshCw,
-  Trash2,
+  Save,
   Truck,
   Users,
   WifiOff,
@@ -36,14 +35,16 @@ import {
   downloadCivilWorksPayrollCsv,
   downloadHaulerPayrollCsv,
 } from '@/entities/project/payrollCsvExport';
+import { computeCentralMaterialPoolBalances } from '@/entities/project/weeklyReport';
+import { UnifiedMaterialsBoard } from '@/widgets/materials/UnifiedMaterialsBoard';
 import type {
   ManpowerMember,
   HaulingLogEntry,
-  CentralMaterialItem,
   HaulerPayoutRecord,
   CivilWorksPayrollSnapshot,
   HaulerPayrollSnapshot,
   PayrollPeriodType,
+  ProjectMaterialsTracking,
 } from '@/entities/project/types';
 
 type Submit = (
@@ -1484,9 +1485,31 @@ function Hauling({
   submit: Submit;
 }) {
   const [trip, setTrip] = useState<HaulingLogEntry | null>(null);
-  const [material, setMaterial] = useState<CentralMaterialItem | null>(null);
-  const materials = w.centralMaterials ?? [];
-  const inventorySummary = w.inventorySummary ?? [];
+  const materials = w.haulingMaterialOptions ?? [];
+  const serverTracking: ProjectMaterialsTracking = w.materialsTracking ?? {
+    centralPool: [],
+    foundationItems: [],
+  };
+  const [draftTracking, setDraftTracking] =
+    useState<ProjectMaterialsTracking>(serverTracking);
+  const [trackingDirty, setTrackingDirty] = useState(false);
+
+  useEffect(() => {
+    if (!trackingDirty) {
+      setDraftTracking(
+        w.materialsTracking ?? { centralPool: [], foundationItems: [] }
+      );
+    }
+  }, [w.materialsTracking, trackingDirty]);
+
+  const poolBalances = computeCentralMaterialPoolBalances(
+    draftTracking.centralPool,
+    draftTracking.foundationItems
+  );
+  const destinationFoundations = w.destinations.map((d) => ({
+    id: d.id,
+    type: d.type ?? ('anchor_c' as const),
+  }));
 
   return (
     <div className="space-y-5">
@@ -1776,253 +1799,93 @@ function Hauling({
         </div>
       </Section>
 
-      {/* Material Inventory */}
+      {/* Unified Material Inventory */}
       <Section
-        title="Material Inventory"
-        subtitle={`${inventorySummary.length} tracked materials across Stock Yard & Site`}
+        title="Unified Material Inventory"
+        subtitle={`${draftTracking.centralPool.length} central sitewide · ${draftTracking.foundationItems.length} per-foundation allocation rows`}
         actions={
-          <button
-            type="button"
-            onClick={() =>
-              csv('inventory-report.csv', [
-                ['Project', w.context.projectName],
-                [
-                  'Material',
-                  'Unit',
-                  'Yard stock',
-                  'Hauled',
-                  'Yard remaining',
-                  'Used onsite',
-                  'Onsite remaining',
-                ],
-                ...inventorySummary.map((r) => [
-                  r.item.name,
-                  r.item.unit,
-                  r.stockYardTotalQty,
-                  r.hauledQty,
-                  r.stockYardRemainingQty,
-                  r.usedOnSiteQty,
-                  r.onSiteRemainingQty,
-                ]),
-              ])
-            }
-            className={BTN_SECONDARY_CLASS}
-          >
-            <Download className="w-3.5 h-3.5 shrink-0" />
-            <span>Export inventory CSV</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                csv('inventory-report.csv', [
+                  ['Project', w.context.projectName],
+                  [
+                    'Scope',
+                    'Foundation',
+                    'Material',
+                    'Unit',
+                    'Est. Required',
+                    'Stockyard Qty',
+                    'On-Site Qty',
+                    'Allocated / Free',
+                    'Remarks',
+                  ],
+                  ...poolBalances.map((b) => [
+                    'Central Source',
+                    'Sitewide',
+                    b.poolItem.materialName,
+                    b.poolItem.unit ?? '',
+                    b.poolItem.estimatedRequiredQty ?? 0,
+                    b.poolItem.stockyardQty,
+                    b.totalSiteQty,
+                    `Allocated: ${b.allocatedSiteQty} / Free: ${b.freeSiteQty}`,
+                    b.poolItem.remarks ?? '',
+                  ]),
+                  ...draftTracking.foundationItems.map((m) => [
+                    'Foundation Allocation',
+                    m.foundationId || 'General / Site Wide',
+                    m.materialName,
+                    m.unit ?? '',
+                    m.estimatedRequiredQty,
+                    m.stockyardQty,
+                    m.siteQty,
+                    '',
+                    m.remarks ?? '',
+                  ]),
+                ])
+              }
+              className={BTN_SECONDARY_CLASS}
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span>Export inventory CSV</span>
+            </button>
+            <button
+              type="button"
+              disabled={!trackingDirty}
+              onClick={() => {
+                void submit('materials.tracking.save', {
+                  centralPool: draftTracking.centralPool,
+                  foundationItems: draftTracking.foundationItems,
+                  ...(draftTracking.notes ? { notes: draftTracking.notes } : {}),
+                }).then((ok) => {
+                  if (ok) setTrackingDirty(false);
+                });
+              }}
+              className={BTN_PRIMARY_CLASS}
+            >
+              <Save className="w-3.5 h-3.5 shrink-0" />
+              <span>Save Material Changes</span>
+            </button>
+          </div>
         }
       >
-        {inventorySummary.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-6 text-center text-xs text-slate-500">
-            <Package className="w-6 h-6 text-slate-400 mx-auto mb-1.5" />
-            No centralized materials defined yet. Add a material below.
-          </div>
-        ) : (
-          <div className="overflow-x-auto border border-slate-200 rounded-lg">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold">
-                  <th className="py-2.5 px-3">Material</th>
-                  <th className="py-2.5 px-3 text-right">Yard Stock</th>
-                  <th className="py-2.5 px-3 text-right">Hauled</th>
-                  <th className="py-2.5 px-3 text-right">Yard Remaining</th>
-                  <th className="py-2.5 px-3 text-right">Used Onsite</th>
-                  <th className="py-2.5 px-3 text-right">Onsite Remaining</th>
-                  <th className="py-2.5 px-3 text-right print:hidden">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200">
-                {inventorySummary.map((r) => (
-                  <tr key={r.item.id} className="hover:bg-slate-50/70">
-                    <td className="py-2.5 px-3 font-semibold text-slate-900">
-                      {r.item.name}{' '}
-                      <span className="font-normal text-slate-400">
-                        ({r.item.unit})
-                      </span>
-                    </td>
-                    <td className="py-2.5 px-3 text-right tabular-nums text-slate-700">
-                      {r.stockYardTotalQty}
-                    </td>
-                    <td className="py-2.5 px-3 text-right tabular-nums text-slate-700">
-                      {r.hauledQty}
-                    </td>
-                    <td className="py-2.5 px-3 text-right tabular-nums font-medium text-slate-900">
-                      {r.stockYardRemainingQty}
-                    </td>
-                    <td className="py-2.5 px-3 text-right tabular-nums text-slate-700">
-                      {r.usedOnSiteQty}
-                    </td>
-                    <td className="py-2.5 px-3 text-right tabular-nums font-semibold text-slate-900">
-                      {r.onSiteRemainingQty}
-                    </td>
-                    <td className="py-2.5 px-3 text-right print:hidden">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setMaterial(r.item)}
-                          className={BTN_TABLE_CLASS}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void useFeedbackStore
-                              .getState()
-                              .requestConfirm({
-                                tone: 'danger',
-                                title: 'Delete Material Item?',
-                                message: `Remove "${r.item.name}" from Material Inventory?`,
-                                confirmLabel: 'Delete Material',
-                              })
-                              .then((ok) => {
-                                if (!ok) return;
-                                void submit('material.delete', {
-                                  id: r.item.id,
-                                }).then((saved) => {
-                                  if (saved && material?.id === r.item.id) {
-                                    setMaterial(null);
-                                  }
-                                });
-                              });
-                          }}
-                          className="inline-flex items-center justify-center gap-1 min-h-8 rounded-md border border-rose-200 bg-white hover:bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
-                        >
-                          <Trash2 className="w-3 h-3 shrink-0" />
-                          <span>Delete</span>
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-
-        <div className="pt-2 border-t border-slate-200 print:hidden">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-3">
-            {material ? 'Edit Material' : 'Add Material'}
-          </h3>
-          <form
-            key={material?.id ?? 'new'}
-            onSubmit={(e) => {
-              const form = e.currentTarget;
-              const v = values(e);
-              void submit('material.save', {
-                ...(material ?? {}),
-                name: v.name,
-                category: v.category,
-                unit: v.unit,
-                haulingMaterialKey: v.haulingMaterialKey,
-                targetQty: Number(v.targetQty),
-                stockYardTotalQty: Number(v.stockYardTotalQty),
-                onSiteOpeningQty: Number(v.onSiteOpeningQty),
-                defaultKgPerUnit: Number(v.defaultKgPerUnit),
-                remarks: v.remarks,
-              }).then((ok) => {
-                if (ok) {
-                  setMaterial(null);
-                  form.reset();
-                }
-              });
-            }}
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end"
-          >
-            <Field label="Name" name="name" value={material?.name} />
-            <label className="block space-y-1">
-              <span className="block text-[11px] font-semibold text-slate-600">
-                Category
-              </span>
-              <select
-                name="category"
-                defaultValue={material?.category ?? 'shared'}
-                className={INPUT_CLASS}
-              >
-                <option value="foundation">Foundation</option>
-                <option value="vertical_mast">Vertical mast</option>
-                <option value="shared">Shared</option>
-              </select>
-            </label>
-            <Field label="Unit" name="unit" value={material?.unit ?? 'pcs'} />
-            <label className="block space-y-1">
-              <span className="block text-[11px] font-semibold text-slate-600">
-                Material type
-              </span>
-              <select
-                name="haulingMaterialKey"
-                defaultValue={material?.haulingMaterialKey ?? 'other'}
-                className={INPUT_CLASS}
-              >
-                {[
-                  'cement',
-                  'sand',
-                  'gravel',
-                  'main_bar_a',
-                  'chair_bar_a',
-                  'main_bar_b',
-                  'chair_bar_b',
-                  'main_bar_c',
-                  'chair_bar_c',
-                  'rebar_20mm',
-                  'anchor_rod',
-                  'phenolic_board',
-                  'tower_section',
-                  'tower_accessory',
-                  'other',
-                ].map((m) => (
-                  <option key={m}>{m}</option>
-                ))}
-              </select>
-            </label>
-            <Field
-              label="Target quantity"
-              name="targetQty"
-              type="number"
-              value={material?.targetQty ?? 0}
-            />
-            <Field
-              label="Yard stock received"
-              name="stockYardTotalQty"
-              type="number"
-              value={material?.stockYardTotalQty ?? 0}
-            />
-            <Field
-              label="Onsite opening quantity"
-              name="onSiteOpeningQty"
-              type="number"
-              value={material?.onSiteOpeningQty ?? 0}
-            />
-            <Field
-              label="Default kg per unit"
-              name="defaultKgPerUnit"
-              type="number"
-              value={material?.defaultKgPerUnit ?? 40}
-            />
-            <Field
-              label="Remarks"
-              name="remarks"
-              value={material?.remarks}
-              required={false}
-              className="sm:col-span-2 lg:col-span-4"
-            />
-            <div className="sm:col-span-2 lg:col-span-4 flex flex-wrap items-center gap-2 pt-1">
-              <button type="submit" className={BTN_PRIMARY_CLASS}>
-                Save material
-              </button>
-              {material && (
-                <button
-                  type="button"
-                  onClick={() => setMaterial(null)}
-                  className={BTN_SECONDARY_CLASS}
-                >
-                  Cancel edit
-                </button>
-              )}
-            </div>
-          </form>
-        </div>
+        <UnifiedMaterialsBoard
+          foundations={destinationFoundations}
+          pool={draftTracking.centralPool}
+          items={draftTracking.foundationItems}
+          syncStatusBadge={
+            trackingDirty ? 'Unsaved changes — click Save' : 'Synced with Weekly Report'
+          }
+          onChange={({ pool, items }) => {
+            setDraftTracking({
+              ...draftTracking,
+              centralPool: pool,
+              foundationItems: items,
+            });
+            setTrackingDirty(true);
+          }}
+        />
       </Section>
 
       {/* Hauling Rates */}

@@ -256,12 +256,14 @@ export function DailyLogsView({
   const materialsSeedProject = useMemo(
     () => ({
       projectType: project.projectType,
+      materialsTracking: project.materialsTracking,
       centralMaterials: project.centralMaterials,
       haulingLogs: project.haulingLogs,
       dailyLogs: project.dailyLogs,
     }),
     [
       project.projectType,
+      project.materialsTracking,
       project.centralMaterials,
       project.haulingLogs,
       project.dailyLogs,

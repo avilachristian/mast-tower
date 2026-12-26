@@ -1,13 +1,15 @@
 import type {
-  MastProjectState,
-  ManpowerMember,
-  HaulingLogEntry,
   CentralMaterialItem,
-  HaulingRateConfig,
   CivilWorksAttendanceRecord,
   CivilWorksPayrollSnapshot,
+  FoundationType,
   HaulerPayrollSnapshot,
   HaulerPayoutRecord,
+  HaulingLogEntry,
+  HaulingRateConfig,
+  ManpowerMember,
+  MastProjectState,
+  ProjectMaterialsTracking,
   ReportDetailsSpec,
 } from '@/entities/project/types';
 
@@ -52,11 +54,11 @@ export interface StaffWorkspaceDto {
     | 'lastUpdated'
   > & { reportDetails?: ReportDetailsSpec };
   haulerNames: string[];
-  destinations: { id: string; name: string }[];
+  destinations: { id: string; name: string; type?: FoundationType }[];
   haulingLogs: HaulingLogEntry[];
   haulingRateConfig: HaulingRateConfig;
-  inventorySummary?: import('@/entities/project/haulingInventory').CentralMaterialStatusRow[];
-  centralMaterials?: CentralMaterialItem[];
+  materialsTracking?: ProjectMaterialsTracking;
+  haulingMaterialOptions?: CentralMaterialItem[];
   manpowerRoster?: ManpowerMember[];
   civilAttendance?: CivilWorksAttendanceRecord[];
   civilPayrollHistory?: CivilWorksPayrollSnapshot[];
@@ -70,6 +72,7 @@ export type StaffCommandType =
   | 'payroll.status'
   | 'payout.save'
   | 'hauling.save'
+  | 'materials.tracking.save'
   | 'material.save'
   | 'material.delete'
   | 'rates.save';

@@ -207,7 +207,9 @@ describe('Staff access with real SQLite transactions', () => {
       ),
       text = await res.text();
     const dto = JSON.parse(text).workspace;
-    expect(dto.inventorySummary.length).toBeGreaterThan(0);
+    expect(dto.materialsTracking).toBeDefined();
+    expect(Array.isArray(dto.haulingMaterialOptions)).toBe(true);
+    expect(dto.haulingMaterialOptions.length).toBeGreaterThan(0);
     for (const key of [
       'manpowerRoster',
       'civilAttendance',
@@ -257,6 +259,8 @@ describe('Staff access with real SQLite transactions', () => {
     ).workspace;
     expect(dto.manpowerRoster).toBeDefined();
     expect(dto.haulingLogs).toBeDefined();
+    expect(dto).not.toHaveProperty('materialsTracking');
+    expect(dto).not.toHaveProperty('haulingMaterialOptions');
     expect(dto).not.toHaveProperty('centralMaterials');
     expect(
       (
@@ -816,20 +820,59 @@ describe('Concurrent saves, payroll settlement and session transitions', () => {
     }
   });
 
-  it('supports material.delete command with hauling_inventory permission', () => {
+  it('supports materials.tracking.save and material.delete commands with hauling_inventory permission', () => {
     const state = createSampleMast2Project();
-    const afterDelete = applyCommand(
+    const firstPadId = state.foundations[0]?.id;
+    const afterUnifiedSave = applyCommand(
       state,
       parseCommand({
-        operationId: 'op-del-mat-1',
+        operationId: 'op-unified-mat-1',
         expectedVersion: 1,
+        type: 'materials.tracking.save',
+        payload: {
+          centralPool: [
+            {
+              id: 'wpool-cement',
+              materialName: 'Portland Cement',
+              unit: 'bags',
+              estimatedRequiredQty: 120,
+              stockyardQty: 40,
+              siteQty: 80,
+            },
+          ],
+          foundationItems: firstPadId
+            ? [
+                {
+                  id: 'wmat-1',
+                  foundationId: firstPadId,
+                  sourceMaterialId: 'wpool-cement',
+                  materialName: 'Portland Cement',
+                  unit: 'bags',
+                  estimatedRequiredQty: 50,
+                  stockyardQty: 10,
+                  siteQty: 40,
+                },
+              ]
+            : [],
+        },
+      }),
+      ['hauling_inventory']
+    );
+    expect(afterUnifiedSave.materialsTracking?.centralPool).toHaveLength(1);
+    expect(afterUnifiedSave.materialsTracking?.centralPool[0].siteQty).toBe(80);
+
+    const afterDelete = applyCommand(
+      afterUnifiedSave,
+      parseCommand({
+        operationId: 'op-del-mat-1',
+        expectedVersion: 2,
         type: 'material.delete',
-        payload: { id: 'mat-cement' },
+        payload: { id: 'wpool-cement' },
       }),
       ['hauling_inventory']
     );
     expect(
-      afterDelete.centralMaterials?.some((m) => m.id === 'mat-cement')
+      afterDelete.materialsTracking?.centralPool.some((m) => m.id === 'wpool-cement')
     ).toBe(false);
 
     expect(() =>
@@ -837,9 +880,9 @@ describe('Concurrent saves, payroll settlement and session transitions', () => {
         afterDelete,
         parseCommand({
           operationId: 'op-del-mat-2',
-          expectedVersion: 2,
+          expectedVersion: 3,
           type: 'material.delete',
-          payload: { id: 'mat-cement' },
+          payload: { id: 'wpool-cement' },
         }),
         ['hauling_inventory']
       )
@@ -847,12 +890,12 @@ describe('Concurrent saves, payroll settlement and session transitions', () => {
 
     expect(() =>
       applyCommand(
-        state,
+        afterUnifiedSave,
         parseCommand({
           operationId: 'op-del-mat-3',
-          expectedVersion: 1,
+          expectedVersion: 2,
           type: 'material.delete',
-          payload: { id: 'mat-sand' },
+          payload: { id: 'wpool-cement' },
         }),
         ['manpower_payroll']
       )

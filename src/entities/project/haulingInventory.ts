@@ -9,6 +9,7 @@ import type {
   HaulingRateConfig,
   MastProjectState,
   ProjectType,
+  WeeklyReportCentralMaterialPoolItem,
 } from './types';
 
 export const HAULING_CREDIT_BLOCK_KG = 120;
@@ -713,17 +714,47 @@ export function getHauledDeliveriesForDate(
  * Builds the initial Daily Log material rows for a draft date, merging phase-relevant
  * centralized materials, previous-day carry-over remaining quantities, and hauled deliveries on `date`.
  */
+/**
+ * Converts unified Weekly Report central pool items into CentralMaterialItem-compatible
+ * adapters for Daily Logs seeding and Hauling Log matching without mutating the unified pool.
+ */
+export function poolItemsToCentralMaterialAdapters(
+  pool: readonly WeeklyReportCentralMaterialPoolItem[]
+): CentralMaterialItem[] {
+  return pool
+    .filter((p) => p.materialName.trim().length > 0)
+    .map((p) => ({
+      id: p.id,
+      name: p.materialName.trim(),
+      category: p.category ?? 'shared',
+      unit: p.unit?.trim() || 'bags',
+      haulingMaterialKey:
+        p.haulingMaterialKey ?? suggestHaulingMaterialCategory(p.materialName),
+      purchaseUnit: p.purchaseUnit,
+      unitsPerPurchaseUnit: p.unitsPerPurchaseUnit,
+      defaultKgPerUnit: p.defaultKgPerUnit,
+      targetQty: Math.max(0, Number(p.estimatedRequiredQty) || 0),
+      stockYardTotalQty: Math.max(0, Number(p.stockyardQty) || 0),
+      onSiteOpeningQty: Math.max(0, Number(p.siteQty) || 0),
+      remarks: p.remarks,
+    }));
+}
+
 export function buildCentralizedDailyLogMaterials(
   project: Pick<
     MastProjectState,
-    'projectType' | 'centralMaterials' | 'haulingLogs' | 'dailyLogs'
+    'projectType' | 'materialsTracking' | 'centralMaterials' | 'haulingLogs' | 'dailyLogs'
   >,
   prevLog: DailyActivityLogEntry | null | undefined,
   date: string,
   computeRemaining: (item: Pick<DailyLogMaterialItem, 'onSiteQty' | 'deliveredQty' | 'usedTodayQty'>) => number
 ): DailyLogMaterialItem[] {
   const phase: ProjectType = project.projectType ?? 'foundation';
-  const central = resolveCentralMaterials(project);
+  const unifiedPool = project.materialsTracking?.centralPool;
+  const usingUnifiedPool = Boolean(unifiedPool && unifiedPool.length > 0);
+  const central = usingUnifiedPool
+    ? poolItemsToCentralMaterialAdapters(unifiedPool!)
+    : resolveCentralMaterials(project);
   const phaseItems = central.filter(
     (m) => m.category === phase || m.category === 'shared'
   );
@@ -738,9 +769,7 @@ export function buildCentralizedDailyLogMaterials(
     if (k) prevByName.set(k, r);
   }
 
-  // Count prior hauling before `date`:
-  // - If no prevLog exists (or a row had no prior match), sum all trips strictly before `date`
-  // - If prevLog exists, also sum any gap-day hauling trips strictly between prevLog.date and `date`
+  // Count prior hauling before `date` for legacy cumulative centralMaterials mode:
   const priorHauledBeforeDateById = new Map<string, number>();
   const gapHauledById = new Map<string, number>();
   const prevDate = prevLog?.date || '';
@@ -774,10 +803,12 @@ export function buildCentralizedDailyLogMaterials(
     const prevMatch = prevById.get(item.id) ?? prevByName.get(k);
     const onSiteQty = prevMatch
       ? round2(computeRemaining(prevMatch) + (gapHauledById.get(item.id) ?? 0))
-      : round2(
-          (item.onSiteOpeningQty ?? 0) +
-            (priorHauledBeforeDateById.get(item.id) ?? 0)
-        );
+      : usingUnifiedPool
+        ? round2(item.onSiteOpeningQty ?? 0)
+        : round2(
+            (item.onSiteOpeningQty ?? 0) +
+              (priorHauledBeforeDateById.get(item.id) ?? 0)
+          );
     const deliveredQty =
       deliveries.byId.get(item.id) ?? deliveries.byName.get(k) ?? 0;
 
@@ -828,12 +859,19 @@ export function buildCentralizedDailyLogMaterials(
  * preserving `onSiteQty`, `usedTodayQty`, and `remarks` on existing rows.
  */
 export function syncDailyLogMaterialsWithHauling(
-  project: Pick<MastProjectState, 'centralMaterials' | 'haulingLogs'>,
+  project: Pick<
+    MastProjectState,
+    'materialsTracking' | 'centralMaterials' | 'haulingLogs'
+  >,
   date: string,
   currentRows: DailyLogMaterialItem[],
   computeRemaining: (item: Pick<DailyLogMaterialItem, 'onSiteQty' | 'deliveredQty' | 'usedTodayQty'>) => number
 ): DailyLogMaterialItem[] {
-  const central = resolveCentralMaterials(project);
+  const unifiedPool = project.materialsTracking?.centralPool;
+  const central =
+    unifiedPool && unifiedPool.length > 0
+      ? poolItemsToCentralMaterialAdapters(unifiedPool)
+      : resolveCentralMaterials(project);
   const deliveries = getHauledDeliveriesForDate(project.haulingLogs, date, central);
   const seenIds = new Set<string>();
   const seenNames = new Set<string>();

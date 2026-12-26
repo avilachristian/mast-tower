@@ -5,19 +5,24 @@ import {
   resolveKnownHaulerNames,
 } from '../src/entities/project/manpowerPayroll';
 import {
-  resolveCentralMaterials,
   resolveHaulingRateConfig,
-  computeCentralMaterialStatuses,
+  suggestHaulingMaterialCategory,
 } from '../src/entities/project/haulingInventory';
+import {
+  applyMaterialsTrackingToLatestWeeklyReport,
+  buildUnifiedHaulingMaterialOptions,
+  resolveProjectMaterialsTracking,
+} from '../src/entities/project/materialsTracking';
 import type {
   MastProjectState,
   ManpowerMember,
   HaulingLogEntry,
-  CentralMaterialItem,
   CivilWorksPayrollSnapshot,
   HaulerPayrollSnapshot,
   HaulerPayoutRecord,
   ReportDetailsSpec,
+  WeeklyReportCentralMaterialPoolItem,
+  WeeklyReportMaterialDeliveryItem,
 } from '../src/entities/project/types';
 import type {
   StaffCommand,
@@ -163,14 +168,14 @@ export function workspaceDto(
     },
     haulerNames: resolveKnownHaulerNames(s),
     destinations: hauling
-      ? s.foundations.map((f) => ({ id: f.id, name: f.name }))
+      ? s.foundations.map((f) => ({ id: f.id, name: f.name, type: f.type }))
       : [],
     haulingLogs: payroll || hauling ? s.haulingLogs : [],
     haulingRateConfig: resolveHaulingRateConfig(s),
     ...(hauling
       ? {
-          centralMaterials: resolveCentralMaterials(s),
-          inventorySummary: computeCentralMaterialStatuses(s),
+          materialsTracking: resolveProjectMaterialsTracking(s),
+          haulingMaterialOptions: buildUnifiedHaulingMaterialOptions(s),
         }
       : {}),
     ...(payroll
@@ -203,6 +208,7 @@ export function parseCommand(raw: unknown): StaffCommand {
       'payroll.status',
       'payout.save',
       'hauling.save',
+      'materials.tracking.save',
       'material.save',
       'material.delete',
       'rates.save',
@@ -254,6 +260,7 @@ export function applyCommand(
     s = structuredClone(state),
     hauling = [
       'hauling.save',
+      'materials.tracking.save',
       'material.save',
       'material.delete',
       'rates.save',
@@ -380,6 +387,129 @@ export function applyCommand(
         ratePerBlockPhp: num(p.ratePerBlockPhp),
       };
       break;
+    case 'materials.tracking.save': {
+      exact(p, ['centralPool', 'foundationItems', 'notes']);
+      if (!Array.isArray(p.centralPool) || !Array.isArray(p.foundationItems)) {
+        throw new CommandError('Expected centralPool and foundationItems arrays.');
+      }
+      const centralPool: WeeklyReportCentralMaterialPoolItem[] = p.centralPool.map(
+        (raw) => {
+          const itemObj = object(raw);
+          exact(itemObj, [
+            'id',
+            'materialName',
+            'unit',
+            'estimatedRequiredQty',
+            'stockyardQty',
+            'siteQty',
+            'remarks',
+            'category',
+            'haulingMaterialKey',
+            'defaultKgPerUnit',
+            'purchaseUnit',
+            'unitsPerPurchaseUnit',
+          ]);
+          const poolId = str(itemObj.id, 120);
+          const materialName = str(itemObj.materialName, 200, true);
+          return {
+            id: poolId,
+            materialName,
+            stockyardQty: num(itemObj.stockyardQty ?? 0),
+            siteQty: num(itemObj.siteQty ?? 0),
+            ...(itemObj.estimatedRequiredQty !== undefined
+              ? { estimatedRequiredQty: num(itemObj.estimatedRequiredQty) }
+              : {}),
+            ...(itemObj.unit !== undefined
+              ? { unit: str(itemObj.unit, 30, true) }
+              : {}),
+            ...(itemObj.remarks !== undefined
+              ? { remarks: str(itemObj.remarks, 2000, true) }
+              : {}),
+            ...(itemObj.category !== undefined
+              ? {
+                  category: choice(itemObj.category, [
+                    'foundation',
+                    'vertical_mast',
+                    'shared',
+                  ] as const),
+                }
+              : {}),
+            ...(itemObj.haulingMaterialKey !== undefined
+              ? { haulingMaterialKey: choice(itemObj.haulingMaterialKey, materials) }
+              : {}),
+            ...(itemObj.defaultKgPerUnit !== undefined
+              ? { defaultKgPerUnit: num(itemObj.defaultKgPerUnit, 0.001) }
+              : {}),
+            ...(itemObj.purchaseUnit !== undefined
+              ? { purchaseUnit: str(itemObj.purchaseUnit, 30, true) }
+              : {}),
+            ...(itemObj.unitsPerPurchaseUnit !== undefined
+              ? { unitsPerPurchaseUnit: num(itemObj.unitsPerPurchaseUnit, 0.001) }
+              : {}),
+          };
+        }
+      );
+
+      const foundationItems: WeeklyReportMaterialDeliveryItem[] =
+        p.foundationItems.map((raw) => {
+          const itemObj = object(raw);
+          exact(itemObj, [
+            'id',
+            'foundationId',
+            'sourceMaterialId',
+            'materialName',
+            'unit',
+            'estimatedRequiredQty',
+            'stockyardQty',
+            'siteQty',
+            'remarks',
+          ]);
+          const foundationId =
+            itemObj.foundationId !== undefined
+              ? str(itemObj.foundationId, 120, true)
+              : undefined;
+          if (
+            foundationId &&
+            !s.foundations.some((f) => f.id === foundationId)
+          ) {
+            throw new CommandError('Unknown foundation pad.');
+          }
+          return {
+            id: str(itemObj.id, 120),
+            ...(foundationId ? { foundationId } : {}),
+            ...(itemObj.sourceMaterialId !== undefined
+              ? {
+                  sourceMaterialId:
+                    str(itemObj.sourceMaterialId, 120, true) || undefined,
+                }
+              : {}),
+            materialName: str(itemObj.materialName, 200, true),
+            ...(itemObj.unit !== undefined
+              ? { unit: str(itemObj.unit, 30, true) }
+              : {}),
+            estimatedRequiredQty: num(itemObj.estimatedRequiredQty ?? 0),
+            stockyardQty: num(itemObj.stockyardQty ?? 0),
+            siteQty: num(itemObj.siteQty ?? 0),
+            ...(itemObj.remarks !== undefined
+              ? { remarks: str(itemObj.remarks, 2000, true) }
+              : {}),
+          };
+        });
+
+      const currentTracking = resolveProjectMaterialsTracking(s);
+      const updated = applyMaterialsTrackingToLatestWeeklyReport(s, {
+        ...currentTracking,
+        centralPool,
+        foundationItems,
+        notes:
+          p.notes !== undefined
+            ? str(p.notes, 2000, true) || undefined
+            : currentTracking.notes,
+      });
+      s.materialsTracking = updated.materialsTracking;
+      s.weeklyReports = updated.weeklyReports;
+      break;
+    }
     case 'material.save': {
       exact(p, [
         'id',
@@ -395,39 +525,64 @@ export function applyCommand(
         'onSiteOpeningQty',
         'remarks',
       ]);
-      const item: CentralMaterialItem = {
+      const name = str(p.name);
+      const poolItem: WeeklyReportCentralMaterialPoolItem = {
         id,
-        name: str(p.name),
+        materialName: name,
         category: choice(p.category, [
           'foundation',
           'vertical_mast',
           'shared',
         ] as const),
         unit: str(p.unit, 30),
-        haulingMaterialKey: choice(p.haulingMaterialKey, materials),
-        targetQty: num(p.targetQty),
-        stockYardTotalQty: num(p.stockYardTotalQty),
+        haulingMaterialKey: choice(
+          p.haulingMaterialKey ?? suggestHaulingMaterialCategory(name),
+          materials
+        ),
+        estimatedRequiredQty: num(p.targetQty),
+        stockyardQty: num(p.stockYardTotalQty),
+        siteQty: p.onSiteOpeningQty !== undefined ? num(p.onSiteOpeningQty) : 0,
       };
-      if (p.onSiteOpeningQty !== undefined)
-        item.onSiteOpeningQty = num(p.onSiteOpeningQty);
       if (p.defaultKgPerUnit !== undefined)
-        item.defaultKgPerUnit = num(p.defaultKgPerUnit);
+        poolItem.defaultKgPerUnit = num(p.defaultKgPerUnit, 0.001);
       if (p.unitsPerPurchaseUnit !== undefined)
-        item.unitsPerPurchaseUnit = num(p.unitsPerPurchaseUnit, 0.001);
+        poolItem.unitsPerPurchaseUnit = num(p.unitsPerPurchaseUnit, 0.001);
       if (p.purchaseUnit !== undefined)
-        item.purchaseUnit = str(p.purchaseUnit, 30, true);
-      if (p.remarks !== undefined) item.remarks = str(p.remarks, 2000, true);
-      s.centralMaterials = put(resolveCentralMaterials(s), item, updating);
+        poolItem.purchaseUnit = str(p.purchaseUnit, 30, true);
+      if (p.remarks !== undefined)
+        poolItem.remarks = str(p.remarks, 2000, true);
+      const currentTracking = resolveProjectMaterialsTracking(s);
+      const nextPool = put(currentTracking.centralPool, poolItem, updating);
+      const updated = applyMaterialsTrackingToLatestWeeklyReport(s, {
+        ...currentTracking,
+        centralPool: nextPool,
+      });
+      s.materialsTracking = updated.materialsTracking;
+      s.weeklyReports = updated.weeklyReports;
       break;
     }
     case 'material.delete': {
       exact(p, ['id']);
       const targetId = str(p.id);
-      const current = resolveCentralMaterials(s);
-      if (!current.some((m) => m.id === targetId)) {
+      const currentTracking = resolveProjectMaterialsTracking(s);
+      if (!currentTracking.centralPool.some((m) => m.id === targetId)) {
         throw new CommandError('Record no longer exists.', 409);
       }
-      s.centralMaterials = current.filter((m) => m.id !== targetId);
+      const nextPool = currentTracking.centralPool.filter(
+        (m) => m.id !== targetId
+      );
+      const nextFoundation = currentTracking.foundationItems.map((m) =>
+        m.sourceMaterialId === targetId
+          ? { ...m, sourceMaterialId: undefined }
+          : m
+      );
+      const updated = applyMaterialsTrackingToLatestWeeklyReport(s, {
+        ...currentTracking,
+        centralPool: nextPool,
+        foundationItems: nextFoundation,
+      });
+      s.materialsTracking = updated.materialsTracking;
+      s.weeklyReports = updated.weeklyReports;
       break;
     }
     case 'hauling.save': {
@@ -458,7 +613,9 @@ export function applyCommand(
           'Select an existing hauler. Ask the Site Engineer to add one if needed.'
         );
       const materialId = str(p.materialId),
-        item = resolveCentralMaterials(s).find((m) => m.id === materialId);
+        item = buildUnifiedHaulingMaterialOptions(s).find(
+          (m) => m.id === materialId
+        );
       if (!item) throw new CommandError('Unknown material.');
       const destination = str(p.destinationFoundationId);
       if (

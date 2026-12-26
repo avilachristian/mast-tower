@@ -1,5 +1,4 @@
 import { formatDateWithWeekday, todayLocalIso } from '../../shared/lib/dateUtils';
-import { computeCentralMaterialStatuses } from './haulingInventory';
 import { FOUNDATION_SPECS, resolveFoundationSpec } from './foundationSpecs';
 import type {
   DailyActivityLogEntry,
@@ -549,6 +548,9 @@ export function buildDefaultCentralMaterialPool(): WeeklyReportCentralMaterialPo
       stockyardQty: 0,
       siteQty: 0,
       remarks: '',
+      category: 'foundation',
+      haulingMaterialKey: 'cement',
+      defaultKgPerUnit: 40,
     },
     {
       id: `wpool-sand-${stamp}`,
@@ -558,6 +560,11 @@ export function buildDefaultCentralMaterialPool(): WeeklyReportCentralMaterialPo
       stockyardQty: 0,
       siteQty: 0,
       remarks: '',
+      category: 'foundation',
+      haulingMaterialKey: 'sand',
+      defaultKgPerUnit: 40,
+      purchaseUnit: 'cu.m',
+      unitsPerPurchaseUnit: 36,
     },
     {
       id: `wpool-gravel-${stamp}`,
@@ -567,6 +574,11 @@ export function buildDefaultCentralMaterialPool(): WeeklyReportCentralMaterialPo
       stockyardQty: 0,
       siteQty: 0,
       remarks: '',
+      category: 'foundation',
+      haulingMaterialKey: 'gravel',
+      defaultKgPerUnit: 40,
+      purchaseUnit: 'cu.m',
+      unitsPerPurchaseUnit: 36,
     },
     {
       id: `wpool-rebars-${stamp}`,
@@ -576,34 +588,10 @@ export function buildDefaultCentralMaterialPool(): WeeklyReportCentralMaterialPo
       stockyardQty: 0,
       siteQty: 0,
       remarks: '',
+      category: 'foundation',
+      haulingMaterialKey: 'rebar_20mm',
     },
   ];
-}
-
-export function buildCentralMaterialPoolFromProject(
-  project: Pick<
-    MastProjectState,
-    'projectType' | 'centralMaterials' | 'haulingLogs' | 'dailyLogs'
-  >
-): WeeklyReportCentralMaterialPoolItem[] {
-  const statuses = computeCentralMaterialStatuses(project);
-  const preferredCategory =
-    project.projectType === 'vertical_mast' ? 'vertical_mast' : 'foundation';
-  const phaseFiltered = statuses.filter(
-    (s) => s.item.category === preferredCategory || s.item.category === 'shared'
-  );
-  const source = phaseFiltered.length > 0 ? phaseFiltered : statuses;
-  const stamp = Date.now().toString(36);
-
-  return source.map((row, idx) => ({
-    id: `wpool-inv-${row.item.id}-${stamp}-${idx}`,
-    materialName: row.item.name,
-    unit: row.item.unit,
-    estimatedRequiredQty: Math.max(0, Number(row.item.targetQty) || 0),
-    stockyardQty: Math.max(0, Number(row.stockYardRemainingQty) || 0),
-    siteQty: Math.max(0, Number(row.totalDeliveredToSiteQty) || 0),
-    remarks: row.item.remarks ?? '',
-  }));
 }
 
 function roundQty2(val: number): number {
@@ -1057,7 +1045,8 @@ export interface WeeklyFoundationMaterialGroup {
  */
 export function groupWeeklyMaterialsByFoundation(
   items: readonly WeeklyReportMaterialDeliveryItem[] | undefined,
-  foundations?: readonly Pick<FoundationRecord, 'id' | 'type' | 'sector'>[],
+  foundations?: readonly (Pick<FoundationRecord, 'id' | 'type'> &
+    Partial<Pick<FoundationRecord, 'sector'>>)[],
   options?: { includeEmpty?: boolean }
 ): WeeklyFoundationMaterialGroup[] {
   const source = options?.includeEmpty
@@ -1197,34 +1186,6 @@ export function computeWeeklyMaterialDeliverySummary(
   };
 }
 
-/**
- * Builds WeeklyReportMaterialDeliveryItem rows from the project's live Hauling & Inventory
- * central material balances (Target Qty -> Estimated Required, Stockyard Remaining -> Stockyard Qty,
- * Total Delivered to Site -> Site Qty).
- */
-export function buildMaterialDeliveryItemsFromProject(
-  project: Pick<MastProjectState, 'projectType' | 'centralMaterials' | 'haulingLogs' | 'dailyLogs'>
-): WeeklyReportMaterialDeliveryItem[] {
-  const statuses = computeCentralMaterialStatuses(project);
-  const preferredCategory =
-    project.projectType === 'vertical_mast' ? 'vertical_mast' : 'foundation';
-  const phaseFiltered = statuses.filter(
-    (s) => s.item.category === preferredCategory || s.item.category === 'shared'
-  );
-  const source = phaseFiltered.length > 0 ? phaseFiltered : statuses;
-  const stamp = Date.now().toString(36);
-
-  return source.map((row, idx) => ({
-    id: `wmat-inv-${row.item.id}-${stamp}-${idx}`,
-    materialName: row.item.name,
-    unit: row.item.unit,
-    estimatedRequiredQty: Math.max(0, Number(row.item.targetQty) || 0),
-    stockyardQty: Math.max(0, Number(row.stockYardRemainingQty) || 0),
-    siteQty: Math.max(0, Number(row.totalDeliveredToSiteQty) || 0),
-    remarks: row.item.remarks ?? '',
-  }));
-}
-
 export interface ClonedWeeklyMaterialConfiguration {
   sourceWeekNumber: number;
   centralMaterialPool: WeeklyReportCentralMaterialPoolItem[];
@@ -1334,7 +1295,12 @@ export function cloneWeeklyReportMaterialConfiguration(
 export function createDefaultWeeklyReportDraft(
   project: Pick<
     MastProjectState,
-    'preparedBy' | 'reportDetails' | 'weeklyReports' | 'lastUpdated' | 'weeklyReportStartDay'
+    | 'preparedBy'
+    | 'reportDetails'
+    | 'weeklyReports'
+    | 'lastUpdated'
+    | 'weeklyReportStartDay'
+    | 'materialsTracking'
   >,
   referenceDateIso?: string
 ): Omit<WeeklyProgressReportEntry, 'id' | 'createdAt' | 'updatedAt'> {
@@ -1349,13 +1315,26 @@ export function createDefaultWeeklyReportDraft(
   const preparedBy =
     project.reportDetails?.preparedBy?.trim() || project.preparedBy?.trim() || '';
 
+  const trackingHasMaterials =
+    (project.materialsTracking?.centralPool?.length ?? 0) > 0 ||
+    (project.materialsTracking?.foundationItems?.length ?? 0) > 0;
   const precedingWithMaterials = findPrecedingWeeklyReportWithMaterials(
     project.weeklyReports,
     { beforeWeekNumber: weekNumber }
   );
-  const carriedMaterials = precedingWithMaterials
-    ? cloneWeeklyReportMaterialConfiguration(precedingWithMaterials)
-    : null;
+  const carriedMaterials = trackingHasMaterials
+    ? cloneWeeklyReportMaterialConfiguration({
+        weekNumber: 0,
+        centralMaterialPool: project.materialsTracking!.centralPool,
+        materialDeliveryItems: project.materialsTracking!.foundationItems,
+        showMaterialDeliveryOnPrint:
+          precedingWithMaterials?.showMaterialDeliveryOnPrint ?? true,
+        showIndividualFoundationStatusOnPrint:
+          precedingWithMaterials?.showIndividualFoundationStatusOnPrint ?? true,
+      })
+    : precedingWithMaterials
+      ? cloneWeeklyReportMaterialConfiguration(precedingWithMaterials)
+      : null;
 
   const precedingWithLogHauling = findPrecedingWeeklyReportWithLogHauling(
     project.weeklyReports,

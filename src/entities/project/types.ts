@@ -659,6 +659,28 @@ export interface WeeklyReportCentralMaterialPoolItem {
   /** Total on-site quantity available in the central sitewide pool to allocate across foundations. */
   siteQty: number;
   remarks?: string;
+  /** Optional phase scope metadata retained across inventory/hauling sync (never printed on Weekly PDF). */
+  category?: 'foundation' | 'vertical_mast' | 'shared';
+  /** Optional hauling category hint for weight & CSV reporting. */
+  haulingMaterialKey?: HaulingMaterialCategory;
+  /** Optional default kg per unit when logging horse hauling trips. */
+  defaultKgPerUnit?: number;
+  /** Optional bulk purchase unit label (e.g. "cu.m"). */
+  purchaseUnit?: string;
+  /** Optional units per purchase unit (e.g. 36 bags per cu.m). */
+  unitsPerPurchaseUnit?: number;
+}
+
+export interface ProjectMaterialsTracking {
+  /** Authoritative sitewide Central Material Source (Stockyard, On-Site Pool, Allocated/Free). */
+  centralPool: WeeklyReportCentralMaterialPoolItem[];
+  /** Per-foundation and general/sitewide material allocations & delivery progress. */
+  foundationItems: WeeklyReportMaterialDeliveryItem[];
+  /** Optional project-wide materials notes. */
+  notes?: string;
+  /** Tracks which WeeklyReport ID initially seeded this unified store (for idempotent migration). */
+  seededFromWeeklyReportId?: string;
+  updatedAt?: string;
 }
 
 export interface WeeklyReportMaterialDeliveryItem {
@@ -1108,6 +1130,9 @@ export interface MastProjectState {
   foundations: FoundationRecord[];
   verticalMast?: VerticalMastState;
   haulingLogs: HaulingLogEntry[];
+  /** Unified sitewide + per-foundation materials tracking (single source of truth synced with latest Weekly Report). */
+  materialsTracking?: ProjectMaterialsTracking;
+  /** @deprecated Legacy inventory array kept strictly for backward-compatible migration when materialsTracking is absent. */
   centralMaterials?: CentralMaterialItem[];
   haulingRateConfig?: HaulingRateConfig;
   haulerRoster?: string[];
