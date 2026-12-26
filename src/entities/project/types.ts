@@ -1,6 +1,7 @@
 export type ProjectType =
   | 'foundation'
   | 'vertical_mast'
+  | 'lidar'
   | 'safety_officer'
   | 'site_survey';
 
@@ -134,6 +135,80 @@ export interface FoundationCustomSpecs {
   towerAccessories?: string;
 }
 
+export interface ClientRepresentativeSignoff {
+  name?: string;
+  position?: string;
+  signatureUrl?: string;
+  date?: string;
+}
+
+export interface PourCardChecklistItemEntry {
+  status?: 'OK' | 'NOK' | '';
+  correctiveAction?: string;
+  dateCleared?: string;
+  clearedSignatureUrl?: string;
+}
+
+export interface FoundationPourCardData {
+  date?: string;
+  region?: string;
+  siteAddress?: string;
+  contractor?: string;
+  towerType?: string;
+  latitude?: string;
+  longitude?: string;
+  items?: Record<string, PourCardChecklistItemEntry>;
+  slumpPhotoDataUrl?: string;
+  slumpPhotoName?: string;
+  submittedBy?: ClientRepresentativeSignoff;
+  checkedBy?: ClientRepresentativeSignoff;
+  verifiedBy?: ClientRepresentativeSignoff;
+}
+
+export interface FoundationRebarMatrixRow {
+  topBar?: string;
+  bottomBar?: string;
+  stirrups?: string;
+}
+
+export interface RebarPhotoSlotEntry {
+  photoDataUrl?: string;
+  photoName?: string;
+}
+
+export type RebarWorkControlPhotoSlotKey =
+  | 'reinfSetting1'
+  | 'reinfSetting2'
+  | 'formworkSetting'
+  | 'foundationStraightness'
+  | 'concreteCover1'
+  | 'concreteCover2'
+  | 'anchorSetting1'
+  | 'anchorSetting2';
+
+export interface FoundationRebarWorkControlData {
+  date?: string;
+  structure?: string;
+  lineAndGrade?: string;
+  excavationDepth?: string;
+  grade?: string;
+  tieWire?: string;
+  diameter?: FoundationRebarMatrixRow;
+  installation?: FoundationRebarMatrixRow;
+  quantity?: FoundationRebarMatrixRow;
+  spacing?: FoundationRebarMatrixRow;
+  chairBar?: string;
+  formWorks?: string;
+  anchorBolt?: string;
+  settingPlate?: string;
+  remarks?: string;
+  comments?: string;
+  photos?: Partial<Record<RebarWorkControlPhotoSlotKey, RebarPhotoSlotEntry>>;
+  submittedBy?: ClientRepresentativeSignoff;
+  checkedBy?: ClientRepresentativeSignoff;
+  verifiedBy?: ClientRepresentativeSignoff;
+}
+
 export interface FoundationRecord {
   id: string; // e.g., 'PF-0', 'I-C1', 'I-B1', 'I-A1', 'I-B2'
   code: string;
@@ -162,6 +237,10 @@ export interface FoundationRecord {
   actualSandBagsUsed: number;
   actualGravelBagsUsed: number;
   notes: string;
+  /** Client Template 2: Foundation Checklist & Pour Card (Tower Footing). */
+  pourCard?: FoundationPourCardData;
+  /** Client Template 3: Foundation Rebar Inspection & Anchor Rod Installation Report (Work Control Record). */
+  rebarWorkControl?: FoundationRebarWorkControlData;
 }
 
 export type HaulingMaterialCategory =
@@ -207,7 +286,7 @@ export interface HaulingLogEntry {
 export interface CentralMaterialItem {
   id: string;
   name: string;
-  category: 'foundation' | 'vertical_mast' | 'shared';
+  category: 'foundation' | 'vertical_mast' | 'lidar' | 'shared';
   unit: string; // 'bags', 'pcs', 'sec', 'sets', 'kg'
   haulingMaterialKey: HaulingMaterialCategory;
   purchaseUnit?: string; // e.g. 'cu.m' for sand & gravel
@@ -363,6 +442,32 @@ export interface DailyLogActivityItem {
   foundationId?: string;
   status: DailyLogActivityStatus;
   remarks?: string;
+  /** Client DSR Template: planned schedule date (YYYY-MM-DD or display text). */
+  planDate?: string;
+  /** Client DSR Template: actual execution date (defaults to Daily Log date). */
+  actualDate?: string;
+  /** Client DSR Template: 0–100 percentage complete. */
+  pctComplete?: number;
+  /** Client DSR Template: delay in days (defaults to 0). */
+  delayDays?: number;
+}
+
+export interface DsrHsseCheckItemEntry {
+  status?: 'OK' | 'Not OK' | '';
+  remark?: string;
+}
+
+export interface DailySiteReportData {
+  siteType?: string;
+  towerType?: string;
+  towerHeight?: string;
+  latitude?: string;
+  longitude?: string;
+  hsseItems?: Record<string, DsrHsseCheckItemEntry>;
+  comments?: string;
+  preparedMobile?: string;
+  preparedPosition?: string;
+  selectedPhotoIds?: string[];
 }
 
 export interface DailyLogMaterialItem {
@@ -444,6 +549,8 @@ export interface DailyActivityLogEntry {
   safetyAndVisitors?: string;
   nextDayPlan?: string;
   issuesOrDelays: string;
+  /** Client Template 1: Daily Site Report (DSR) extensions. */
+  dsrData?: DailySiteReportData;
 }
 
 export interface SiteEquipmentItem {
@@ -482,6 +589,22 @@ export interface ReportDetailsSpec {
   approvedSignatureUrl?: string;
   safetyOfficerBy?: string;
   safetyOfficerSignatureUrl?: string;
+  /** Shared Client Template metadata defaults (DSR & Foundation Pour Card). */
+  region?: string;
+  siteType?: string;
+  towerType?: string;
+  latitude?: string;
+  longitude?: string;
+  preparedMobile?: string;
+  subContractorRep?: string;
+  subContractorPosition?: string;
+  subContractorSignatureUrl?: string;
+  gediRep?: string;
+  gediPosition?: string;
+  gediSignatureUrl?: string;
+  pgpcRep?: string;
+  pgpcPosition?: string;
+  pgpcSignatureUrl?: string;
   logoHeightPx?: number;
   logos?: {
     left?: ReportLogoItem;
@@ -660,7 +783,7 @@ export interface WeeklyReportCentralMaterialPoolItem {
   siteQty: number;
   remarks?: string;
   /** Optional phase scope metadata retained across inventory/hauling sync (never printed on Weekly PDF). */
-  category?: 'foundation' | 'vertical_mast' | 'shared';
+  category?: 'foundation' | 'vertical_mast' | 'lidar' | 'shared';
   /** Optional hauling category hint for weight & CSV reporting. */
   haulingMaterialKey?: HaulingMaterialCategory;
   /** Optional default kg per unit when logging horse hauling trips. */
@@ -1118,6 +1241,84 @@ export interface SiteSurveyWorkspaceData {
   reports: SiteSurveyReportEntry[];
 }
 
+export type LidarFootingRole = 'pv_footing' | 'lidar_plinth';
+
+export type LidarSubsystemId =
+  | 'COMPOUND-PAD'
+  | 'FENCE-1800'
+  | 'POLE-2800'
+  | 'PV-RACK'
+  | 'PV-PANELS'
+  | 'LDR-UNIT';
+
+export type LidarSubsystemStatus =
+  | 'not_started'
+  | 'material_staged'
+  | 'erected_mounted'
+  | 'wired_torqued'
+  | 'verified_commissioned';
+
+export interface LidarSubsystemChecklist {
+  materialStaged: boolean;
+  frameMounted: boolean;
+  torquedAligned: boolean;
+  wiredCommissioned: boolean;
+}
+
+export interface LidarFootingRecord {
+  id: string; // 'PV-F1'..'PV-F8' | 'LDR-PAD'
+  code: string;
+  name: string;
+  role: LidarFootingRole;
+  rowLabel: string;
+  colIndex: number;
+  xMm: number; // local enclosure X coordinate (0..6000)
+  zMm: number; // local enclosure Z coordinate (0..4000)
+  widthMm: number;
+  lengthMm: number;
+  heightMm: number;
+  anchorSpec: string;
+  concreteCuM: number;
+  status: FoundationStatus;
+  checklist: FoundationStageChecklist;
+  pourDate?: string;
+  completedDate?: string;
+  notes: string;
+  photos?: WeeklyReportDocumentationItem[];
+  inspectionChecklist?: Partial<
+    Record<FoundationInspectionItemKey, FoundationInspectionEntry>
+  >;
+  customInspectionItems?: CustomFoundationInspectionItem[];
+  removedInspectionKeys?: string[];
+  inspectionMeta?: FoundationInspectionMeta;
+}
+
+export interface LidarSubsystemRecord {
+  id: LidarSubsystemId;
+  code: string;
+  name: string;
+  specSummary: string;
+  dimensionsSummary: string;
+  weightPct: number;
+  status: LidarSubsystemStatus;
+  checklist: LidarSubsystemChecklist;
+  installedDate?: string;
+  verifiedDate?: string;
+  notes: string;
+  photos?: WeeklyReportDocumentationItem[];
+  inspectionChecklist?: Partial<
+    Record<FoundationInspectionItemKey, FoundationInspectionEntry>
+  >;
+  customInspectionItems?: CustomFoundationInspectionItem[];
+  removedInspectionKeys?: string[];
+  inspectionMeta?: FoundationInspectionMeta;
+}
+
+export interface LidarStationState {
+  footings: LidarFootingRecord[];
+  subsystems: LidarSubsystemRecord[];
+}
+
 export interface MastProjectState {
   projectType?: ProjectType;
   projectName: string;
@@ -1129,6 +1330,7 @@ export interface MastProjectState {
   reportDetails?: ReportDetailsSpec;
   foundations: FoundationRecord[];
   verticalMast?: VerticalMastState;
+  lidar?: LidarStationState;
   haulingLogs: HaulingLogEntry[];
   /** Unified sitewide + per-foundation materials tracking (single source of truth synced with latest Weekly Report). */
   materialsTracking?: ProjectMaterialsTracking;
@@ -1152,7 +1354,11 @@ export interface MastProjectState {
   siteSurveyData?: SiteSurveyWorkspaceData;
 }
 
-export type ClientShowcasePhaseMode = 'both' | 'foundation' | 'vertical_mast';
+export type ClientShowcasePhaseMode =
+  | 'both'
+  | 'foundation'
+  | 'vertical_mast'
+  | 'lidar';
 
 export interface ClientShowcaseSettings {
   enabled: boolean;
@@ -1267,6 +1473,7 @@ export interface ClientProjectShowcaseDto {
   settings: ClientShowcaseSettings;
   foundations: ClientFoundationSummary[];
   verticalMastSummary?: VerticalMastState;
+  lidarSummary?: LidarStationState;
   highlights: ClientDailyHighlightDto[];
 }
 

@@ -31,7 +31,9 @@ import {
 } from '@/entities/project/weeklyReport';
 import type { MastSelectionTarget } from '@/shared/state/uiStore';
 import { OverallVerticalMastStatusSheet } from '@/widgets/mast-tower/OverallVerticalMastStatusSheet';
+import { OverallLidarStatusSheet } from '@/widgets/lidar/OverallLidarStatusSheet';
 import { OverallProjectStatusSheet } from './OverallProjectStatusSheet';
+import { computeLidarMetrics } from '@/entities/project/lidarCalculations';
 
 const STATUS_STYLE: Record<
   WeeklyReportActivityStatus,
@@ -78,6 +80,7 @@ export function WeeklyProgressReportSheet({
   showIndividualFoundationStatus?: boolean;
 }) {
   const isVerticalMast = project.projectType === 'vertical_mast';
+  const isLidarProject = project.projectType === 'lidar';
   const includeMaterialDelivery =
     showMaterialDelivery ?? report.showMaterialDeliveryOnPrint !== false;
   const includeLogHauling =
@@ -87,11 +90,14 @@ export function WeeklyProgressReportSheet({
     report.showIndividualFoundationStatusOnPrint !== false;
 
   const overallProgressPct = useMemo(() => {
+    if (isLidarProject) {
+      return computeLidarMetrics(project).overallProgressPct;
+    }
     if (isVerticalMast) {
       return computeVerticalMastMetrics(project).overallProgressPct;
     }
     return buildOverallProjectStatusReportData(project).metrics.overallProgressPct;
-  }, [isVerticalMast, project]);
+  }, [isLidarProject, isVerticalMast, project]);
 
   const validActivities = useMemo(
     () => (report.activities ?? []).filter((a) => a.description.trim().length > 0),
@@ -203,9 +209,11 @@ export function WeeklyProgressReportSheet({
     report.weekEndDate
   );
 
-  const defaultHeading = isVerticalMast
-    ? 'WEEKLY VERTICAL MAST PROGRESS REPORT'
-    : 'WEEKLY PROGRESS REPORT';
+  const defaultHeading = isLidarProject
+    ? 'WEEKLY PV LIDAR STATION PROGRESS REPORT'
+    : isVerticalMast
+      ? 'WEEKLY VERTICAL MAST PROGRESS REPORT'
+      : 'WEEKLY PROGRESS REPORT';
   const titleOverride = report.title?.trim()
     ? report.title.trim().toUpperCase()
     : defaultHeading;
@@ -1118,6 +1126,20 @@ export function WeeklyProgressReportSheet({
       </div>
     </>
   );
+
+  if (isLidarProject) {
+    return (
+      <OverallLidarStatusSheet
+        project={project}
+        titleOverride={titleOverride}
+        subtitleOverride={subtitleOverride}
+        reportDateOverride={report.weekEndDate || project.lastUpdated}
+        preparedByOverride={report.preparedBy?.trim() || undefined}
+        topBanner={topBanner}
+        additionalSections={additionalSections}
+      />
+    );
+  }
 
   if (isVerticalMast) {
     return (

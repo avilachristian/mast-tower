@@ -294,6 +294,38 @@ export function computeProjectConflictDiff(
     sections.push(vmSection);
   }
 
+  if (localState.lidar || cloudState.lidar) {
+    const lidarSection: ConflictDiffSection = {
+      title: 'PV LiDAR Station',
+      diffs: [],
+    };
+    const localFootings = (localState.lidar?.footings ?? []).filter(
+      (f) => f.status === 'completed'
+    ).length;
+    const cloudFootings = (cloudState.lidar?.footings ?? []).filter(
+      (f) => f.status === 'completed'
+    ).length;
+    addDiff(
+      lidarSection,
+      'Completed Footings',
+      `${localFootings} / ${localState.lidar?.footings?.length ?? 0}`,
+      `${cloudFootings} / ${cloudState.lidar?.footings?.length ?? 0}`
+    );
+    const localSubsystems = (localState.lidar?.subsystems ?? []).filter(
+      (s) => s.status === 'verified_commissioned'
+    ).length;
+    const cloudSubsystems = (cloudState.lidar?.subsystems ?? []).filter(
+      (s) => s.status === 'verified_commissioned'
+    ).length;
+    addDiff(
+      lidarSection,
+      'Commissioned Systems',
+      `${localSubsystems} / ${localState.lidar?.subsystems?.length ?? 0}`,
+      `${cloudSubsystems} / ${cloudState.lidar?.subsystems?.length ?? 0}`
+    );
+    sections.push(lidarSection);
+  }
+
   if ((localState.weeklyReports?.length ?? 0) > 0 || (cloudState.weeklyReports?.length ?? 0) > 0) {
     const wrSection: ConflictDiffSection = {
       title: 'Weekly Progress Reports',

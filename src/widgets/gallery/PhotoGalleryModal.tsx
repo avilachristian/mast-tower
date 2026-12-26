@@ -279,6 +279,7 @@ export function PhotoGalleryModal({
               <option value="weekly_report">Weekly Reports</option>
               <option value="foundation_inspection">Foundations</option>
               <option value="vertical_mast_inspection">Vertical Mast</option>
+              <option value="lidar_inspection">PV LiDAR Station</option>
             </select>
           </div>
 

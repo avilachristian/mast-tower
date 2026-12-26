@@ -10,6 +10,23 @@ export interface InlineImageCapableState {
       inspectorSignatureUrl?: string;
       verifiedSignatureUrl?: string;
     };
+    pourCard?: {
+      slumpPhotoDataUrl?: string;
+      slumpPhotoName?: string;
+      items?: Record<string, { clearedSignatureUrl?: string } | undefined>;
+      submittedBy?: { signatureUrl?: string };
+      checkedBy?: { signatureUrl?: string };
+      verifiedBy?: { signatureUrl?: string };
+    };
+    rebarWorkControl?: {
+      photos?: Record<
+        string,
+        { photoDataUrl?: string; photoName?: string } | undefined
+      >;
+      submittedBy?: { signatureUrl?: string };
+      checkedBy?: { signatureUrl?: string };
+      verifiedBy?: { signatureUrl?: string };
+    };
   }>;
   verticalMast?: {
     sections: Array<{
@@ -23,6 +40,30 @@ export interface InlineImageCapableState {
       };
     }>;
     guyLayers: Array<{
+      inspectionChecklist?: Record<
+        string,
+        { photoDataUrl?: string; photoName?: string } | undefined
+      >;
+      inspectionMeta?: {
+        inspectorSignatureUrl?: string;
+        verifiedSignatureUrl?: string;
+      };
+    }>;
+  };
+  lidar?: {
+    footings: Array<{
+      photos?: Array<{ photoDataUrl?: string; photoName?: string }>;
+      inspectionChecklist?: Record<
+        string,
+        { photoDataUrl?: string; photoName?: string } | undefined
+      >;
+      inspectionMeta?: {
+        inspectorSignatureUrl?: string;
+        verifiedSignatureUrl?: string;
+      };
+    }>;
+    subsystems: Array<{
+      photos?: Array<{ photoDataUrl?: string; photoName?: string }>;
       inspectionChecklist?: Record<
         string,
         { photoDataUrl?: string; photoName?: string } | undefined
@@ -66,6 +107,9 @@ export interface InlineImageCapableState {
     checkedSignatureUrl?: string;
     approvedSignatureUrl?: string;
     safetyOfficerSignatureUrl?: string;
+    subContractorSignatureUrl?: string;
+    gediSignatureUrl?: string;
+    pgpcSignatureUrl?: string;
     logos?: {
       left?: { dataUrl: string; caption?: string };
       center?: { dataUrl: string; caption?: string };
@@ -94,17 +138,65 @@ export function collectInlineImageRefs(
   const refs: InlineImageRef[] = [];
 
   for (const f of state.foundations ?? []) {
-    if (!f.inspectionChecklist) continue;
-    for (const [key, entry] of Object.entries(f.inspectionChecklist)) {
-      if (entry?.photoDataUrl && entry.photoDataUrl.startsWith('data:image/')) {
-        refs.push({
-          category: 'inspection',
-          nameHint: entry.photoName || `foundation-${key}.jpg`,
-          getValue: () => entry.photoDataUrl,
-          setValue: (next) => {
-            entry.photoDataUrl = next;
-          },
-        });
+    if (f.inspectionChecklist) {
+      for (const [key, entry] of Object.entries(f.inspectionChecklist)) {
+        if (entry?.photoDataUrl && entry.photoDataUrl.startsWith('data:image/')) {
+          refs.push({
+            category: 'inspection',
+            nameHint: entry.photoName || `foundation-${key}.jpg`,
+            getValue: () => entry.photoDataUrl,
+            setValue: (next) => {
+              entry.photoDataUrl = next;
+            },
+          });
+        }
+      }
+    }
+    if (
+      f.pourCard?.slumpPhotoDataUrl &&
+      f.pourCard.slumpPhotoDataUrl.startsWith('data:image/')
+    ) {
+      refs.push({
+        category: 'inspection',
+        nameHint: f.pourCard.slumpPhotoName || 'pour-card-slump.jpg',
+        getValue: () => f.pourCard!.slumpPhotoDataUrl,
+        setValue: (next) => {
+          f.pourCard!.slumpPhotoDataUrl = next;
+        },
+      });
+    }
+    if (f.pourCard?.items) {
+      for (const [key, item] of Object.entries(f.pourCard.items)) {
+        if (
+          item?.clearedSignatureUrl &&
+          item.clearedSignatureUrl.startsWith('data:image/')
+        ) {
+          refs.push({
+            category: 'signature',
+            nameHint: `pour-card-${key}-sig.png`,
+            getValue: () => item.clearedSignatureUrl,
+            setValue: (next) => {
+              item.clearedSignatureUrl = next;
+            },
+          });
+        }
+      }
+    }
+    if (f.rebarWorkControl?.photos) {
+      for (const [slotKey, photo] of Object.entries(f.rebarWorkControl.photos)) {
+        if (
+          photo?.photoDataUrl &&
+          photo.photoDataUrl.startsWith('data:image/')
+        ) {
+          refs.push({
+            category: 'inspection',
+            nameHint: photo.photoName || `rebar-${slotKey}.jpg`,
+            getValue: () => photo.photoDataUrl,
+            setValue: (next) => {
+              photo.photoDataUrl = next;
+            },
+          });
+        }
       }
     }
   }
@@ -132,6 +224,62 @@ export function collectInlineImageRefs(
         refs.push({
           category: 'inspection',
           nameHint: entry.photoName || `mast-layer-${key}.jpg`,
+          getValue: () => entry.photoDataUrl,
+          setValue: (next) => {
+            entry.photoDataUrl = next;
+          },
+        });
+      }
+    }
+  }
+
+  for (const footing of state.lidar?.footings ?? []) {
+    for (const photo of footing.photos ?? []) {
+      if (photo.photoDataUrl && photo.photoDataUrl.startsWith('data:image/')) {
+        refs.push({
+          category: 'inspection',
+          nameHint: photo.photoName || 'lidar-footing.jpg',
+          getValue: () => photo.photoDataUrl,
+          setValue: (next) => {
+            photo.photoDataUrl = next;
+          },
+        });
+      }
+    }
+    if (!footing.inspectionChecklist) continue;
+    for (const [key, entry] of Object.entries(footing.inspectionChecklist)) {
+      if (entry?.photoDataUrl && entry.photoDataUrl.startsWith('data:image/')) {
+        refs.push({
+          category: 'inspection',
+          nameHint: entry.photoName || `lidar-footing-${key}.jpg`,
+          getValue: () => entry.photoDataUrl,
+          setValue: (next) => {
+            entry.photoDataUrl = next;
+          },
+        });
+      }
+    }
+  }
+
+  for (const sub of state.lidar?.subsystems ?? []) {
+    for (const photo of sub.photos ?? []) {
+      if (photo.photoDataUrl && photo.photoDataUrl.startsWith('data:image/')) {
+        refs.push({
+          category: 'inspection',
+          nameHint: photo.photoName || 'lidar-subsystem.jpg',
+          getValue: () => photo.photoDataUrl,
+          setValue: (next) => {
+            photo.photoDataUrl = next;
+          },
+        });
+      }
+    }
+    if (!sub.inspectionChecklist) continue;
+    for (const [key, entry] of Object.entries(sub.inspectionChecklist)) {
+      if (entry?.photoDataUrl && entry.photoDataUrl.startsWith('data:image/')) {
+        refs.push({
+          category: 'inspection',
+          nameHint: entry.photoName || `lidar-sub-${key}.jpg`,
           getValue: () => entry.photoDataUrl,
           setValue: (next) => {
             entry.photoDataUrl = next;
@@ -261,7 +409,10 @@ export function collectInlineImageRefs(
         | 'preparedSignatureUrl'
         | 'checkedSignatureUrl'
         | 'approvedSignatureUrl'
-        | 'safetyOfficerSignatureUrl',
+        | 'safetyOfficerSignatureUrl'
+        | 'subContractorSignatureUrl'
+        | 'gediSignatureUrl'
+        | 'pgpcSignatureUrl',
       nameHint: string
     ) => {
       const val = reportDetails[field];
@@ -280,7 +431,34 @@ export function collectInlineImageRefs(
     pushReportSig('checkedSignatureUrl', 'signature-checked.png');
     pushReportSig('approvedSignatureUrl', 'signature-approved.png');
     pushReportSig('safetyOfficerSignatureUrl', 'signature-safety-officer.png');
+    pushReportSig('subContractorSignatureUrl', 'signature-subcontractor.png');
+    pushReportSig('gediSignatureUrl', 'signature-gedi.png');
+    pushReportSig('pgpcSignatureUrl', 'signature-pgpc.png');
   }
+
+  const pushRepSignoffs = (
+    prefix: string,
+    obj?: {
+      submittedBy?: { signatureUrl?: string };
+      checkedBy?: { signatureUrl?: string };
+      verifiedBy?: { signatureUrl?: string };
+    }
+  ) => {
+    if (!obj) return;
+    for (const role of ['submittedBy', 'checkedBy', 'verifiedBy'] as const) {
+      const url = obj[role]?.signatureUrl;
+      if (url && url.startsWith('data:image/')) {
+        refs.push({
+          category: 'signature',
+          nameHint: `${prefix}-${role}-sig.png`,
+          getValue: () => obj[role]!.signatureUrl,
+          setValue: (next) => {
+            obj[role]!.signatureUrl = next;
+          },
+        });
+      }
+    }
+  };
 
   const collectMetaSignatures = (
     prefix: string,
@@ -315,14 +493,22 @@ export function collectInlineImageRefs(
     }
   };
 
-  (state.foundations ?? []).forEach((f, idx) =>
-    collectMetaSignatures(`foundation-${idx}`, f.inspectionMeta)
-  );
+  (state.foundations ?? []).forEach((f, idx) => {
+    collectMetaSignatures(`foundation-${idx}`, f.inspectionMeta);
+    pushRepSignoffs(`foundation-${idx}-pour`, f.pourCard);
+    pushRepSignoffs(`foundation-${idx}-rebar`, f.rebarWorkControl);
+  });
   (state.verticalMast?.sections ?? []).forEach((sec, idx) =>
     collectMetaSignatures(`mast-sec-${idx}`, sec.inspectionMeta)
   );
   (state.verticalMast?.guyLayers ?? []).forEach((layer, idx) =>
     collectMetaSignatures(`mast-layer-${idx}`, layer.inspectionMeta)
+  );
+  (state.lidar?.footings ?? []).forEach((footing, idx) =>
+    collectMetaSignatures(`lidar-footing-${idx}`, footing.inspectionMeta)
+  );
+  (state.lidar?.subsystems ?? []).forEach((sub, idx) =>
+    collectMetaSignatures(`lidar-sub-${idx}`, sub.inspectionMeta)
   );
 
   return refs;

@@ -33,9 +33,11 @@ export type DailyLogModalTarget =
 interface DailyLogRowEditorModalProps {
   target: DailyLogModalTarget | null;
   isVerticalMast: boolean;
+  isLidarProject?: boolean;
   roles: WorkerRole[];
   activityStatuses: DailyLogActivityStatus[];
   foundations: FoundationRecord[];
+  lidarLocations?: Array<{ id: string; label: string }>;
   verticalMastSections: TowerSectionRecord[];
   verticalMastGuyLayers: GuyLayerRecord[];
   onClose: () => void;
@@ -62,9 +64,11 @@ const MODAL_TITLES: Record<DailyLogModalTarget['kind'], { add: string; edit: str
 export function DailyLogRowEditorModal({
   target,
   isVerticalMast,
+  isLidarProject = false,
   roles,
   activityStatuses,
   foundations,
+  lidarLocations = [],
   verticalMastSections,
   verticalMastGuyLayers,
   onClose,
@@ -387,7 +391,15 @@ export function DailyLogRowEditorModal({
                     className="w-full h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800"
                   >
                     <option value="">Site</option>
-                    {isVerticalMast ? (
+                    {isLidarProject ? (
+                      <optgroup label="PV LiDAR Station">
+                        {lidarLocations.map((loc) => (
+                          <option key={loc.id} value={loc.id}>
+                            {loc.id}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ) : isVerticalMast ? (
                       <>
                         <optgroup label="Guy Layers">
                           {verticalMastGuyLayers.map((g) => (
@@ -465,6 +477,70 @@ export function DailyLogRowEditorModal({
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
                 />
               </label>
+
+              <div className="grid grid-cols-3 gap-2">
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                    Plan Date
+                  </span>
+                  <input
+                    type="date"
+                    value={draft.item.planDate ?? ''}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        item: { ...draft.item, planDate: e.target.value },
+                      })
+                    }
+                    className="w-full h-10 rounded-xl border border-slate-300 px-2 text-xs text-slate-800"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                    % Complete
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={draft.item.pctComplete ?? ''}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        item: {
+                          ...draft.item,
+                          pctComplete:
+                            e.target.value === ''
+                              ? undefined
+                              : Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                        },
+                      })
+                    }
+                    placeholder="Auto"
+                    className="w-full h-10 rounded-xl border border-slate-300 px-2 text-xs text-slate-800 text-center"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                    Delay (Days)
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={draft.item.delayDays ?? 0}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        item: {
+                          ...draft.item,
+                          delayDays: Math.max(0, Number(e.target.value) || 0),
+                        },
+                      })
+                    }
+                    className="w-full h-10 rounded-xl border border-slate-300 px-2 text-xs text-slate-800 text-center"
+                  />
+                </label>
+              </div>
 
               <label className="block space-y-1">
                 <span className="text-xs font-bold uppercase tracking-wide text-slate-600">

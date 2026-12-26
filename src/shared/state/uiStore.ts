@@ -33,6 +33,11 @@ export type MastSelectionTarget = {
   id: string;
 };
 
+export type LidarSelectionTarget = {
+  kind: 'footing' | 'subsystem';
+  id: string;
+};
+
 export type PrintPaperSize = 'A4' | 'A3' | 'letter' | 'legal';
 export type PrintOrientation = 'portrait' | 'landscape';
 export type MastVerticalScale = 1 | 1.5 | 2 | 3;
@@ -148,6 +153,11 @@ export function shouldOpenLauncherOnStartup(
   }
 }
 
+export type InspectionReportFormat =
+  | 'checklist'
+  | 'pour_card'
+  | 'rebar_work_control';
+
 interface UiState {
   activeAppTab: ActiveAppTab;
   projectStatusSubTab: ProjectStatusSubTab;
@@ -160,8 +170,10 @@ interface UiState {
   weeklyReportPrintId: string | null;
   reportOpen: boolean;
   inspectionReportOpen: boolean;
+  inspectionReportFormat: InspectionReportFormat;
   overallReportOpen: boolean;
   selectedMastTarget: MastSelectionTarget;
+  selectedLidarTarget: LidarSelectionTarget;
   mastVerticalScale: MastVerticalScale;
   printPaperSize: PrintPaperSize;
   printOrientation: PrintOrientation;
@@ -182,12 +194,14 @@ interface UiState {
   setPendingEditDailyLogId: (id: string | null) => void;
   setWeeklyReportPrintId: (id: string | null) => void;
   setReportOpen: (open: boolean) => void;
-  setInspectionReportOpen: (open: boolean) => void;
+  setInspectionReportOpen: (open: boolean, format?: InspectionReportFormat) => void;
+  setInspectionReportFormat: (format: InspectionReportFormat) => void;
   setOverallReportOpen: (open: boolean) => void;
   materialsReportOpen: boolean;
   materialsReportPhaseScope: 'active' | 'all';
   setMaterialsReportOpen: (open: boolean, scope?: 'active' | 'all') => void;
   setSelectedMastTarget: (target: MastSelectionTarget) => void;
+  setSelectedLidarTarget: (target: LidarSelectionTarget) => void;
   setMastVerticalScale: (scale: MastVerticalScale) => void;
   setPrintPaperSize: (size: PrintPaperSize) => void;
   setPrintOrientation: (orientation: PrintOrientation) => void;
@@ -214,10 +228,12 @@ export const useUiStore = create<UiState>((set) => ({
   weeklyReportPrintId: null,
   reportOpen: false,
   inspectionReportOpen: false,
+  inspectionReportFormat: 'checklist',
   overallReportOpen: false,
   materialsReportOpen: false,
   materialsReportPhaseScope: 'active',
   selectedMastTarget: { kind: 'section', id: 'S01' },
+  selectedLidarTarget: { kind: 'footing', id: 'PV-F1' },
   mastVerticalScale: 1,
   printPaperSize: 'A4',
   printOrientation: 'portrait',
@@ -298,7 +314,13 @@ export const useUiStore = create<UiState>((set) => ({
   setPendingEditDailyLogId: (id) => set({ pendingEditDailyLogId: id }),
   setWeeklyReportPrintId: (id) => set({ weeklyReportPrintId: id }),
   setReportOpen: (open) => set({ reportOpen: open }),
-  setInspectionReportOpen: (open) => set({ inspectionReportOpen: open }),
+  setInspectionReportOpen: (open, format) =>
+    set((state) => ({
+      inspectionReportOpen: open,
+      inspectionReportFormat: format ?? state.inspectionReportFormat,
+    })),
+  setInspectionReportFormat: (inspectionReportFormat) =>
+    set({ inspectionReportFormat }),
   setOverallReportOpen: (open) => set({ overallReportOpen: open }),
   setMaterialsReportOpen: (open, scope) =>
     set((state) => ({
@@ -306,6 +328,7 @@ export const useUiStore = create<UiState>((set) => ({
       materialsReportPhaseScope: scope ?? state.materialsReportPhaseScope,
     })),
   setSelectedMastTarget: (target) => set({ selectedMastTarget: target }),
+  setSelectedLidarTarget: (target) => set({ selectedLidarTarget: target }),
   setMastVerticalScale: (mastVerticalScale) => set({ mastVerticalScale }),
   setPrintPaperSize: (printPaperSize) => set({ printPaperSize }),
   setPrintOrientation: (printOrientation) => set({ printOrientation }),

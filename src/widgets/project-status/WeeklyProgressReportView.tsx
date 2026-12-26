@@ -36,6 +36,7 @@ import type {
   WeeklyReportDocumentationItem,
 } from '@/entities/project/types';
 import { buildVerticalMastOverviewData } from '@/entities/project/verticalMastCalculations';
+import { getLidarLocationOptions } from '@/entities/project/lidarCalculations';
 import {
   WEEK_START_DAY_OPTIONS,
   adjustWeekDatesOnStartDayChange,
@@ -157,9 +158,14 @@ export function WeeklyProgressReportView({
   const requestConfirm = useFeedbackStore((s) => s.requestConfirm);
 
   const isVerticalMast = project.projectType === 'vertical_mast';
+  const isLidarProject = project.projectType === 'lidar';
   const verticalMastOverview = useMemo(
     () => (isVerticalMast ? buildVerticalMastOverviewData(project) : null),
     [isVerticalMast, project]
+  );
+  const lidarLocations = useMemo(
+    () => (isLidarProject ? getLidarLocationOptions(project) : []),
+    [isLidarProject, project]
   );
 
   const sortedReports = useMemo(
@@ -361,13 +367,16 @@ export function WeeklyProgressReportView({
 
   const locationOptions = useMemo(() => {
     const known = new Set<string>();
+    if (isLidarProject) {
+      lidarLocations.forEach((loc) => known.add(loc.id));
+    }
     if (isVerticalMast && verticalMastOverview) {
       verticalMastOverview.vm.guyLayers.forEach((g) => known.add(g.id));
       verticalMastOverview.vm.sections.forEach((s) => known.add(s.id));
     }
     project.foundations.forEach((f) => known.add(f.id));
     return known;
-  }, [isVerticalMast, verticalMastOverview, project.foundations]);
+  }, [isLidarProject, lidarLocations, isVerticalMast, verticalMastOverview, project.foundations]);
 
   const livePreviewEntry = useMemo<WeeklyProgressReportEntry>(
     () => ({
@@ -1936,6 +1945,10 @@ export function WeeklyProgressReportView({
                 {project.foundations.map((f) => (
                   <option key={f.id} value={f.id} />
                 ))}
+                {isLidarProject &&
+                  lidarLocations.map((loc) => (
+                    <option key={loc.id} value={loc.id} />
+                  ))}
                 {isVerticalMast &&
                   verticalMastOverview &&
                   verticalMastOverview.vm.guyLayers.map((g) => (

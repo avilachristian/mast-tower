@@ -3,9 +3,12 @@ import { createPortal } from 'react-dom';
 import { FOUNDATION_SPECS } from '@/entities/project/mast2Baseline';
 import type { MastProjectState } from '@/entities/project/types';
 import { useProjectStore } from '@/shared/state/projectStore';
+import { useUiStore, type InspectionReportFormat } from '@/shared/state/uiStore';
 import { PrintModalHeader, usePrintPageSetup } from '@/widgets/report/PrintPageControls';
 import { resolveMatchingPreparedSignature } from '@/widgets/report/ReportLetterhead';
 import { ReportSignoffOverrideProvider } from '@/widgets/report/ReportSignoffOverrideContext';
+import { FoundationPourCardSheet } from './FoundationPourCardSheet';
+import { FoundationRebarInspectionSheet } from './FoundationRebarInspectionSheet';
 import { InspectionReportSheet } from './InspectionReportSheet';
 
 export function InspectionPrintModal({
@@ -20,6 +23,8 @@ export function InspectionPrintModal({
   const updateFoundationInspectionItem = useProjectStore(
     (s) => s.updateFoundationInspectionItem
   );
+  const format = useUiStore((s) => s.inspectionReportFormat);
+  const setFormat = useUiStore((s) => s.setInspectionReportFormat);
 
   const selectedFoundation =
     project.foundations.find((f) => f.id === selectedFoundationId) ??
@@ -35,9 +40,21 @@ export function InspectionPrintModal({
     };
   }, []);
 
-  const reportTitle = `Foundation Inspection Report - ${selectedFoundation?.id ?? 'PF-0'} - ${
-    project.reportDetails?.projectName?.trim() || project.projectName
-  }`;
+  const projectTitle =
+    project.reportDetails?.projectName?.trim() || project.projectName;
+  const reportTitle =
+    format === 'pour_card'
+      ? `Foundation Checklist & Pour Card - ${selectedFoundation?.id ?? 'PF-0'} - ${projectTitle}`
+      : format === 'rebar_work_control'
+        ? `Foundation Rebar Inspection & Anchor Rod Report - ${selectedFoundation?.id ?? 'PF-0'} - ${projectTitle}`
+        : `Foundation Inspection Report - ${selectedFoundation?.id ?? 'PF-0'} - ${projectTitle}`;
+
+  const modalHeading =
+    format === 'pour_card'
+      ? 'Foundation Checklist & Pour Card (Tower Footing)'
+      : format === 'rebar_work_control'
+        ? 'Foundation Rebar Inspection & Anchor Rod Installation Report'
+        : 'Foundation Inspection Report';
 
   return createPortal(
     <div
@@ -72,7 +89,7 @@ export function InspectionPrintModal({
         >
           {/* Toolbar (hidden when printing) */}
           <PrintModalHeader
-            title="Foundation Inspection Report"
+            title={modalHeading}
             titleExtra={
               selectedFoundation ? (
                 <select
@@ -88,6 +105,34 @@ export function InspectionPrintModal({
                 </select>
               ) : undefined
             }
+            extraActions={
+              <div
+                role="group"
+                aria-label="Inspection report template"
+                className="inline-flex items-center rounded-lg border border-slate-300 bg-white p-0.5 shadow-2xs"
+              >
+                {(
+                  [
+                    { id: 'checklist', label: 'Checklist' },
+                    { id: 'pour_card', label: 'Pour Card' },
+                    { id: 'rebar_work_control', label: 'Rebar Work Control' },
+                  ] as const satisfies readonly { id: InspectionReportFormat; label: string }[]
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setFormat(opt.id)}
+                    className={`px-2 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                      format === opt.id
+                        ? 'bg-sky-600 text-white'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            }
             targetRef={sheetRef}
             documentTitle={reportTitle}
             onClose={onClose}
@@ -99,19 +144,30 @@ export function InspectionPrintModal({
               style={{ width: `${sheetWidthPx}px`, minWidth: `${sheetWidthPx}px` }}
               className="report-modal-scroll-area report-printable-card pdf-desktop-layout mx-auto bg-white shadow-sm border border-slate-200 print:w-full print:min-w-0 print:border-none print:shadow-none"
             >
-              {selectedFoundation && (
-                <InspectionReportSheet
-                  project={project}
-                  foundation={selectedFoundation}
-                  onSelectFoundation={selectFoundation}
-                  onUploadInspectionPhoto={(key, photoDataUrl, photoName) =>
-                    updateFoundationInspectionItem(selectedFoundation.id, key, {
-                      photoDataUrl,
-                      photoName,
-                    })
-                  }
-                />
-              )}
+              {selectedFoundation &&
+                (format === 'pour_card' ? (
+                  <FoundationPourCardSheet
+                    project={project}
+                    foundation={selectedFoundation}
+                  />
+                ) : format === 'rebar_work_control' ? (
+                  <FoundationRebarInspectionSheet
+                    project={project}
+                    foundation={selectedFoundation}
+                  />
+                ) : (
+                  <InspectionReportSheet
+                    project={project}
+                    foundation={selectedFoundation}
+                    onSelectFoundation={selectFoundation}
+                    onUploadInspectionPhoto={(key, photoDataUrl, photoName) =>
+                      updateFoundationInspectionItem(selectedFoundation.id, key, {
+                        photoDataUrl,
+                        photoName,
+                      })
+                    }
+                  />
+                ))}
             </div>
           </div>
         </ReportSignoffOverrideProvider>

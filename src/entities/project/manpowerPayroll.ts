@@ -91,6 +91,14 @@ const VERTICAL_MAST_FALLBACK_ROLES: readonly WorkerRole[] = [
   'Operator',
 ];
 
+const LIDAR_FALLBACK_ROLES: readonly WorkerRole[] = [
+  'Foreman',
+  'Mason',
+  'Steelman',
+  'Skilled',
+  'Laborer',
+];
+
 /**
  * Prefills Daily Log manpower rows from Civil Works workers toggled present on `date`,
  * while always prefilling Site Engineer (from `preparedBy`) and Safety Officer.
@@ -157,7 +165,9 @@ export function buildDailyLogManpowerFromAttendance(
   const fallbackRoles = new Set<WorkerRole>(
     project.projectType === 'vertical_mast'
       ? VERTICAL_MAST_FALLBACK_ROLES
-      : FOUNDATION_FALLBACK_ROLES
+      : project.projectType === 'lidar'
+        ? LIDAR_FALLBACK_ROLES
+        : FOUNDATION_FALLBACK_ROLES
   );
   const hasPresentMembers = presentMembers.length > 0;
 

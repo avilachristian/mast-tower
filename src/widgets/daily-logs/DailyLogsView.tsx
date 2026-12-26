@@ -31,12 +31,14 @@ import {
   buildCentralizedDailyLogMaterials,
   syncDailyLogMaterialsWithHauling,
 } from '@/entities/project/haulingInventory';
+import { getLidarLocationOptions } from '@/entities/project/lidarCalculations';
 import { DEFAULT_SAFETY_OFFICER_NAME } from '@/entities/project/materialConstants';
 import { todayLocalIso } from '@/shared/lib/dateUtils';
 import { DailyLogBatchPrintModal } from './DailyLogBatchPrintModal';
 import { DailyLogsHistoryFeed } from './sections/DailyLogsHistoryFeed';
 import { DailyLogActivitiesSection } from './sections/DailyLogActivitiesSection';
 import { DailyLogDocumentationSection } from './sections/DailyLogDocumentationSection';
+import { DailyLogDsrSection } from './sections/DailyLogDsrSection';
 import { DailyLogManpowerSection } from './sections/DailyLogManpowerSection';
 import { DailyLogMaterialsSection } from './sections/DailyLogMaterialsSection';
 import { DailyLogSafetySection } from './sections/DailyLogSafetySection';
@@ -51,6 +53,7 @@ import type {
   DailyLogSafetyItem,
   DailyLogVisitorItem,
   DailyLogWeather,
+  DailySiteReportData,
   FoundationRecord,
   MastProjectState,
   WorkerAttendanceEntry,
@@ -165,8 +168,13 @@ export function DailyLogsView({
 
   const project = projectProp ?? storeProject;
   const isVerticalMast = project.projectType === 'vertical_mast';
+  const isLidarProject = project.projectType === 'lidar';
   const verticalMastSections = project.verticalMast?.sections ?? [];
   const verticalMastGuyLayers = project.verticalMast?.guyLayers ?? [];
+  const lidarLocations = useMemo(
+    () => (isLidarProject ? getLidarLocationOptions(project) : []),
+    [isLidarProject, project]
+  );
 
   const [mobilePane, setMobilePane] = useState<'form' | 'history'>('form');
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
@@ -242,6 +250,7 @@ export function DailyLogsView({
   ]);
   const [activitiesSummary, setActivitiesSummary] = useState('');
   const [activitiesSummaryEdited, setActivitiesSummaryEdited] = useState(false);
+  const [dsrData, setDsrData] = useState<DailySiteReportData>({});
 
   const prevLogForDraft = useMemo(
     () => findPreviousDailyLogForDraft(project.dailyLogs, date, dayNumber),
@@ -412,6 +421,7 @@ export function DailyLogsView({
     setSafetyLogs([createEmptySafetyLog()]);
     setDocumentationItems([createEmptyDocumentation()]);
     setActivitiesSummary('');
+    setDsrData({});
   };
 
   const handleLoadLogForEdit = (log: DailyActivityLogEntry) => {
@@ -471,6 +481,7 @@ export function DailyLogsView({
     );
     setActivitiesSummary(log.activitiesSummary);
     setActivitiesSummaryEdited(false);
+    setDsrData(log.dsrData ? structuredClone(log.dsrData) : {});
     setMobilePane('form');
   };
 
@@ -1040,6 +1051,7 @@ export function DailyLogsView({
       nextDayPlan: '',
       issuesOrDelays:
         cleanDelays.map((d) => d.description).join('; ') || 'None.',
+      dsrData,
     };
 
     if (editingLogId) {
@@ -1321,12 +1333,14 @@ export function DailyLogsView({
 
             <DailyLogActivitiesSection
               isVerticalMast={isVerticalMast}
+              isLidarProject={isLidarProject}
               activities={activities}
               activitiesSummary={activitiesSummary}
               onActivitiesSummaryChange={setActivitiesSummary}
               selectedFoundations={selectedFoundations}
               onToggleFoundation={toggleFoundation}
               foundations={foundations}
+              lidarLocations={lidarLocations}
               verticalMastSections={verticalMastSections}
               verticalMastGuyLayers={verticalMastGuyLayers}
               activityStatuses={ACTIVITY_STATUS_OPTIONS}
@@ -1806,6 +1820,25 @@ export function DailyLogsView({
               onUpdateRow={updateSafetyRow}
             />
 
+            <DailyLogDsrSection
+              dsrData={dsrData}
+              onChange={setDsrData}
+              defaultSiteType={project.reportDetails?.siteType || 'Greenfield'}
+              defaultTowerType={
+                project.reportDetails?.towerType ||
+                (project.towerHeightM ? `${project.towerHeightM}m Guyed Mast` : '')
+              }
+              defaultTowerHeight={
+                project.towerHeightM ? `${project.towerHeightM} m` : ''
+              }
+              defaultLatitude={project.reportDetails?.latitude || ''}
+              defaultLongitude={project.reportDetails?.longitude || ''}
+              defaultPreparedMobile={project.reportDetails?.preparedMobile || ''}
+              defaultPreparedPosition={
+                project.reportDetails?.preparedTitle || 'Project Engineer'
+              }
+            />
+
             <DailyLogDocumentationSection
               documentationItems={documentationItems}
               onAddRow={addDocumentationRow}
@@ -1844,9 +1877,11 @@ export function DailyLogsView({
       <DailyLogRowEditorModal
         target={modalTarget}
         isVerticalMast={isVerticalMast}
+        isLidarProject={isLidarProject}
         roles={ROLES}
         activityStatuses={ACTIVITY_STATUS_OPTIONS}
         foundations={foundations}
+        lidarLocations={lidarLocations}
         verticalMastSections={verticalMastSections}
         verticalMastGuyLayers={verticalMastGuyLayers}
         onClose={() => setModalTarget(null)}

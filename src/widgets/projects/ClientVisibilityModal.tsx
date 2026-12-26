@@ -354,59 +354,98 @@ export function ClientVisibilityModal({
           </div>
 
           {/* Display Sections & Phase Mode */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <span className="font-bold text-slate-800 block">
-                2D Diagrams Shown to Client
-              </span>
-              <select
-                value={phaseMode}
-                onChange={(e) =>
-                  setPhaseMode(e.target.value as ClientShowcasePhaseMode)
-                }
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-sky-500 focus:outline-none"
-              >
-                <option value="both">Both Phases (Foundation + Vertical Mast)</option>
-                <option value="foundation">Foundation Phase Only (13 Pads)</option>
-                <option value="vertical_mast">Vertical Mast Phase Only (41 Sec + 16 Guys)</option>
-              </select>
-            </div>
+          {record.state.projectType === 'lidar' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <span className="font-bold text-slate-800 block">
+                  2D Diagrams Shown to Client
+                </span>
+                <div className="rounded-lg border border-cyan-200 bg-cyan-50/60 px-3 py-2 text-xs text-cyan-900">
+                  Interactive <strong>2D PV LiDAR Compound Plan &amp; Elevation Diagrams</strong> (6000×4000 mm)
+                </div>
+              </div>
 
-            <div className="space-y-2">
-              <span className="font-bold text-slate-800 block">
-                Optional Client Sections
-              </span>
-              <div className="flex flex-col gap-2 pt-0.5">
-                <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={showPhotos}
-                    onChange={(e) => setShowPhotos(e.target.checked)}
-                    className="rounded border-slate-300 text-sky-600"
-                  />
-                  <span>Show Field Highlights &amp; Site Photo Gallery</span>
-                </label>
-                <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={showReports}
-                    onChange={(e) => setShowReports(e.target.checked)}
-                    className="rounded border-slate-300 text-sky-600"
-                  />
-                  <span>Allow Client Progress &amp; Daily Log Reports (PDF)</span>
-                </label>
-                <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={show3DModel}
-                    onChange={(e) => setShow3DModel(e.target.checked)}
-                    className="rounded border-slate-300 text-sky-600"
-                  />
-                  <span>Show Interactive 3D Tower Model</span>
-                </label>
+              <div className="space-y-2">
+                <span className="font-bold text-slate-800 block">
+                  Optional Client Sections
+                </span>
+                <div className="flex flex-col gap-2 pt-0.5">
+                  <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={showPhotos}
+                      onChange={(e) => setShowPhotos(e.target.checked)}
+                      className="rounded border-slate-300 text-sky-600"
+                    />
+                    <span>Show Field Highlights &amp; Site Photo Gallery</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={showReports}
+                      onChange={(e) => setShowReports(e.target.checked)}
+                      className="rounded border-slate-300 text-sky-600"
+                    />
+                    <span>Allow Client Progress &amp; Daily Log Reports (PDF)</span>
+                  </label>
+                </div>
               </div>
             </div>
-          </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <span className="font-bold text-slate-800 block">
+                  2D Diagrams Shown to Client
+                </span>
+                <select
+                  value={phaseMode}
+                  onChange={(e) =>
+                    setPhaseMode(e.target.value as ClientShowcasePhaseMode)
+                  }
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-sky-500 focus:outline-none"
+                >
+                  <option value="both">Both Phases (Foundation + Vertical Mast)</option>
+                  <option value="foundation">Foundation Phase Only (13 Pads)</option>
+                  <option value="vertical_mast">Vertical Mast Phase Only (41 Sec + 16 Guys)</option>
+                </select>
+              </div>
+
+              <div className="space-y-2">
+                <span className="font-bold text-slate-800 block">
+                  Optional Client Sections
+                </span>
+                <div className="flex flex-col gap-2 pt-0.5">
+                  <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={showPhotos}
+                      onChange={(e) => setShowPhotos(e.target.checked)}
+                      className="rounded border-slate-300 text-sky-600"
+                    />
+                    <span>Show Field Highlights &amp; Site Photo Gallery</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={showReports}
+                      onChange={(e) => setShowReports(e.target.checked)}
+                      className="rounded border-slate-300 text-sky-600"
+                    />
+                    <span>Allow Client Progress &amp; Daily Log Reports (PDF)</span>
+                  </label>
+                  <label className="inline-flex items-center gap-2 cursor-pointer text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={show3DModel}
+                      onChange={(e) => setShow3DModel(e.target.checked)}
+                      className="rounded border-slate-300 text-sky-600"
+                    />
+                    <span>Show Interactive 3D Tower Model</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Client Welcome / Progress Note */}
           <label className="block space-y-1.5">

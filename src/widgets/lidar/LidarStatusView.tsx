@@ -1,0 +1,848 @@
+import { useMemo, useState } from 'react';
+import {
+  ArrowUpRight,
+  CalendarRange,
+  CheckCircle2,
+  ClipboardEdit,
+  Eye,
+  FileText,
+  Layers,
+  Pencil,
+  Printer,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
+import { formatDateWithWeekday } from '@/entities/project/calculations';
+import { STATUS_META } from '@/entities/project/mast2Baseline';
+import {
+  LIDAR_DESIGN_SPECS,
+  LIDAR_FOOTING_STATUS_ORDER,
+  LIDAR_SUBSYSTEM_STAGE_ORDER,
+  LIDAR_SUBSYSTEM_STATUS_META,
+} from '@/entities/project/lidarBaseline';
+import { buildLidarOverviewData } from '@/entities/project/lidarCalculations';
+import type {
+  FoundationStatus,
+  LidarSubsystemId,
+  LidarSubsystemStatus,
+} from '@/entities/project/types';
+import { useProjectStore } from '@/shared/state/projectStore';
+import { useUiStore, type LidarSelectionTarget } from '@/shared/state/uiStore';
+import { WeeklyProgressReportView } from '@/widgets/project-status/WeeklyProgressReportView';
+import { LidarElevation2D } from './LidarElevation2D';
+import { LidarPlan2D } from './LidarPlan2D';
+import { OverallLidarStatusSheet } from './OverallLidarStatusSheet';
+
+export function LidarStatusView() {
+  const project = useProjectStore((s) => s.project);
+  const updateLidarFootingStatus = useProjectStore(
+    (s) => s.updateLidarFootingStatus
+  );
+  const updateLidarFootingDetails = useProjectStore(
+    (s) => s.updateLidarFootingDetails
+  );
+  const batchUpdateLidarFootings = useProjectStore(
+    (s) => s.batchUpdateLidarFootings
+  );
+  const updateLidarSubsystemStatus = useProjectStore(
+    (s) => s.updateLidarSubsystemStatus
+  );
+  const updateLidarSubsystemDetails = useProjectStore(
+    (s) => s.updateLidarSubsystemDetails
+  );
+
+  const setActiveAppTab = useUiStore((s) => s.setActiveAppTab);
+  const selectedLidarTarget = useUiStore((s) => s.selectedLidarTarget);
+  const setSelectedLidarTarget = useUiStore((s) => s.setSelectedLidarTarget);
+  const setOverallReportOpen = useUiStore((s) => s.setOverallReportOpen);
+  const projectStatusSubTab = useUiStore((s) => s.projectStatusSubTab);
+  const setProjectStatusSubTab = useUiStore((s) => s.setProjectStatusSubTab);
+  const weeklyReportCount = project.weeklyReports?.length ?? 0;
+
+  const [tableTab, setTableTab] = useState<'subsystems' | 'footings'>('subsystems');
+  const [batchFootingScope, setBatchFootingScope] = useState<'pv_all' | 'pv_rear' | 'pv_front' | 'all_9'>('pv_all');
+  const [batchFootingStatus, setBatchFootingStatus] = useState<FoundationStatus>('completed');
+
+  const [editingFootingId, setEditingFootingId] = useState<string | null>(null);
+  const [footingForm, setFootingForm] = useState({
+    pourDate: '',
+    completedDate: '',
+    notes: '',
+  });
+
+  const [editingSubId, setEditingSubId] = useState<LidarSubsystemId | null>(null);
+  const [subForm, setSubForm] = useState({
+    installedDate: '',
+    verifiedDate: '',
+    notes: '',
+  });
+
+  const { lidar, metrics, subsystemStageCounts, footingStageCounts } = useMemo(
+    () => buildLidarOverviewData(project),
+    [project]
+  );
+
+  const handleSelectTarget = (target: LidarSelectionTarget) => {
+    setSelectedLidarTarget(target);
+  };
+
+  const handleJumpToActivity = (target: LidarSelectionTarget) => {
+    setSelectedLidarTarget(target);
+    setActiveAppTab('activity');
+  };
+
+  const handleApplyBatchFootings = () => {
+    const ids =
+      batchFootingScope === 'all_9'
+        ? lidar.footings.map((f) => f.id)
+        : batchFootingScope === 'pv_rear'
+          ? ['PV-F1', 'PV-F2', 'PV-F3', 'PV-F4']
+          : batchFootingScope === 'pv_front'
+            ? ['PV-F5', 'PV-F6', 'PV-F7', 'PV-F8']
+            : ['PV-F1', 'PV-F2', 'PV-F3', 'PV-F4', 'PV-F5', 'PV-F6', 'PV-F7', 'PV-F8'];
+    batchUpdateLidarFootings(ids, batchFootingStatus);
+  };
+
+  return (
+    <div className="max-w-7xl mx-auto p-3 sm:p-4 lg:p-6 space-y-4 sm:space-y-5">
+      {/* Sub-navigation bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-xl border border-slate-200 p-3 shadow-xs">
+        <div className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
+          <button
+            type="button"
+            onClick={() => setProjectStatusSubTab('dashboard')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition cursor-pointer ${
+              projectStatusSubTab === 'dashboard'
+                ? 'bg-white text-slate-900 shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>Station Overview</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setProjectStatusSubTab('overall_report')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition cursor-pointer ${
+              projectStatusSubTab === 'overall_report'
+                ? 'bg-white text-slate-900 shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>Overall Report Preview</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setProjectStatusSubTab('weekly_report')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition cursor-pointer ${
+              projectStatusSubTab === 'weekly_report'
+                ? 'bg-white text-slate-900 shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <CalendarRange className="w-3.5 h-3.5" />
+            <span>Weekly Progress Report</span>
+            {weeklyReportCount > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-sky-100 text-sky-700">
+                {weeklyReportCount}
+              </span>
+            )}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setOverallReportOpen(true)}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer shadow-xs"
+        >
+          <Printer className="w-3.5 h-3.5" />
+          <span>Print Overall Station Report</span>
+        </button>
+      </div>
+
+      {projectStatusSubTab === 'overall_report' ? (
+        <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-x-auto">
+          <OverallLidarStatusSheet
+            project={project}
+            onSelectTarget={(t) => {
+              handleSelectTarget(t);
+              setProjectStatusSubTab('dashboard');
+            }}
+          />
+        </div>
+      ) : projectStatusSubTab === 'weekly_report' ? (
+        <WeeklyProgressReportView
+          project={project}
+          onSelectFoundation={(id) => {
+            if (id.startsWith('PV-F') || id === 'LDR-PAD') {
+              handleJumpToActivity({ kind: 'footing', id });
+            } else {
+              handleJumpToActivity({ kind: 'subsystem', id });
+            }
+          }}
+        />
+      ) : (
+        <>
+          {/* KPI Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Overall Station Progress
+              </div>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span className="text-2xl font-extrabold text-slate-900">
+                  {metrics.overallProgressPct}%
+                </span>
+                <span className="text-[11px] text-slate-500">
+                  Civil {metrics.civilProgressPct}% · Systems {metrics.subsystemProgressPct}%
+                </span>
+              </div>
+              <div className="mt-2 h-2 rounded-full bg-slate-100 overflow-hidden">
+                <div
+                  className="h-full bg-emerald-500 rounded-full transition-all"
+                  style={{ width: `${metrics.overallProgressPct}%` }}
+                />
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Concrete Footings (9)
+              </div>
+              <div className="mt-1 text-2xl font-extrabold text-slate-900">
+                {metrics.completedFootings}{' '}
+                <span className="text-sm font-semibold text-slate-500">
+                  / {metrics.totalFootings}
+                </span>
+              </div>
+              <div className="mt-1 text-[11px] text-slate-500">
+                PV: {metrics.pvFootingsCompleted}/{metrics.pvFootingsTotal} · LiDAR Plinth:{' '}
+                {metrics.lidarPlinthCompleted ? 'Done' : 'Active/Pending'}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Station Systems (6)
+              </div>
+              <div className="mt-1 text-2xl font-extrabold text-slate-900">
+                {metrics.commissionedSubsystems}{' '}
+                <span className="text-sm font-semibold text-slate-500">
+                  / {metrics.totalSubsystems}
+                </span>
+              </div>
+              <div className="mt-1 text-[11px] text-slate-500">
+                Mounted/Wired: {metrics.erectedOrBeyondSubsystems}/{metrics.totalSubsystems}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                CAD Footprint &amp; Manpower
+              </div>
+              <div className="mt-1 text-lg font-extrabold text-slate-900">
+                6.0m × 4.0m Enclosure
+              </div>
+              <div className="mt-1 text-[11px] text-slate-500">
+                2.8m Pole · {metrics.totalManDays} man-days ({metrics.totalManHours} hrs)
+              </div>
+            </div>
+          </div>
+
+          {/* Interactive Dual 2D CAD Diagrams */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-6 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    2D Compound Plan (6000 × 4000 mm)
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    Click any PV footing (PV-F1..F8), LiDAR plinth, fence, pole, rack, or sensor
+                  </p>
+                </div>
+                <span className="text-[11px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-full">
+                  Selected: {selectedLidarTarget.id}
+                </span>
+              </div>
+              <LidarPlan2D
+                lidar={lidar}
+                selectedTarget={selectedLidarTarget}
+                onSelectTarget={handleSelectTarget}
+              />
+            </div>
+
+            <div className="lg:col-span-6 rounded-xl border border-slate-200 bg-white p-4 shadow-xs flex flex-col justify-between">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  2D Side &amp; Front Elevations (PV Array + LiDAR)
+                </h2>
+                <p className="text-[11px] text-slate-500 mb-2">
+                  {LIDAR_DESIGN_SPECS.pvArraySpanMm} mm span ·{' '}
+                  {LIDAR_DESIGN_SPECS.pvFrontPostHeightMm}/
+                  {LIDAR_DESIGN_SPECS.pvRearPostHeightMm} mm posts ·{' '}
+                  {LIDAR_DESIGN_SPECS.lidarBodyHeightMm} mm LiDAR body
+                </p>
+                <LidarElevation2D
+                  lidar={lidar}
+                  selectedTarget={selectedLidarTarget}
+                  onSelectTarget={handleSelectTarget}
+                />
+              </div>
+
+              <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-slate-600">
+                  Inspecting <strong>{selectedLidarTarget.id}</strong>
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleJumpToActivity(selectedLidarTarget)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-semibold cursor-pointer"
+                  >
+                    <ClipboardEdit className="w-3.5 h-3.5" />
+                    <span>Open Activity Log</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveAppTab('inspection')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>QA/QC Inspection</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Stage Distribution + Batch Footings Tool */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-7 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <h3 className="text-sm font-bold text-slate-900">
+                  Stage Distribution
+                </h3>
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setTableTab('subsystems')}
+                    className={`px-2.5 py-1 rounded font-semibold cursor-pointer ${
+                      tableTab === 'subsystems'
+                        ? 'bg-white text-slate-900 shadow-2xs'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    Systems (6)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTableTab('footings')}
+                    className={`px-2.5 py-1 rounded font-semibold cursor-pointer ${
+                      tableTab === 'footings'
+                        ? 'bg-white text-slate-900 shadow-2xs'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    Footings (9)
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {(tableTab === 'subsystems'
+                  ? subsystemStageCounts
+                  : footingStageCounts.filter((r) => r.count > 0 || r.status === 'not_started' || r.status === 'completed')
+                ).map((row) => (
+                  <div key={row.status} className="space-y-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-slate-700 inline-flex items-center gap-1.5">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full"
+                          style={{ backgroundColor: row.color }}
+                        />
+                        {row.label}
+                      </span>
+                      <span className="font-bold text-slate-900">
+                        {row.count} ({row.pct}%)
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${row.pct}%`,
+                          backgroundColor: row.color,
+                        }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-4 shadow-xs space-y-3">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-sky-600" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  Batch Footing Progress Updater
+                </h3>
+              </div>
+              <p className="text-xs text-slate-500">
+                Quickly update multiple PV concrete footings (400×400×300 mm) or all 9 pads together.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <select
+                  value={batchFootingScope}
+                  onChange={(e) =>
+                    setBatchFootingScope(
+                      e.target.value as 'pv_all' | 'pv_rear' | 'pv_front' | 'all_9'
+                    )
+                  }
+                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-slate-900"
+                >
+                  <option value="pv_all">All 8 PV Footings (PV-F1..F8)</option>
+                  <option value="pv_rear">Rear Row Only (PV-F1..F4)</option>
+                  <option value="pv_front">Front Row Only (PV-F5..F8)</option>
+                  <option value="all_9">All 9 Pads (incl. LDR-PAD)</option>
+                </select>
+                <select
+                  value={batchFootingStatus}
+                  onChange={(e) =>
+                    setBatchFootingStatus(e.target.value as FoundationStatus)
+                  }
+                  className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-slate-900"
+                >
+                  {LIDAR_FOOTING_STATUS_ORDER.map((st) => (
+                    <option key={st} value={st}>
+                      {STATUS_META[st].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="button"
+                onClick={handleApplyBatchFootings}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                Apply Status to Selected Group
+              </button>
+            </div>
+          </div>
+
+          {/* Interactive Ledger Tables */}
+          <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs">
+            <div className="px-4 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50">
+              <h3 className="text-sm font-bold text-slate-900">
+                {tableTab === 'subsystems'
+                  ? 'Station Subsystems & Structural Scope (6)'
+                  : 'Concrete Footings & Plinth Schedule (9)'}
+              </h3>
+              <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setTableTab('subsystems')}
+                  className={`px-3 py-1 rounded-md font-semibold cursor-pointer ${
+                    tableTab === 'subsystems'
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Station Systems ({lidar.subsystems.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTableTab('footings')}
+                  className={`px-3 py-1 rounded-md font-semibold cursor-pointer ${
+                    tableTab === 'footings'
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Concrete Footings ({lidar.footings.length})
+                </button>
+              </div>
+            </div>
+
+            {tableTab === 'subsystems' ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2">ID</th>
+                      <th className="px-3 py-2">Subsystem</th>
+                      <th className="px-3 py-2">Dimensions / Spec</th>
+                      <th className="px-3 py-2">Stage</th>
+                      <th className="px-3 py-2">Dates / Notes</th>
+                      <th className="px-3 py-2 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {lidar.subsystems.map((sub) => (
+                      <tr
+                        key={sub.id}
+                        className={`hover:bg-slate-50/70 ${
+                          selectedLidarTarget.kind === 'subsystem' &&
+                          selectedLidarTarget.id === sub.id
+                            ? 'bg-sky-50/60'
+                            : ''
+                        }`}
+                      >
+                        <td className="px-3 py-2.5 font-bold text-slate-900 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleSelectTarget({ kind: 'subsystem', id: sub.id })
+                            }
+                            className="hover:underline text-sky-700 cursor-pointer"
+                          >
+                            {sub.id}
+                          </button>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="font-semibold text-slate-900">{sub.name}</div>
+                          <div className="text-[11px] text-slate-500">{sub.specSummary}</div>
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
+                          {sub.dimensionsSummary}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <select
+                            value={sub.status}
+                            onChange={(e) =>
+                              updateLidarSubsystemStatus(
+                                sub.id,
+                                e.target.value as LidarSubsystemStatus
+                              )
+                            }
+                            className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-800"
+                          >
+                            {LIDAR_SUBSYSTEM_STAGE_ORDER.map((st) => (
+                              <option key={st} value={st}>
+                                {LIDAR_SUBSYSTEM_STATUS_META[st].label}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-3 py-2.5 text-[11px] text-slate-600">
+                          <div>
+                            {sub.installedDate && (
+                              <span>Mounted: {formatDateWithWeekday(sub.installedDate)} </span>
+                            )}
+                            {sub.verifiedDate && (
+                              <span>· Verified: {formatDateWithWeekday(sub.verifiedDate)}</span>
+                            )}
+                          </div>
+                          {sub.notes && (
+                            <div className="text-slate-500 truncate max-w-[220px]">
+                              {sub.notes}
+                            </div>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingSubId(sub.id);
+                              setSubForm({
+                                installedDate: sub.installedDate ?? '',
+                                verifiedDate: sub.verifiedDate ?? '',
+                                notes: sub.notes ?? '',
+                              });
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                            title="Edit dates & notes"
+                          >
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleJumpToActivity({ kind: 'subsystem', id: sub.id })
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white cursor-pointer"
+                          >
+                            <span>Log</span>
+                            <ArrowUpRight className="w-3 h-3" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2">Pad ID</th>
+                      <th className="px-3 py-2">Row / Role</th>
+                      <th className="px-3 py-2">Dimensions &amp; Anchors</th>
+                      <th className="px-3 py-2">Stage</th>
+                      <th className="px-3 py-2">Pour / Completed</th>
+                      <th className="px-3 py-2 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {lidar.footings.map((f) => (
+                      <tr
+                        key={f.id}
+                        className={`hover:bg-slate-50/70 ${
+                          selectedLidarTarget.kind === 'footing' &&
+                          selectedLidarTarget.id === f.id
+                            ? 'bg-sky-50/60'
+                            : ''
+                        }`}
+                      >
+                        <td className="px-3 py-2.5 font-bold text-slate-900 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleSelectTarget({ kind: 'footing', id: f.id })
+                            }
+                            className="hover:underline text-sky-700 cursor-pointer"
+                          >
+                            {f.id}
+                          </button>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="font-semibold text-slate-900">{f.name}</div>
+                          <div className="text-[11px] text-slate-500">{f.rowLabel}</div>
+                        </td>
+                        <td className="px-3 py-2.5 text-slate-600">
+                          <div className="font-mono text-[11px]">
+                            {f.widthMm}×{f.lengthMm}×{f.heightMm} mm ({f.concreteCuM} m³)
+                          </div>
+                          <div className="text-[11px] text-slate-500">{f.anchorSpec}</div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <select
+                            value={f.status}
+                            onChange={(e) =>
+                              updateLidarFootingStatus(
+                                f.id,
+                                e.target.value as FoundationStatus
+                              )
+                            }
+                            className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-800"
+                          >
+                            {LIDAR_FOOTING_STATUS_ORDER.map((st) => (
+                              <option key={st} value={st}>
+                                {STATUS_META[st].label}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="px-3 py-2.5 text-[11px] text-slate-600">
+                          {f.pourDate && <div>Pour: {formatDateWithWeekday(f.pourDate)}</div>}
+                          {f.completedDate && (
+                            <div>Done: {formatDateWithWeekday(f.completedDate)}</div>
+                          )}
+                        </td>
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap space-x-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingFootingId(f.id);
+                              setFootingForm({
+                                pourDate: f.pourDate ?? '',
+                                completedDate: f.completedDate ?? '',
+                                notes: f.notes ?? '',
+                              });
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                            title="Edit dates & notes"
+                          >
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleJumpToActivity({ kind: 'footing', id: f.id })
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white cursor-pointer"
+                          >
+                            <span>Log</span>
+                            <ArrowUpRight className="w-3 h-3" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {/* Edit Footing Modal */}
+      {editingFootingId && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4"
+          onClick={() => setEditingFootingId(null)}
+        >
+          <div
+            className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md p-4 space-y-3 text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h4 className="font-bold text-sm text-slate-900">
+                Edit Footing {editingFootingId}
+              </h4>
+              <button
+                type="button"
+                onClick={() => setEditingFootingId(null)}
+                className="p-1 text-slate-500 hover:text-slate-900 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <label className="block">
+              <span className="font-semibold text-slate-700">Pour Date</span>
+              <input
+                type="date"
+                value={footingForm.pourDate}
+                onChange={(e) =>
+                  setFootingForm((p) => ({ ...p, pourDate: e.target.value }))
+                }
+                className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+              />
+            </label>
+            <label className="block">
+              <span className="font-semibold text-slate-700">Completed Date</span>
+              <input
+                type="date"
+                value={footingForm.completedDate}
+                onChange={(e) =>
+                  setFootingForm((p) => ({ ...p, completedDate: e.target.value }))
+                }
+                className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+              />
+            </label>
+            <label className="block">
+              <span className="font-semibold text-slate-700">Notes</span>
+              <textarea
+                rows={3}
+                value={footingForm.notes}
+                onChange={(e) =>
+                  setFootingForm((p) => ({ ...p, notes: e.target.value }))
+                }
+                className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+              />
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingFootingId(null)}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  updateLidarFootingDetails(editingFootingId, {
+                    pourDate: footingForm.pourDate || undefined,
+                    completedDate: footingForm.completedDate || undefined,
+                    notes: footingForm.notes,
+                  });
+                  setEditingFootingId(null);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer"
+              >
+                Save Changes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Subsystem Modal */}
+      {editingSubId && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4"
+          onClick={() => setEditingSubId(null)}
+        >
+          <div
+            className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md p-4 space-y-3 text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h4 className="font-bold text-sm text-slate-900">
+                Edit Subsystem {editingSubId}
+              </h4>
+              <button
+                type="button"
+                onClick={() => setEditingSubId(null)}
+                className="p-1 text-slate-500 hover:text-slate-900 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <label className="block">
+              <span className="font-semibold text-slate-700">Installed Date</span>
+              <input
+                type="date"
+                value={subForm.installedDate}
+                onChange={(e) =>
+                  setSubForm((p) => ({ ...p, installedDate: e.target.value }))
+                }
+                className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+              />
+            </label>
+            <label className="block">
+              <span className="font-semibold text-slate-700">Verified / Commissioned Date</span>
+              <input
+                type="date"
+                value={subForm.verifiedDate}
+                onChange={(e) =>
+                  setSubForm((p) => ({ ...p, verifiedDate: e.target.value }))
+                }
+                className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+              />
+            </label>
+            <label className="block">
+              <span className="font-semibold text-slate-700">Notes</span>
+              <textarea
+                rows={3}
+                value={subForm.notes}
+                onChange={(e) =>
+                  setSubForm((p) => ({ ...p, notes: e.target.value }))
+                }
+                className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+              />
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setEditingSubId(null)}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  updateLidarSubsystemDetails(editingSubId, {
+                    installedDate: subForm.installedDate || undefined,
+                    verifiedDate: subForm.verifiedDate || undefined,
+                    notes: subForm.notes,
+                  });
+                  setEditingSubId(null);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-slate-900 text-white font-semibold cursor-pointer"
+              >
+                Save Changes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

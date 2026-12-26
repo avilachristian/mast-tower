@@ -19,10 +19,15 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  Sun,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { computeProjectMetrics, formatDateWithWeekday } from '@/entities/project/calculations';
+import {
+  computeLidarMetrics,
+  type LidarMetrics,
+} from '@/entities/project/lidarCalculations';
 import { countSafetyProjectReports } from '@/entities/project/safetyReports';
 import {
   countSiteSurveyProjectMetrics,
@@ -129,6 +134,8 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
         const displayRef = state.reportDetails?.referenceNo?.trim() || '';
         const metrics = computeProjectMetrics(state);
         const mastMetrics: VerticalMastMetrics = computeVerticalMastMetrics(state);
+        const lidarMetrics: LidarMetrics | null =
+          projectType === 'lidar' ? computeLidarMetrics(state) : null;
         const safetyCounts = countSafetyProjectReports(state);
         const surveyMetrics = countSiteSurveyProjectMetrics(state);
         return {
@@ -140,6 +147,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
           displayRef,
           metrics,
           mastMetrics,
+          lidarMetrics,
           safetyCounts,
           surveyMetrics,
         };
@@ -158,15 +166,31 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
   const handleSelectProjectType = (nextType: ProjectType) => {
     const defaultMastPrefix = `Guyed Mast Tower – Mast `;
     const defaultSurveyPrefix = `Site Survey – Site `;
+    const defaultLidarPrefix = `PV LiDAR Station – Site `;
     setNewProjectType(nextType);
     if (nextType === 'site_survey') {
-      if (!newName.trim() || newName.startsWith(defaultMastPrefix)) {
+      if (
+        !newName.trim() ||
+        newName.startsWith(defaultMastPrefix) ||
+        newName.startsWith(defaultLidarPrefix)
+      ) {
         setNewName(`${defaultSurveyPrefix}${projects.length + 1}`);
       }
       setNewContractor(inheritedMastBranding.contractor);
       setNewPreparedBy(inheritedMastBranding.preparedBy);
       setCopyLogos(true);
-    } else if (newName.startsWith(defaultSurveyPrefix)) {
+    } else if (nextType === 'lidar') {
+      if (
+        !newName.trim() ||
+        newName.startsWith(defaultMastPrefix) ||
+        newName.startsWith(defaultSurveyPrefix)
+      ) {
+        setNewName(`${defaultLidarPrefix}${projects.length + 1}`);
+      }
+    } else if (
+      newName.startsWith(defaultSurveyPrefix) ||
+      newName.startsWith(defaultLidarPrefix)
+    ) {
       setNewName(`${defaultMastPrefix}${projects.length + 1}`);
     }
   };
@@ -410,7 +434,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
             </div>
 
             {/* Project Type Selector */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <button
                 type="button"
                 onClick={() => handleSelectProjectType('foundation')}
@@ -452,6 +476,31 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                 </div>
                 <p className="text-[11px] text-slate-500 mt-0.5">
                   Tower Erection (S01–S41 legs &amp; L01–L16 guys). Foundation Phase remains ready to toggle.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSelectProjectType('lidar')}
+                className={`text-left rounded-lg border p-3 transition cursor-pointer ${
+                  newProjectType === 'lidar'
+                    ? 'border-cyan-600 bg-cyan-50/70 ring-1 ring-cyan-600'
+                    : 'border-slate-200 hover:border-slate-300 bg-white'
+                }`}
+              >
+                <div className="font-bold text-slate-900 flex items-center justify-between gap-1">
+                  <span className="inline-flex items-center gap-1">
+                    <Sun className="w-3.5 h-3.5 text-cyan-600 shrink-0" />
+                    PV LiDAR Station
+                  </span>
+                  {newProjectType === 'lidar' && (
+                    <span className="text-[10px] font-bold text-cyan-700 bg-cyan-100 px-1.5 py-0.5 rounded shrink-0">
+                      Selected
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Unified 6×4m fenced PV + LiDAR compound: 8 PV footings, LiDAR plinth, 2.8m pole, PV rack &amp; LiDAR unit.
                 </p>
               </button>
 
@@ -591,7 +640,8 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
               </label>
 
               {newProjectType !== 'safety_officer' &&
-                newProjectType !== 'site_survey' && (
+                newProjectType !== 'site_survey' &&
+                newProjectType !== 'lidar' && (
                   <label className="block">
                     <span className="block font-semibold text-slate-700 mb-1">
                       Tower Height (m)
@@ -631,9 +681,11 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                     ? 'Starts with a clean Site Survey Report ready to log site situation, hazards, photos, and recommendations.'
                     : newProjectType === 'safety_officer'
                       ? 'Starts with empty HIRAC, SHES, Toolbox Meeting, and Incident / WAIR registers ready to log.'
-                      : newProjectType === 'vertical_mast'
-                        ? 'All 41 sections and 16 guy layers start pending (0%) with empty logs and clean checklists.'
-                        : 'All 13 foundations start pending (0%) with empty daily logs and clean checklists.'}
+                      : newProjectType === 'lidar'
+                        ? 'All 9 concrete footings, 6 station systems (fence, 2.8m pole, PV rack/panels, LiDAR unit) start at 0%.'
+                        : newProjectType === 'vertical_mast'
+                          ? 'All 41 sections and 16 guy layers start pending (0%) with empty logs and clean checklists.'
+                          : 'All 13 foundations start pending (0%) with empty daily logs and clean checklists.'}
                 </p>
               </button>
 
@@ -733,17 +785,21 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
               displayRef,
               metrics,
               mastMetrics,
+              lidarMetrics,
               safetyCounts,
               surveyMetrics,
             }) => {
               const isActive = record.id === activeProjectId;
               const isSafety = projectType === 'safety_officer';
               const isSiteSurvey = projectType === 'site_survey';
+              const isLidar = projectType === 'lidar';
               const isStandalone = isSafety || isSiteSurvey;
               const cardProgressPct =
-                projectType === 'vertical_mast'
-                  ? mastMetrics.overallProgressPct
-                  : metrics.overallProgressPct;
+                isLidar && lidarMetrics
+                  ? lidarMetrics.overallProgressPct
+                  : projectType === 'vertical_mast'
+                    ? mastMetrics.overallProgressPct
+                    : metrics.overallProgressPct;
 
               return (
                 <div
@@ -768,24 +824,29 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                                 ? 'text-indigo-800 bg-indigo-50 border-indigo-200'
                                 : isSafety
                                   ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
-                                  : projectType === 'vertical_mast'
-                                    ? 'text-teal-700 bg-teal-50 border-teal-200'
-                                    : 'text-amber-700 bg-amber-50 border-amber-200'
+                                  : isLidar
+                                    ? 'text-cyan-800 bg-cyan-50 border-cyan-200'
+                                    : projectType === 'vertical_mast'
+                                      ? 'text-teal-700 bg-teal-50 border-teal-200'
+                                      : 'text-amber-700 bg-amber-50 border-amber-200'
                             }`}
                           >
                             {isSiteSurvey && <Compass className="w-2.5 h-2.5" />}
                             {isSafety && <ShieldCheck className="w-2.5 h-2.5" />}
+                            {isLidar && <Sun className="w-2.5 h-2.5" />}
                             {isSiteSurvey
                               ? 'Site Survey Report'
                               : isSafety
                                 ? 'Safety Officer / OSH'
-                                : projectType === 'vertical_mast'
-                                  ? 'Vertical Mast Phase'
-                                  : 'Foundation Phase'}
+                                : isLidar
+                                  ? 'PV LiDAR Station'
+                                  : projectType === 'vertical_mast'
+                                    ? 'Vertical Mast Phase'
+                                    : 'Foundation Phase'}
                           </span>
                           {!isStandalone && (
                             <span className="inline-block text-[10px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 px-1.5 py-0.2 rounded">
-                              {record.state.towerHeightM}m Tower
+                              {isLidar ? '6×4m Compound' : `${record.state.towerHeightM}m Tower`}
                             </span>
                           )}
                           {displayRef && (
@@ -942,33 +1003,58 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                         <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
                           <div
                             className={`h-full rounded-full transition-all ${
-                              projectType === 'vertical_mast'
-                                ? 'bg-teal-600'
-                                : 'bg-sky-600'
+                              isLidar
+                                ? 'bg-cyan-600'
+                                : projectType === 'vertical_mast'
+                                  ? 'bg-teal-600'
+                                  : 'bg-sky-600'
                             }`}
                             style={{ width: `${cardProgressPct}%` }}
                           />
                         </div>
-                        <div className="grid grid-cols-3 gap-1.5 pt-1 text-center text-[10px] tabular-nums">
-                          <div className="rounded-md bg-slate-50 border border-slate-200 py-1 px-1.5">
-                            <div className="font-bold text-slate-900">
-                              {metrics.completedCount}/{record.state.foundations.length}
+                        {isLidar && lidarMetrics ? (
+                          <div className="grid grid-cols-3 gap-1.5 pt-1 text-center text-[10px] tabular-nums">
+                            <div className="rounded-md bg-slate-50 border border-slate-200 py-1 px-1.5">
+                              <div className="font-bold text-slate-900">
+                                {lidarMetrics.completedFootings}/{lidarMetrics.totalFootings}
+                              </div>
+                              <div className="text-slate-500">Footings</div>
                             </div>
-                            <div className="text-slate-500">Foundations</div>
-                          </div>
-                          <div className="rounded-md bg-slate-50 border border-slate-200 py-1 px-1.5">
-                            <div className="font-bold text-slate-900">
-                              {mastMetrics.erectedSections}/{mastMetrics.totalSections}
+                            <div className="rounded-md bg-slate-50 border border-slate-200 py-1 px-1.5">
+                              <div className="font-bold text-slate-900">
+                                {lidarMetrics.commissionedSubsystems}/{lidarMetrics.totalSubsystems}
+                              </div>
+                              <div className="text-slate-500">Systems</div>
                             </div>
-                            <div className="text-slate-500">Mast Sec.</div>
-                          </div>
-                          <div className="rounded-md bg-slate-50 border border-slate-200 py-1 px-1.5">
-                            <div className="font-bold text-slate-900">
-                              {record.state.dailyLogs.length}
+                            <div className="rounded-md bg-slate-50 border border-slate-200 py-1 px-1.5">
+                              <div className="font-bold text-slate-900">
+                                {record.state.dailyLogs.length}
+                              </div>
+                              <div className="text-slate-500">Daily Logs</div>
                             </div>
-                            <div className="text-slate-500">Daily Logs</div>
                           </div>
-                        </div>
+                        ) : (
+                          <div className="grid grid-cols-3 gap-1.5 pt-1 text-center text-[10px] tabular-nums">
+                            <div className="rounded-md bg-slate-50 border border-slate-200 py-1 px-1.5">
+                              <div className="font-bold text-slate-900">
+                                {metrics.completedCount}/{record.state.foundations.length}
+                              </div>
+                              <div className="text-slate-500">Foundations</div>
+                            </div>
+                            <div className="rounded-md bg-slate-50 border border-slate-200 py-1 px-1.5">
+                              <div className="font-bold text-slate-900">
+                                {mastMetrics.erectedSections}/{mastMetrics.totalSections}
+                              </div>
+                              <div className="text-slate-500">Mast Sec.</div>
+                            </div>
+                            <div className="rounded-md bg-slate-50 border border-slate-200 py-1 px-1.5">
+                              <div className="font-bold text-slate-900">
+                                {record.state.dailyLogs.length}
+                              </div>
+                              <div className="text-slate-500">Daily Logs</div>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>

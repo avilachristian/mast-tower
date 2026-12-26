@@ -5,6 +5,7 @@ export type PhotoSourceKind =
   | 'weekly_report'
   | 'foundation_inspection'
   | 'vertical_mast_inspection'
+  | 'lidar_inspection'
   | 'safety_report'
   | 'site_survey';
 
@@ -106,31 +107,71 @@ export function collectAllProjectPhotos(project: MastProjectState): GalleryPhoto
     }
   }
 
-  // 2. Foundation Inspection Photos
+  // 2. Foundation Inspection Photos (Checklist + Pour Card Slump + Rebar Work Control)
   for (const f of project.foundations ?? []) {
-    if (!f.inspectionChecklist) continue;
-    for (const [key, entry] of Object.entries(f.inspectionChecklist)) {
-      if (!entry?.photoDataUrl) continue;
+    if (f.inspectionChecklist) {
+      for (const [key, entry] of Object.entries(f.inspectionChecklist)) {
+        if (!entry?.photoDataUrl) continue;
 
-      const isCloud = isPhotoCloudUploaded(entry.photoDataUrl);
-      const isStaged = isPhotoStagedOffline(entry.photoDataUrl);
-      const bytes = estimatePhotoSizeBytes(entry.photoDataUrl);
+        const isCloud = isPhotoCloudUploaded(entry.photoDataUrl);
+        const isStaged = isPhotoStagedOffline(entry.photoDataUrl);
+        const bytes = estimatePhotoSizeBytes(entry.photoDataUrl);
 
+        photos.push({
+          id: `insp-${f.id}-${key}`,
+          source: 'foundation_inspection',
+          sourceLabel: `${f.name} (${f.code})`,
+          photoDataUrl: entry.photoDataUrl,
+          photoName: entry.photoName,
+          description: entry.description || `Inspection: ${key}`,
+          remarks: entry.remarks,
+          date: f.pourDate || f.completedDate,
+          foundationId: f.id,
+          isCloudUploaded: isCloud,
+          isStagedOffline: isStaged,
+          sizeBytes: bytes,
+          sizeFormatted: formatBytes(bytes),
+        });
+      }
+    }
+    if (f.pourCard?.slumpPhotoDataUrl) {
+      const url = f.pourCard.slumpPhotoDataUrl;
+      const bytes = estimatePhotoSizeBytes(url);
       photos.push({
-        id: `insp-${f.id}-${key}`,
+        id: `pour-${f.id}-slump`,
         source: 'foundation_inspection',
         sourceLabel: `${f.name} (${f.code})`,
-        photoDataUrl: entry.photoDataUrl,
-        photoName: entry.photoName,
-        description: entry.description || `Inspection: ${key}`,
-        remarks: entry.remarks,
-        date: f.pourDate || f.completedDate,
+        photoDataUrl: url,
+        photoName: f.pourCard.slumpPhotoName,
+        description: `Pour Card: Slump Test (${f.id})`,
+        date: f.pourCard.date || f.pourDate || f.completedDate,
         foundationId: f.id,
-        isCloudUploaded: isCloud,
-        isStagedOffline: isStaged,
+        isCloudUploaded: isPhotoCloudUploaded(url),
+        isStagedOffline: isPhotoStagedOffline(url),
         sizeBytes: bytes,
         sizeFormatted: formatBytes(bytes),
       });
+    }
+    if (f.rebarWorkControl?.photos) {
+      for (const [slotKey, entry] of Object.entries(f.rebarWorkControl.photos)) {
+        if (!entry?.photoDataUrl) continue;
+        const url = entry.photoDataUrl;
+        const bytes = estimatePhotoSizeBytes(url);
+        photos.push({
+          id: `rebar-${f.id}-${slotKey}`,
+          source: 'foundation_inspection',
+          sourceLabel: `${f.name} (${f.code})`,
+          photoDataUrl: url,
+          photoName: entry.photoName,
+          description: `Rebar Work Control: ${slotKey} (${f.id})`,
+          date: f.rebarWorkControl.date || f.pourDate || f.completedDate,
+          foundationId: f.id,
+          isCloudUploaded: isPhotoCloudUploaded(url),
+          isStagedOffline: isPhotoStagedOffline(url),
+          sizeBytes: bytes,
+          sizeFormatted: formatBytes(bytes),
+        });
+      }
     }
   }
 
@@ -188,6 +229,97 @@ export function collectAllProjectPhotos(project: MastProjectState): GalleryPhoto
           sizeBytes: bytes,
           sizeFormatted: formatBytes(bytes),
         });
+      }
+    }
+  }
+
+  // 3c. PV LiDAR Footings & Subsystems Photos
+  if (project.lidar) {
+    for (const footing of project.lidar.footings) {
+      for (let i = 0; i < (footing.photos ?? []).length; i++) {
+        const doc = footing.photos![i];
+        if (!doc.photoDataUrl) continue;
+        const bytes = estimatePhotoSizeBytes(doc.photoDataUrl);
+        photos.push({
+          id: doc.id || `lidar-foot-${footing.id}-${i}`,
+          source: 'lidar_inspection',
+          sourceLabel: `LiDAR ${footing.id}`,
+          photoDataUrl: doc.photoDataUrl,
+          photoName: doc.photoName,
+          description: doc.description || `${footing.name} activity photo`,
+          remarks: doc.remarks,
+          date: doc.date || footing.completedDate || footing.pourDate,
+          foundationId: footing.id,
+          isCloudUploaded: isPhotoCloudUploaded(doc.photoDataUrl),
+          isStagedOffline: isPhotoStagedOffline(doc.photoDataUrl),
+          sizeBytes: bytes,
+          sizeFormatted: formatBytes(bytes),
+        });
+      }
+      if (footing.inspectionChecklist) {
+        for (const [key, entry] of Object.entries(footing.inspectionChecklist)) {
+          if (!entry?.photoDataUrl) continue;
+          const bytes = estimatePhotoSizeBytes(entry.photoDataUrl);
+          photos.push({
+            id: `lidar-foot-insp-${footing.id}-${key}`,
+            source: 'lidar_inspection',
+            sourceLabel: `LiDAR ${footing.id}`,
+            photoDataUrl: entry.photoDataUrl,
+            photoName: entry.photoName,
+            description: entry.description || `LiDAR Footing Inspection: ${key}`,
+            remarks: entry.remarks,
+            date: footing.completedDate || footing.pourDate,
+            foundationId: footing.id,
+            isCloudUploaded: isPhotoCloudUploaded(entry.photoDataUrl),
+            isStagedOffline: isPhotoStagedOffline(entry.photoDataUrl),
+            sizeBytes: bytes,
+            sizeFormatted: formatBytes(bytes),
+          });
+        }
+      }
+    }
+
+    for (const sub of project.lidar.subsystems) {
+      for (let i = 0; i < (sub.photos ?? []).length; i++) {
+        const doc = sub.photos![i];
+        if (!doc.photoDataUrl) continue;
+        const bytes = estimatePhotoSizeBytes(doc.photoDataUrl);
+        photos.push({
+          id: doc.id || `lidar-sub-${sub.id}-${i}`,
+          source: 'lidar_inspection',
+          sourceLabel: `LiDAR ${sub.id}`,
+          photoDataUrl: doc.photoDataUrl,
+          photoName: doc.photoName,
+          description: doc.description || `${sub.name} activity photo`,
+          remarks: doc.remarks,
+          date: doc.date || sub.verifiedDate || sub.installedDate,
+          foundationId: sub.id,
+          isCloudUploaded: isPhotoCloudUploaded(doc.photoDataUrl),
+          isStagedOffline: isPhotoStagedOffline(doc.photoDataUrl),
+          sizeBytes: bytes,
+          sizeFormatted: formatBytes(bytes),
+        });
+      }
+      if (sub.inspectionChecklist) {
+        for (const [key, entry] of Object.entries(sub.inspectionChecklist)) {
+          if (!entry?.photoDataUrl) continue;
+          const bytes = estimatePhotoSizeBytes(entry.photoDataUrl);
+          photos.push({
+            id: `lidar-sub-insp-${sub.id}-${key}`,
+            source: 'lidar_inspection',
+            sourceLabel: `LiDAR ${sub.id}`,
+            photoDataUrl: entry.photoDataUrl,
+            photoName: entry.photoName,
+            description: entry.description || `LiDAR System Inspection: ${key}`,
+            remarks: entry.remarks,
+            date: sub.verifiedDate || sub.installedDate,
+            foundationId: sub.id,
+            isCloudUploaded: isPhotoCloudUploaded(entry.photoDataUrl),
+            isStagedOffline: isPhotoStagedOffline(entry.photoDataUrl),
+            sizeBytes: bytes,
+            sizeFormatted: formatBytes(bytes),
+          });
+        }
       }
     }
   }

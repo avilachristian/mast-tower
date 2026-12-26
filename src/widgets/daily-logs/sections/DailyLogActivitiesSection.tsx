@@ -17,12 +17,14 @@ const ACTIVITY_STATUS_BADGE: Record<DailyLogActivityStatus, string> = {
 
 export interface DailyLogActivitiesSectionProps {
   isVerticalMast: boolean;
+  isLidarProject?: boolean;
   activities: DailyLogActivityItem[];
   activitiesSummary: string;
   onActivitiesSummaryChange: (val: string) => void;
   selectedFoundations: string[];
   onToggleFoundation: (id: string) => void;
   foundations: FoundationRecord[];
+  lidarLocations?: Array<{ id: string; label: string }>;
   verticalMastSections: TowerSectionRecord[];
   verticalMastGuyLayers: GuyLayerRecord[];
   activityStatuses: readonly DailyLogActivityStatus[];
@@ -35,12 +37,14 @@ export interface DailyLogActivitiesSectionProps {
 
 export const DailyLogActivitiesSection = memo(function DailyLogActivitiesSection({
   isVerticalMast,
+  isLidarProject = false,
   activities,
   activitiesSummary,
   onActivitiesSummaryChange,
   selectedFoundations,
   onToggleFoundation,
   foundations,
+  lidarLocations = [],
   verticalMastSections,
   verticalMastGuyLayers,
   activityStatuses,
@@ -77,11 +81,33 @@ export const DailyLogActivitiesSection = memo(function DailyLogActivitiesSection
 
       <div>
         <span className="text-[11px] font-medium text-slate-600 block mb-1">
-          {isVerticalMast
-            ? 'Tower Sections & Guy Layers Worked On'
-            : 'Foundations Worked On'}
+          {isLidarProject
+            ? 'PV LiDAR Station Components Worked On'
+            : isVerticalMast
+              ? 'Tower Sections & Guy Layers Worked On'
+              : 'Foundations Worked On'}
         </span>
-        {isVerticalMast ? (
+        {isLidarProject ? (
+          <div className="flex flex-wrap gap-1.5 sm:gap-1">
+            {lidarLocations.map((loc) => {
+              const active = selectedFoundations.includes(loc.id);
+              return (
+                <button
+                  key={loc.id}
+                  type="button"
+                  onClick={() => onToggleFoundation(loc.id)}
+                  className={`px-2.5 py-1.5 sm:px-2 sm:py-1 rounded border text-xs sm:text-[11px] font-semibold transition cursor-pointer ${
+                    active
+                      ? 'bg-cyan-700 text-white border-cyan-700'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {loc.id}
+                </button>
+              );
+            })}
+          </div>
+        ) : isVerticalMast ? (
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-1">
               <span className="text-[10px] font-bold text-slate-500 uppercase mr-1">
@@ -215,7 +241,10 @@ export const DailyLogActivitiesSection = memo(function DailyLogActivitiesSection
             <tr>
               <th className="px-2 py-1.5 font-semibold w-24">Location</th>
               <th className="px-2 py-1.5 font-semibold">Activity Description</th>
-              <th className="px-2 py-1.5 font-semibold w-28">Status</th>
+              <th className="px-2 py-1.5 font-semibold w-28">Plan Date</th>
+              <th className="px-2 py-1.5 font-semibold w-24">Status</th>
+              <th className="px-1.5 py-1.5 font-semibold w-14 text-center">%</th>
+              <th className="px-1.5 py-1.5 font-semibold w-14 text-center">Delay</th>
               <th className="px-2 py-1.5 font-semibold">Remarks</th>
               <th className="w-7" />
             </tr>
@@ -233,7 +262,15 @@ export const DailyLogActivitiesSection = memo(function DailyLogActivitiesSection
                     className="w-full min-w-[78px] rounded border border-slate-200 bg-white px-1.5 py-1 text-[11px] font-semibold text-slate-700"
                   >
                     <option value="">Site</option>
-                    {isVerticalMast ? (
+                    {isLidarProject ? (
+                      <optgroup label="PV LiDAR Station">
+                        {lidarLocations.map((loc) => (
+                          <option key={loc.id} value={loc.id}>
+                            {loc.id}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ) : isVerticalMast ? (
                       <>
                         <optgroup label="Guy Layers">
                           {verticalMastGuyLayers.map((g) => (
@@ -278,6 +315,17 @@ export const DailyLogActivitiesSection = memo(function DailyLogActivitiesSection
                   />
                 </td>
                 <td className="px-1 py-1">
+                  <input
+                    type="date"
+                    aria-label="Activity plan date"
+                    value={act.planDate ?? ''}
+                    onChange={(e) =>
+                      onUpdateActivityRow(idx, { planDate: e.target.value })
+                    }
+                    className="w-full rounded border border-slate-200 px-1 py-1 text-[11px] text-slate-700 focus:border-sky-500 focus:outline-none"
+                  />
+                </td>
+                <td className="px-1 py-1">
                   <select
                     value={act.status}
                     onChange={(e) =>
@@ -286,7 +334,7 @@ export const DailyLogActivitiesSection = memo(function DailyLogActivitiesSection
                       })
                     }
                     aria-label="Activity status"
-                    className="w-full min-w-[92px] rounded border border-slate-300 bg-white px-1.5 py-1 text-[11px] font-semibold text-slate-800"
+                    className="w-full min-w-[84px] rounded border border-slate-300 bg-white px-1 py-1 text-[11px] font-semibold text-slate-800"
                   >
                     {activityStatuses.map((st) => (
                       <option key={st} value={st}>
@@ -294,6 +342,48 @@ export const DailyLogActivitiesSection = memo(function DailyLogActivitiesSection
                       </option>
                     ))}
                   </select>
+                </td>
+                <td className="px-1 py-1">
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    aria-label="Activity percentage complete"
+                    value={act.pctComplete ?? ''}
+                    placeholder={
+                      act.status === 'Completed'
+                        ? '100'
+                        : act.status === 'Ongoing'
+                          ? '50'
+                          : '0'
+                    }
+                    onChange={(e) =>
+                      onUpdateActivityRow(idx, {
+                        pctComplete:
+                          e.target.value === ''
+                            ? undefined
+                            : Math.max(
+                                0,
+                                Math.min(100, Number(e.target.value) || 0)
+                              ),
+                      })
+                    }
+                    className="w-full rounded border border-slate-200 px-1 py-1 text-[11px] text-center text-slate-800 focus:border-sky-500 focus:outline-none"
+                  />
+                </td>
+                <td className="px-1 py-1">
+                  <input
+                    type="number"
+                    min={0}
+                    aria-label="Activity delay days"
+                    value={act.delayDays ?? 0}
+                    onChange={(e) =>
+                      onUpdateActivityRow(idx, {
+                        delayDays: Math.max(0, Number(e.target.value) || 0),
+                      })
+                    }
+                    className="w-full rounded border border-slate-200 px-1 py-1 text-[11px] text-center text-slate-800 focus:border-sky-500 focus:outline-none"
+                  />
                 </td>
                 <td className="px-1 py-1">
                   <input

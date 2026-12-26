@@ -35,13 +35,22 @@ import {
   TOWER_SECTION_STATUS_META,
 } from '@/entities/project/verticalMastBaseline';
 import { buildVerticalMastOverviewData } from '@/entities/project/verticalMastCalculations';
+import {
+  buildLidarOverviewData,
+} from '@/entities/project/lidarCalculations';
+import { LIDAR_SUBSYSTEM_STATUS_META } from '@/entities/project/lidarBaseline';
 import { apiClient, ApiError } from '@/shared/api/client';
 import { resolveReportLogos } from '@/shared/assets/defaultLogos';
 import { navigateTo } from '@/shared/lib/router';
-import type { MastSelectionTarget } from '@/shared/state/uiStore';
+import type {
+  LidarSelectionTarget,
+  MastSelectionTarget,
+} from '@/shared/state/uiStore';
 import { idbGet, idbSet } from '@/shared/storage/indexedDb';
 import { GroundAnchorPlan2D } from '@/widgets/layout-plan/GroundAnchorPlan2D';
 import { VerticalMastElevation2D } from '@/widgets/mast-tower/VerticalMastElevation2D';
+import { LidarPlan2D } from '@/widgets/lidar/LidarPlan2D';
+import { LidarElevation2D } from '@/widgets/lidar/LidarElevation2D';
 import type { Tower3DSelectionTarget } from './tower3dGeometry';
 
 const LazyMastTower3DShowcase = lazy(() =>
@@ -55,6 +64,11 @@ const LazyOverallProjectStatusPrintModal = lazy(() =>
 const LazyOverallVerticalMastStatusPrintModal = lazy(() =>
   import('@/widgets/mast-tower/OverallVerticalMastStatusPrintModal').then((m) => ({
     default: m.OverallVerticalMastStatusPrintModal,
+  })),
+);
+const LazyOverallLidarStatusPrintModal = lazy(() =>
+  import('@/widgets/lidar/OverallLidarStatusPrintModal').then((m) => ({
+    default: m.OverallLidarStatusPrintModal,
   })),
 );
 const LazyClientDailyLogPrintModal = lazy(() =>
@@ -137,13 +151,17 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
   );
 
   // Diagram selection state (read-only)
-  const [diagramMode, setDiagramMode] = useState<'foundation' | 'vertical_mast' | '3d_model'>(
+  const [diagramMode, setDiagramMode] = useState<'foundation' | 'vertical_mast' | '3d_model' | 'lidar'>(
     'foundation',
   );
   const [selectedFoundationId, setSelectedFoundationId] = useState<string>('PF-0');
   const [selectedMastTarget, setSelectedMastTarget] = useState<MastSelectionTarget>({
     kind: 'section',
     id: 'S01',
+  });
+  const [selectedLidarTarget, setSelectedLidarTarget] = useState<LidarSelectionTarget>({
+    kind: 'footing',
+    id: 'PV-F1',
   });
   const [selectedGuyAnchorId, setSelectedGuyAnchorId] = useState<string | undefined>(undefined);
   const [selected3DTarget, setSelected3DTarget] = useState<Tower3DSelectionTarget | null>({
@@ -152,7 +170,7 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
   });
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [progressReportTarget, setProgressReportTarget] = useState<
-    'foundation' | 'vertical_mast' | null
+    'foundation' | 'vertical_mast' | 'lidar' | null
   >(null);
   const [dailyLogPrintOpen, setDailyLogPrintOpen] = useState(false);
   const [dailyLogInitialId, setDailyLogInitialId] = useState<string | null>(null);
@@ -326,15 +344,22 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
     return projects.find((p) => p.featured) ?? projects[0];
   }, [projects, slug]);
 
-  const show3DModel = activeDto?.settings.show3DModel !== false;
+  const show3DModel =
+    activeDto?.projectType !== 'lidar' && activeDto?.settings.show3DModel !== false;
 
   // Reset diagram selections on project switch and keep active diagram mode valid when phaseMode or 3D visibility updates
   useEffect(() => {
     if (!activeDto) return;
 
-    const allow3D = activeDto.settings.show3DModel !== false;
+    const allow3D =
+      activeDto.projectType !== 'lidar' && activeDto.settings.show3DModel !== false;
 
-    const resolveDefaultMode = (dto: ClientProjectShowcaseDto): 'foundation' | 'vertical_mast' => {
+    const resolveDefaultMode = (
+      dto: ClientProjectShowcaseDto
+    ): 'foundation' | 'vertical_mast' | 'lidar' => {
+      if (dto.projectType === 'lidar' || dto.settings.phaseMode === 'lidar') {
+        return 'lidar';
+      }
       if (dto.settings.phaseMode === 'vertical_mast') {
         return 'vertical_mast';
       }
@@ -399,6 +424,14 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
   const vmOverview = useMemo(
     () => (renderProject ? buildVerticalMastOverviewData(renderProject) : null),
     [renderProject]
+  );
+
+  const lidarOverview = useMemo(
+    () =>
+      renderProject && activeDto?.projectType === 'lidar'
+        ? buildLidarOverviewData(renderProject)
+        : null,
+    [renderProject, activeDto?.projectType]
   );
 
   const logoItems = useMemo(() => {
@@ -606,14 +639,18 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
 
   // Combined friendly completion percentage for header badge
   const headlineProgressPct = useMemo(() => {
-    if (!activeDto || !civilOverview || !vmOverview) return 0;
+    if (!activeDto) return 0;
+    if (activeDto.projectType === 'lidar' && lidarOverview) {
+      return lidarOverview.metrics.overallProgressPct;
+    }
+    if (!civilOverview || !vmOverview) return 0;
     const mode = activeDto.settings.phaseMode;
     if (mode === 'foundation') return civilOverview.metrics.overallProgressPct;
     if (mode === 'vertical_mast') return vmOverview.metrics.overallProgressPct;
     return Math.round(
       (civilOverview.metrics.overallProgressPct + vmOverview.metrics.overallProgressPct) / 2
     );
-  }, [activeDto, civilOverview, vmOverview]);
+  }, [activeDto, civilOverview, vmOverview, lidarOverview]);
 
   const safetyStatusIsAlert = (status: string) =>
     /issue|non|action|pending|open|warning|unsafe|fail/i.test(status);
@@ -833,7 +870,9 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
                     Structure
                   </dt>
                   <dd className="font-medium text-neutral-950 mt-0.5">
-                    {activeDto.towerHeightM}m Guyed Lattice Mast
+                    {activeDto.projectType === 'lidar'
+                      ? '6×4m Fenced PV LiDAR Station (2.8m Pole)'
+                      : `${activeDto.towerHeightM}m Guyed Lattice Mast`}
                   </dd>
                 </div>
                 <div>
@@ -876,25 +915,38 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
                     Reports (PDF / Print)
                   </div>
                   <div className="flex flex-col gap-1.5">
-                    {activeDto.settings.phaseMode !== 'vertical_mast' && (
+                    {activeDto.projectType === 'lidar' ? (
                       <button
                         type="button"
-                        onClick={() => setProgressReportTarget('foundation')}
+                        onClick={() => setProgressReportTarget('lidar')}
                         className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 border border-stone-300 bg-white hover:border-neutral-950 hover:bg-neutral-950 hover:text-white text-[11px] font-mono uppercase tracking-wider text-neutral-800 transition-colors cursor-pointer"
                       >
-                        <span>Foundation Report</span>
+                        <span>PV LiDAR Report</span>
                         <Printer className="w-3 h-3 shrink-0" />
                       </button>
-                    )}
-                    {activeDto.settings.phaseMode !== 'foundation' && (
-                      <button
-                        type="button"
-                        onClick={() => setProgressReportTarget('vertical_mast')}
-                        className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 border border-stone-300 bg-white hover:border-neutral-950 hover:bg-neutral-950 hover:text-white text-[11px] font-mono uppercase tracking-wider text-neutral-800 transition-colors cursor-pointer"
-                      >
-                        <span>Mast Erection Report</span>
-                        <Printer className="w-3 h-3 shrink-0" />
-                      </button>
+                    ) : (
+                      <>
+                        {activeDto.settings.phaseMode !== 'vertical_mast' && (
+                          <button
+                            type="button"
+                            onClick={() => setProgressReportTarget('foundation')}
+                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 border border-stone-300 bg-white hover:border-neutral-950 hover:bg-neutral-950 hover:text-white text-[11px] font-mono uppercase tracking-wider text-neutral-800 transition-colors cursor-pointer"
+                          >
+                            <span>Foundation Report</span>
+                            <Printer className="w-3 h-3 shrink-0" />
+                          </button>
+                        )}
+                        {activeDto.settings.phaseMode !== 'foundation' && (
+                          <button
+                            type="button"
+                            onClick={() => setProgressReportTarget('vertical_mast')}
+                            className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 border border-stone-300 bg-white hover:border-neutral-950 hover:bg-neutral-950 hover:text-white text-[11px] font-mono uppercase tracking-wider text-neutral-800 transition-colors cursor-pointer"
+                          >
+                            <span>Mast Erection Report</span>
+                            <Printer className="w-3 h-3 shrink-0" />
+                          </button>
+                        )}
+                      </>
                     )}
                     {activeDto.highlights.length > 0 && (
                       <button
@@ -943,25 +995,38 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
                 </div>
                 {activeDto.settings.showReports && (
                   <div className="flex flex-wrap items-center gap-2">
-                    {activeDto.settings.phaseMode !== 'vertical_mast' && (
+                    {activeDto.projectType === 'lidar' ? (
                       <button
                         type="button"
-                        onClick={() => setProgressReportTarget('foundation')}
+                        onClick={() => setProgressReportTarget('lidar')}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-neutral-900 bg-white hover:bg-neutral-950 hover:text-white text-[11px] font-mono uppercase tracking-wider text-neutral-950 transition-colors cursor-pointer"
                       >
                         <Printer className="w-3 h-3 shrink-0" />
-                        <span>Foundation Report</span>
+                        <span>PV LiDAR Report</span>
                       </button>
-                    )}
-                    {activeDto.settings.phaseMode !== 'foundation' && (
-                      <button
-                        type="button"
-                        onClick={() => setProgressReportTarget('vertical_mast')}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-neutral-900 bg-white hover:bg-neutral-950 hover:text-white text-[11px] font-mono uppercase tracking-wider text-neutral-950 transition-colors cursor-pointer"
-                      >
-                        <Printer className="w-3 h-3 shrink-0" />
-                        <span>Mast Erection Report</span>
-                      </button>
+                    ) : (
+                      <>
+                        {activeDto.settings.phaseMode !== 'vertical_mast' && (
+                          <button
+                            type="button"
+                            onClick={() => setProgressReportTarget('foundation')}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-neutral-900 bg-white hover:bg-neutral-950 hover:text-white text-[11px] font-mono uppercase tracking-wider text-neutral-950 transition-colors cursor-pointer"
+                          >
+                            <Printer className="w-3 h-3 shrink-0" />
+                            <span>Foundation Report</span>
+                          </button>
+                        )}
+                        {activeDto.settings.phaseMode !== 'foundation' && (
+                          <button
+                            type="button"
+                            onClick={() => setProgressReportTarget('vertical_mast')}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-neutral-900 bg-white hover:bg-neutral-950 hover:text-white text-[11px] font-mono uppercase tracking-wider text-neutral-950 transition-colors cursor-pointer"
+                          >
+                            <Printer className="w-3 h-3 shrink-0" />
+                            <span>Mast Erection Report</span>
+                          </button>
+                        )}
+                      </>
                     )}
                     {activeDto.highlights.length > 0 && (
                       <button
@@ -984,64 +1049,115 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
               )}
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 pt-5 border-t border-stone-300">
-                {activeDto.settings.phaseMode !== 'vertical_mast' && (
+                {activeDto.projectType === 'lidar' && lidarOverview ? (
                   <>
                     <div>
                       <div className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
-                        Civil Works
+                        Station Completion
                       </div>
                       <div className="text-3xl font-bold tracking-tight text-neutral-950 mt-1 tabular-nums">
-                        {civilOverview.metrics.overallProgressPct}%
+                        {lidarOverview.metrics.overallProgressPct}%
                       </div>
                       <div className="text-xs text-neutral-600 mt-0.5">
-                        {civilOverview.metrics.completedCount} /{' '}
-                        {civilOverview.metrics.totalFoundations} pads backfilled
+                        Civil {lidarOverview.metrics.civilProgressPct}% · Systems {lidarOverview.metrics.subsystemProgressPct}%
                       </div>
                     </div>
-
                     <div>
                       <div className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
-                        Concrete Placed
+                        Concrete Footings
                       </div>
                       <div className="text-3xl font-bold tracking-tight text-neutral-950 mt-1 tabular-nums">
-                        {civilOverview.metrics.pouredConcreteCuM.toFixed(1)}m³
+                        {lidarOverview.metrics.completedFootings}/{lidarOverview.metrics.totalFootings}
                       </div>
                       <div className="text-xs text-neutral-600 mt-0.5">
-                        {civilOverview.metrics.pouredOrBeyondCount}/
-                        {civilOverview.metrics.totalFoundations} pads ·{' '}
-                        {civilOverview.metrics.totalConcreteCuM.toFixed(1)} m³ target
+                        {lidarOverview.metrics.pouredConcreteCuM}/{lidarOverview.metrics.totalConcreteCuM} m³ poured
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
+                        PV &amp; LiDAR Systems
+                      </div>
+                      <div className="text-3xl font-bold tracking-tight text-neutral-950 mt-1 tabular-nums">
+                        {lidarOverview.metrics.commissionedSubsystems}/{lidarOverview.metrics.totalSubsystems}
+                      </div>
+                      <div className="text-xs text-neutral-600 mt-0.5">
+                        {lidarOverview.metrics.erectedOrBeyondSubsystems}/{lidarOverview.metrics.totalSubsystems} mounted
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
+                        Enclosure Specs
+                      </div>
+                      <div className="text-2xl font-bold tracking-tight text-neutral-950 mt-1 tabular-nums">
+                        6×4m
+                      </div>
+                      <div className="text-xs text-neutral-600 mt-0.5">
+                        1.8m Fence · 2.8m Pole
                       </div>
                     </div>
                   </>
-                )}
-
-                {activeDto.settings.phaseMode !== 'foundation' && (
+                ) : (
                   <>
-                    <div>
-                      <div className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
-                        Mast Erected
-                      </div>
-                      <div className="text-3xl font-bold tracking-tight text-neutral-950 mt-1 tabular-nums">
-                        {vmOverview.metrics.erectedHeightM}m
-                      </div>
-                      <div className="text-xs text-neutral-600 mt-0.5">
-                        {vmOverview.metrics.verifiedSections}/{vmOverview.metrics.totalSections}{' '}
-                        sections · {vmOverview.metrics.totalHeightM}m
-                      </div>
-                    </div>
+                    {activeDto.settings.phaseMode !== 'vertical_mast' && (
+                      <>
+                        <div>
+                          <div className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
+                            Civil Works
+                          </div>
+                          <div className="text-3xl font-bold tracking-tight text-neutral-950 mt-1 tabular-nums">
+                            {civilOverview.metrics.overallProgressPct}%
+                          </div>
+                          <div className="text-xs text-neutral-600 mt-0.5">
+                            {civilOverview.metrics.completedCount} /{' '}
+                            {civilOverview.metrics.totalFoundations} pads backfilled
+                          </div>
+                        </div>
 
-                    <div>
-                      <div className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
-                        Guy Strands
-                      </div>
-                      <div className="text-3xl font-bold tracking-tight text-neutral-950 mt-1 tabular-nums">
-                        {vmOverview.metrics.tensionedStrands}/{vmOverview.metrics.totalStrands}
-                      </div>
-                      <div className="text-xs text-neutral-600 mt-0.5">
-                        {vmOverview.metrics.tensionedGuyLayers}/{vmOverview.metrics.totalGuyLayers}{' '}
-                        levels tensioned
-                      </div>
-                    </div>
+                        <div>
+                          <div className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
+                            Concrete Placed
+                          </div>
+                          <div className="text-3xl font-bold tracking-tight text-neutral-950 mt-1 tabular-nums">
+                            {civilOverview.metrics.pouredConcreteCuM.toFixed(1)}m³
+                          </div>
+                          <div className="text-xs text-neutral-600 mt-0.5">
+                            {civilOverview.metrics.pouredOrBeyondCount}/
+                            {civilOverview.metrics.totalFoundations} pads ·{' '}
+                            {civilOverview.metrics.totalConcreteCuM.toFixed(1)} m³ target
+                          </div>
+                        </div>
+                      </>
+                    )}
+
+                    {activeDto.settings.phaseMode !== 'foundation' && (
+                      <>
+                        <div>
+                          <div className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
+                            Mast Erected
+                          </div>
+                          <div className="text-3xl font-bold tracking-tight text-neutral-950 mt-1 tabular-nums">
+                            {vmOverview.metrics.erectedHeightM}m
+                          </div>
+                          <div className="text-xs text-neutral-600 mt-0.5">
+                            {vmOverview.metrics.verifiedSections}/{vmOverview.metrics.totalSections}{' '}
+                            sections · {vmOverview.metrics.totalHeightM}m
+                          </div>
+                        </div>
+
+                        <div>
+                          <div className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
+                            Guy Strands
+                          </div>
+                          <div className="text-3xl font-bold tracking-tight text-neutral-950 mt-1 tabular-nums">
+                            {vmOverview.metrics.tensionedStrands}/{vmOverview.metrics.totalStrands}
+                          </div>
+                          <div className="text-xs text-neutral-600 mt-0.5">
+                            {vmOverview.metrics.tensionedGuyLayers}/{vmOverview.metrics.totalGuyLayers}{' '}
+                            levels tensioned
+                          </div>
+                        </div>
+                      </>
+                    )}
                   </>
                 )}
               </div>
@@ -1062,51 +1178,135 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {(activeDto.settings.phaseMode === 'foundation' ||
-                    activeDto.settings.phaseMode === 'both') && (
-                    <button
-                      type="button"
-                      onClick={() => setDiagramMode('foundation')}
-                      className={`px-3 py-1.5 text-[11px] font-mono uppercase tracking-wider cursor-pointer transition-colors ${
-                        diagramMode === 'foundation'
-                          ? 'bg-neutral-950 text-white'
-                          : 'border border-stone-300 text-neutral-700 hover:text-neutral-950 hover:border-neutral-950'
-                      }`}
-                    >
-                      Foundation &amp; Anchors
-                    </button>
-                  )}
-                  {(activeDto.settings.phaseMode === 'vertical_mast' ||
-                    activeDto.settings.phaseMode === 'both') && (
-                    <button
-                      type="button"
-                      onClick={() => setDiagramMode('vertical_mast')}
-                      className={`px-3 py-1.5 text-[11px] font-mono uppercase tracking-wider cursor-pointer transition-colors ${
-                        diagramMode === 'vertical_mast'
-                          ? 'bg-neutral-950 text-white'
-                          : 'border border-stone-300 text-neutral-700 hover:text-neutral-950 hover:border-neutral-950'
-                      }`}
-                    >
-                      Mast &amp; Guying
-                    </button>
-                  )}
-                  {show3DModel && (
-                    <button
-                      type="button"
-                      onClick={() => setDiagramMode('3d_model')}
-                      className={`px-3 py-1.5 text-[11px] font-mono uppercase tracking-wider cursor-pointer transition-colors ${
-                        diagramMode === '3d_model'
-                          ? 'bg-neutral-950 text-white'
-                          : 'border border-stone-300 text-neutral-700 hover:text-neutral-950 hover:border-neutral-950'
-                      }`}
-                    >
-                      3D Model
-                    </button>
+                  {activeDto.projectType === 'lidar' ? (
+                    <span className="px-3 py-1.5 text-[11px] font-mono uppercase tracking-wider bg-neutral-950 text-white">
+                      PV LiDAR 2D Plan &amp; Elevations
+                    </span>
+                  ) : (
+                    <>
+                      {(activeDto.settings.phaseMode === 'foundation' ||
+                        activeDto.settings.phaseMode === 'both') && (
+                        <button
+                          type="button"
+                          onClick={() => setDiagramMode('foundation')}
+                          className={`px-3 py-1.5 text-[11px] font-mono uppercase tracking-wider cursor-pointer transition-colors ${
+                            diagramMode === 'foundation'
+                              ? 'bg-neutral-950 text-white'
+                              : 'border border-stone-300 text-neutral-700 hover:text-neutral-950 hover:border-neutral-950'
+                          }`}
+                        >
+                          Foundation &amp; Anchors
+                        </button>
+                      )}
+                      {(activeDto.settings.phaseMode === 'vertical_mast' ||
+                        activeDto.settings.phaseMode === 'both') && (
+                        <button
+                          type="button"
+                          onClick={() => setDiagramMode('vertical_mast')}
+                          className={`px-3 py-1.5 text-[11px] font-mono uppercase tracking-wider cursor-pointer transition-colors ${
+                            diagramMode === 'vertical_mast'
+                              ? 'bg-neutral-950 text-white'
+                              : 'border border-stone-300 text-neutral-700 hover:text-neutral-950 hover:border-neutral-950'
+                          }`}
+                        >
+                          Mast &amp; Guying
+                        </button>
+                      )}
+                      {show3DModel && (
+                        <button
+                          type="button"
+                          onClick={() => setDiagramMode('3d_model')}
+                          className={`px-3 py-1.5 text-[11px] font-mono uppercase tracking-wider cursor-pointer transition-colors ${
+                            diagramMode === '3d_model'
+                              ? 'bg-neutral-950 text-white'
+                              : 'border border-stone-300 text-neutral-700 hover:text-neutral-950 hover:border-neutral-950'
+                          }`}
+                        >
+                          3D Model
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
 
-              {show3DModel && diagramMode === '3d_model' ? (
+              {activeDto.projectType === 'lidar' && lidarOverview ? (
+                <div className="space-y-6">
+                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+                    <div className="border border-stone-300 bg-white p-4">
+                      <div className="text-[10px] font-mono uppercase tracking-widest text-neutral-500 mb-2">
+                        2D Compound Plan (6000 × 4000 mm Enclosure)
+                      </div>
+                      <LidarPlan2D
+                        lidar={lidarOverview.lidar}
+                        selectedTarget={selectedLidarTarget}
+                        onSelectTarget={setSelectedLidarTarget}
+                      />
+                    </div>
+                    <div className="border border-stone-300 bg-white p-4">
+                      <div className="text-[10px] font-mono uppercase tracking-widest text-neutral-500 mb-2">
+                        2D Side &amp; Front Elevations (PV Array + LiDAR)
+                      </div>
+                      <LidarElevation2D
+                        lidar={lidarOverview.lidar}
+                        selectedTarget={selectedLidarTarget}
+                        onSelectTarget={setSelectedLidarTarget}
+                      />
+                    </div>
+                  </div>
+
+                  {(() => {
+                    const selFooting =
+                      selectedLidarTarget.kind === 'footing'
+                        ? lidarOverview.lidar.footings.find(
+                            (f) => f.id === selectedLidarTarget.id
+                          )
+                        : undefined;
+                    const selSub =
+                      selectedLidarTarget.kind === 'subsystem'
+                        ? lidarOverview.lidar.subsystems.find(
+                            (s) => s.id === selectedLidarTarget.id
+                          )
+                        : undefined;
+                    const activeLabel = selFooting
+                      ? `${selFooting.id} — ${selFooting.name}`
+                      : selSub
+                        ? `${selSub.id} — ${selSub.name}`
+                        : selectedLidarTarget.id;
+                    const activeStage = selFooting
+                      ? STATUS_META[selFooting.status].label
+                      : selSub
+                        ? LIDAR_SUBSYSTEM_STATUS_META[selSub.status].label
+                        : 'Pending';
+                    const activePct = selFooting
+                      ? STATUS_META[selFooting.status].pct
+                      : selSub
+                        ? LIDAR_SUBSYSTEM_STATUS_META[selSub.status].pct
+                        : 0;
+                    return (
+                      <div className="border-t border-stone-900 pt-3 space-y-2 max-w-xl">
+                        <div className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
+                          Selected Station Component
+                        </div>
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="text-sm font-bold text-neutral-950">
+                            {activeLabel}
+                          </div>
+                          <span className="text-[11px] font-mono font-bold uppercase text-neutral-900">
+                            {activeStage} ({activePct}%)
+                          </span>
+                        </div>
+                        <div className="h-1 bg-stone-200">
+                          <div
+                            className="h-full bg-neutral-950 transition-all"
+                            style={{ width: `${activePct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
+              ) : show3DModel && diagramMode === '3d_model' ? (
                 <div className="space-y-6">
                   <Suspense
                     fallback={
@@ -1118,7 +1318,11 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
                     <LazyMastTower3DShowcase
                       foundations={activeDto.foundations}
                       verticalMast={vmOverview.vm}
-                      phaseMode={activeDto.settings.phaseMode}
+                      phaseMode={
+                        activeDto.settings.phaseMode === 'lidar'
+                          ? 'both'
+                          : activeDto.settings.phaseMode
+                      }
                       selection={selected3DTarget}
                       onSelect={handleSelect3D}
                     />
@@ -1813,6 +2017,15 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
           {progressReportTarget === 'vertical_mast' &&
             activeDto.settings.phaseMode !== 'foundation' && (
               <LazyOverallVerticalMastStatusPrintModal
+                open
+                onClose={() => setProgressReportTarget(null)}
+                project={renderProject}
+                clientSafe
+              />
+            )}
+          {progressReportTarget === 'lidar' &&
+            activeDto.projectType === 'lidar' && (
+              <LazyOverallLidarStatusPrintModal
                 open
                 onClose={() => setProgressReportTarget(null)}
                 project={renderProject}

@@ -24,6 +24,9 @@ import {
 } from '@/widgets/report/ReportLetterhead';
 import { ReportSignoffOverrideProvider } from '@/widgets/report/ReportSignoffOverrideContext';
 import { DailyLogPrintSheet } from './DailyLogPrintSheet';
+import { DailySiteReportSheet } from './DailySiteReportSheet';
+
+type BatchDailyFormat = 'detailed' | 'dsr';
 
 export function computeBatchDatePresetRange(
   preset: 'all' | 'last7' | 'thisMonth',
@@ -108,6 +111,7 @@ function DailyLogBatchPrintModalContent({
   const [startDate, setStartDate] = useState(minDate);
   const [endDate, setEndDate] = useState(maxDate);
   const [showMaterials, setShowMaterials] = useState(true);
+  const [format, setFormat] = useState<BatchDailyFormat>('detailed');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => {
     return new Set(allLogsChronological.map((l) => l.id));
   });
@@ -173,7 +177,10 @@ function DailyLogBatchPrintModalContent({
 
   const projectName =
     project.reportDetails?.projectName?.trim() || project.projectName;
-  const reportDocTitle = `Daily Construction Logs Batch (${logsToPrint.length} logs) - ${projectName}`;
+  const reportDocTitle =
+    format === 'dsr'
+      ? `Client DSR Batch (${logsToPrint.length} logs) - ${projectName}`
+      : `Daily Construction Logs Batch (${logsToPrint.length} logs) - ${projectName}`;
 
   return createPortal(
     <div
@@ -185,27 +192,63 @@ function DailyLogBatchPrintModalContent({
         onClick={(e) => e.stopPropagation()}
       >
         <PrintModalHeader
-          title="Batch Print Daily Construction Logs"
+          title={
+            format === 'dsr'
+              ? 'Batch Print Daily Site Reports (DSR)'
+              : 'Batch Print Daily Construction Logs'
+          }
           subtitle={`${logsToPrint.length} of ${project.dailyLogs.length} logs selected · Ready for multi-page PDF Export`}
           extraActions={
-            <button
-              type="button"
-              aria-pressed={showMaterials}
-              onClick={() => setShowMaterials((v) => !v)}
-              className={`inline-flex items-center justify-center gap-1.5 min-h-10 sm:min-h-8 px-3 py-1.5 rounded-lg border text-xs font-semibold shadow-2xs transition-colors cursor-pointer ${
-                showMaterials
-                  ? 'bg-sky-50 border-sky-300 text-sky-800 hover:bg-sky-100'
-                  : 'bg-white border-slate-300 text-slate-500 hover:bg-slate-100'
-              }`}
-              title="Toggle materials table on printed daily logs"
-            >
-              {showMaterials ? (
-                <Eye className="w-3.5 h-3.5 shrink-0" />
-              ) : (
-                <EyeOff className="w-3.5 h-3.5 shrink-0" />
+            <>
+              <div
+                role="group"
+                aria-label="Batch daily report format"
+                className="inline-flex items-center rounded-lg border border-slate-300 bg-white p-0.5 shadow-2xs"
+              >
+                <button
+                  type="button"
+                  onClick={() => setFormat('detailed')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                    format === 'detailed'
+                      ? 'bg-sky-600 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Detailed Log
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFormat('dsr')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                    format === 'dsr'
+                      ? 'bg-sky-600 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Client DSR
+                </button>
+              </div>
+              {format === 'detailed' && (
+                <button
+                  type="button"
+                  aria-pressed={showMaterials}
+                  onClick={() => setShowMaterials((v) => !v)}
+                  className={`inline-flex items-center justify-center gap-1.5 min-h-10 sm:min-h-8 px-3 py-1.5 rounded-lg border text-xs font-semibold shadow-2xs transition-colors cursor-pointer ${
+                    showMaterials
+                      ? 'bg-sky-50 border-sky-300 text-sky-800 hover:bg-sky-100'
+                      : 'bg-white border-slate-300 text-slate-500 hover:bg-slate-100'
+                  }`}
+                  title="Toggle materials table on printed daily logs"
+                >
+                  {showMaterials ? (
+                    <Eye className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>{showMaterials ? 'Materials: On' : 'Materials: Off'}</span>
+                </button>
               )}
-              <span>{showMaterials ? 'Materials: On' : 'Materials: Off'}</span>
-            </button>
+            </>
           }
           targetRef={sheetRef}
           documentTitle={reportDocTitle}
@@ -352,11 +395,15 @@ function DailyLogBatchPrintModalContent({
                   className="report-printable-card pdf-desktop-layout mx-auto bg-white text-slate-900 p-4 sm:p-6 pdf-desktop:p-6 print:p-2 shadow-sm border border-slate-200 print:w-full print:min-w-0 print:border-none print:shadow-none mb-6 print:mb-0 break-after-page print:break-after-page"
                   style={{ pageBreakAfter: idx < logsToPrint.length - 1 ? 'always' : 'auto' }}
                 >
-                  <DailyLogPrintSheet
-                    project={project}
-                    log={l}
-                    showMaterials={showMaterials}
-                  />
+                  {format === 'dsr' ? (
+                    <DailySiteReportSheet project={project} log={l} />
+                  ) : (
+                    <DailyLogPrintSheet
+                      project={project}
+                      log={l}
+                      showMaterials={showMaterials}
+                    />
+                  )}
                 </div>
               ))}
             </div>

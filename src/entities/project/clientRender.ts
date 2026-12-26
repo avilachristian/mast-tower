@@ -1,4 +1,5 @@
 import { resolveReportLogos } from '@/shared/assets/defaultLogos';
+import { resolveLidarState } from './lidarCalculations';
 import { checklistFromStatus } from './mast2Baseline';
 import { resolveVerticalMastState } from './verticalMastCalculations';
 import type { ClientProjectShowcaseDto, MastProjectState } from './types';
@@ -42,6 +43,9 @@ export function toClientRenderProjectState(
       notes: '',
     })),
     verticalMast: dto.verticalMastSummary,
+    ...(dto.projectType === 'lidar' || dto.lidarSummary
+      ? { lidar: dto.lidarSummary }
+      : {}),
     haulingLogs: [],
     dailyLogs: [],
     inventory: [],
@@ -50,5 +54,8 @@ export function toClientRenderProjectState(
   return {
     ...shell,
     verticalMast: resolveVerticalMastState(shell),
+    ...(shell.projectType === 'lidar' || shell.lidar
+      ? { lidar: resolveLidarState(shell) }
+      : {}),
   };
 }

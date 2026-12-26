@@ -23,6 +23,14 @@ import {
   ensureSafetyData,
 } from '@/entities/project/safetyReports';
 import {
+  createCleanLidarProject,
+  createInitialLidarStationState,
+  createSampleLidarProject,
+  deriveLidarSubsystemStatusFromChecklist,
+  lidarSubsystemChecklistFromStatus,
+  normalizeLidarStationState,
+} from '@/entities/project/lidarBaseline';
+import {
   createCleanSiteSurveyProject,
   ensureSiteSurveyData,
   extractInheritedMastReportDetails,
@@ -78,6 +86,8 @@ import type {
   FoundationInspectionStatus,
   FoundationManualMaterialEntry,
   FoundationManualMaterialKey,
+  FoundationPourCardData,
+  FoundationRebarWorkControlData,
   FoundationRecord,
   FoundationStageChecklist,
   FoundationStatus,
@@ -89,6 +99,12 @@ import type {
   HaulingLogEntry,
   HaulingMaterialCategory,
   HaulingRateConfig,
+  LidarFootingRecord,
+  LidarStationState,
+  LidarSubsystemChecklist,
+  LidarSubsystemId,
+  LidarSubsystemRecord,
+  LidarSubsystemStatus,
   ManpowerMember,
   MastProjectState,
   ProjectMaterialsTracking,
@@ -106,6 +122,7 @@ import type {
   VerticalMastState,
   WeekStartDay,
   WeeklyProgressReportEntry,
+  WeeklyReportDocumentationItem,
 } from '@/entities/project/types';
 import {
   applyMaterialsTrackingToLatestWeeklyReport,
@@ -208,7 +225,8 @@ function isValidProjectState(value: unknown): value is MastProjectState {
   if (!candidate || typeof candidate !== 'object') return false;
   if (
     candidate.projectType === 'safety_officer' ||
-    candidate.projectType === 'site_survey'
+    candidate.projectType === 'site_survey' ||
+    candidate.projectType === 'lidar'
   ) {
     return (
       typeof candidate.projectName === 'string' &&
@@ -229,9 +247,16 @@ function normalizeProjectRecord(record: SavedProjectRecord): SavedProjectRecord 
         verticalMast: normalizeVerticalMastState(cleaned.verticalMast),
       }
     : cleaned;
+  const withLidar =
+    withVerticalMast.lidar || withVerticalMast.projectType === 'lidar'
+      ? {
+          ...withVerticalMast,
+          lidar: normalizeLidarStationState(withVerticalMast.lidar),
+        }
+      : withVerticalMast;
   const withMaterials: MastProjectState = {
-    ...withVerticalMast,
-    materialsTracking: resolveProjectMaterialsTracking(withVerticalMast),
+    ...withLidar,
+    materialsTracking: resolveProjectMaterialsTracking(withLidar),
   };
   return { ...record, state: withMaterials };
 }
@@ -829,6 +854,14 @@ interface ProjectStore {
     id: string,
     patch: Partial<FoundationInspectionMeta>
   ) => void;
+  updateFoundationPourCard: (
+    id: string,
+    patch: Partial<FoundationPourCardData>
+  ) => void;
+  updateFoundationRebarWorkControl: (
+    id: string,
+    patch: Partial<FoundationRebarWorkControlData>
+  ) => void;
   updateFoundationMaterial: (
     id: string,
     key: FoundationManualMaterialKey,
@@ -995,6 +1028,75 @@ interface ProjectStore {
   ) => void;
   updateMastInspectionMeta: (
     targetKind: 'section' | 'guy_layer',
+    id: string,
+    patch: Partial<FoundationInspectionMeta>
+  ) => void;
+
+  // PV LiDAR Station actions
+  updateLidarFootingStatus: (id: string, status: FoundationStatus) => void;
+  toggleLidarFootingChecklistItem: (
+    id: string,
+    key: keyof FoundationStageChecklist
+  ) => void;
+  updateLidarFootingDetails: (
+    id: string,
+    patch: Partial<
+      Pick<LidarFootingRecord, 'pourDate' | 'completedDate' | 'notes'>
+    >
+  ) => void;
+  batchUpdateLidarFootings: (ids: string[], status: FoundationStatus) => void;
+  updateLidarSubsystemStatus: (
+    id: LidarSubsystemId,
+    status: LidarSubsystemStatus
+  ) => void;
+  toggleLidarSubsystemChecklistItem: (
+    id: LidarSubsystemId,
+    key: keyof LidarSubsystemChecklist
+  ) => void;
+  updateLidarSubsystemDetails: (
+    id: LidarSubsystemId,
+    patch: Partial<
+      Pick<LidarSubsystemRecord, 'installedDate' | 'verifiedDate' | 'notes'>
+    >
+  ) => void;
+  addLidarPhoto: (
+    targetKind: 'footing' | 'subsystem',
+    id: string,
+    photo: WeeklyReportDocumentationItem
+  ) => void;
+  deleteLidarPhoto: (
+    targetKind: 'footing' | 'subsystem',
+    id: string,
+    photoId: string
+  ) => void;
+  updateLidarInspectionItem: (
+    targetKind: 'footing' | 'subsystem',
+    id: string,
+    key: FoundationInspectionItemKey,
+    patch: Partial<FoundationInspectionEntry>
+  ) => void;
+  addLidarInspectionItem: (
+    targetKind: 'footing' | 'subsystem',
+    id: string,
+    item: {
+      description: string;
+      planMeasurement: string;
+      status?: FoundationInspectionStatus;
+      actualMeasurement?: string;
+      remarks?: string;
+    }
+  ) => void;
+  removeLidarInspectionItem: (
+    targetKind: 'footing' | 'subsystem',
+    id: string,
+    key: FoundationInspectionItemKey
+  ) => void;
+  resetLidarInspectionChecklist: (
+    targetKind: 'footing' | 'subsystem',
+    id: string
+  ) => void;
+  updateLidarInspectionMeta: (
+    targetKind: 'footing' | 'subsystem',
     id: string,
     patch: Partial<FoundationInspectionMeta>
   ) => void;
@@ -1195,24 +1297,28 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
               preparedBy: options.preparedBy,
               includeStarterReports: options.template === 'sample',
             })
-          : projectType === 'vertical_mast'
+          : projectType === 'lidar'
             ? options.template === 'sample'
-              ? createSampleVerticalMastProject()
-              : createCleanVerticalMastProject()
-            : options.template === 'sample'
-              ? createSampleMast2Project()
-              : (() => {
-                const clean = createCleanBaselineProject();
-                return {
-                  ...clean,
-                  foundations: clean.foundations.map((f) => ({
-                    ...f,
-                    status: 'not_started' as const,
-                    checklist: emptyChecklist(),
-                    notes: '',
-                  })),
-                };
-              })();
+              ? createSampleLidarProject()
+              : createCleanLidarProject()
+            : projectType === 'vertical_mast'
+              ? options.template === 'sample'
+                ? createSampleVerticalMastProject()
+                : createCleanVerticalMastProject()
+              : options.template === 'sample'
+                ? createSampleMast2Project()
+                : (() => {
+                  const clean = createCleanBaselineProject();
+                  return {
+                    ...clean,
+                    foundations: clean.foundations.map((f) => ({
+                      ...f,
+                      status: 'not_started' as const,
+                      checklist: emptyChecklist(),
+                      notes: '',
+                    })),
+                  };
+                })();
       const projectName = options.projectName?.trim() || `Project ${s.projects.length + 1}`;
       const location = options.location?.trim() || base.location;
       const contractor = options.contractor?.trim() || base.contractor;
@@ -1220,9 +1326,11 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       const towerHeightM =
         projectType === 'safety_officer'
           ? 0
-          : typeof options.towerHeightM === 'number' && options.towerHeightM > 0
-            ? options.towerHeightM
-            : base.towerHeightM;
+          : projectType === 'lidar'
+            ? 2.8
+            : typeof options.towerHeightM === 'number' && options.towerHeightM > 0
+              ? options.towerHeightM
+              : base.towerHeightM;
       const inheritedLogos =
         options.copyLogosFromCurrent && s.project.reportDetails?.logos
           ? cloneProjectState(s.project).reportDetails?.logos
@@ -1230,12 +1338,21 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       const nextState: MastProjectState = {
         ...base,
         projectType,
-        ...(projectType === 'safety_officer'
+        ...(projectType === 'safety_officer' || projectType === 'lidar'
           ? {}
           : {
               verticalMast:
                 base.verticalMast ?? createInitialVerticalMastState(),
             }),
+        ...(projectType === 'lidar'
+          ? {
+              lidar:
+                base.lidar ??
+                createInitialLidarStationState(
+                  options.template === 'sample' ? 'sample' : 'clean'
+                ),
+            }
+          : {}),
         projectName,
         location,
         contractor,
@@ -1598,6 +1715,48 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             inspectionMeta: {
               ...(f.inspectionMeta ?? {}),
               ...patch,
+            },
+          };
+        });
+        const next: MastProjectState = { ...s.project, lastUpdated: today, foundations };
+        return commitActiveProject(s, next);
+      }),
+
+    updateFoundationPourCard: (id, patch) =>
+      set((s) => {
+        const today = todayLocalIso();
+        const foundations = s.project.foundations.map((f) => {
+          if (f.id !== id) return f;
+          const prev = f.pourCard ?? {};
+          return {
+            ...f,
+            pourCard: {
+              ...prev,
+              ...patch,
+              ...(patch.items
+                ? { items: { ...(prev.items ?? {}), ...patch.items } }
+                : {}),
+            },
+          };
+        });
+        const next: MastProjectState = { ...s.project, lastUpdated: today, foundations };
+        return commitActiveProject(s, next);
+      }),
+
+    updateFoundationRebarWorkControl: (id, patch) =>
+      set((s) => {
+        const today = todayLocalIso();
+        const foundations = s.project.foundations.map((f) => {
+          if (f.id !== id) return f;
+          const prev = f.rebarWorkControl ?? {};
+          return {
+            ...f,
+            rebarWorkControl: {
+              ...prev,
+              ...patch,
+              ...(patch.photos
+                ? { photos: { ...(prev.photos ?? {}), ...patch.photos } }
+                : {}),
             },
           };
         });
@@ -2725,14 +2884,25 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       set((s) =>
         commitActiveProject(
           s,
-          s.project.projectType === 'vertical_mast'
-            ? createSampleVerticalMastProject()
-            : createSampleMast2Project()
+          s.project.projectType === 'lidar'
+            ? createSampleLidarProject()
+            : s.project.projectType === 'vertical_mast'
+              ? createSampleVerticalMastProject()
+              : createSampleMast2Project()
         )
       ),
 
     resetCleanBaseline: () =>
       set((s) => {
+        if (s.project.projectType === 'lidar') {
+          return commitActiveProject(s, {
+            ...createCleanLidarProject(),
+            projectName: s.project.projectName,
+            location: s.project.location,
+            contractor: s.project.contractor,
+            preparedBy: s.project.preparedBy,
+          });
+        }
         if (s.project.projectType === 'site_survey') {
           const inherited = extractInheritedMastReportDetails(
             [{ id: s.activeProjectId, updatedAt: s.project.lastUpdated, state: s.project }],
@@ -2778,12 +2948,19 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         throw new Error('Invalid project JSON file.');
       }
       const cleaned = stripLegacyBoilerplateNotes(parsed);
-      const normalized: MastProjectState = cleaned.verticalMast
+      const withVm: MastProjectState = cleaned.verticalMast
         ? {
             ...cleaned,
             verticalMast: normalizeVerticalMastState(cleaned.verticalMast),
           }
         : cleaned;
+      const normalized: MastProjectState =
+        withVm.lidar || withVm.projectType === 'lidar'
+          ? {
+              ...withVm,
+              lidar: normalizeLidarStationState(withVm.lidar),
+            }
+          : withVm;
       set((s) => ({
         ...commitActiveProject(s, normalized),
         selectedFoundationId: normalized.foundations[0]?.id ?? 'PF-0',
@@ -3313,6 +3490,355 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
               ),
             };
         return commitActiveProject(s, { ...s.project, lastUpdated: today, verticalMast: nextVm });
+      }),
+
+    updateLidarFootingStatus: (id, status) =>
+      set((s) => {
+        const today = todayLocalIso();
+        const lidar = normalizeLidarStationState(s.project.lidar);
+        const footings = lidar.footings.map((f) => {
+          if (f.id !== id) return f;
+          const isPoured =
+            status === 'concreted' || status === 'curing' || status === 'completed';
+          return {
+            ...f,
+            status,
+            checklist: checklistFromStatus(status),
+            pourDate: isPoured ? f.pourDate || today : undefined,
+            completedDate: status === 'completed' ? f.completedDate || today : undefined,
+          };
+        });
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: today,
+          lidar: { ...lidar, footings },
+        });
+      }),
+
+    toggleLidarFootingChecklistItem: (id, key) =>
+      set((s) => {
+        const today = todayLocalIso();
+        const lidar = normalizeLidarStationState(s.project.lidar);
+        const footings = lidar.footings.map((f) => {
+          if (f.id !== id) return f;
+          const nextChecklist = { ...f.checklist, [key]: !f.checklist[key] };
+          const status = deriveStatusFromChecklist(nextChecklist);
+          const isPoured =
+            status === 'concreted' || status === 'curing' || status === 'completed';
+          return {
+            ...f,
+            checklist: nextChecklist,
+            status,
+            pourDate: isPoured ? f.pourDate || today : undefined,
+            completedDate: status === 'completed' ? f.completedDate || today : undefined,
+          };
+        });
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: today,
+          lidar: { ...lidar, footings },
+        });
+      }),
+
+    updateLidarFootingDetails: (id, patch) =>
+      set((s) => {
+        const today = todayLocalIso();
+        const lidar = normalizeLidarStationState(s.project.lidar);
+        const footings = lidar.footings.map((f) =>
+          f.id === id ? { ...f, ...patch } : f
+        );
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: today,
+          lidar: { ...lidar, footings },
+        });
+      }),
+
+    batchUpdateLidarFootings: (ids, status) =>
+      set((s) => {
+        const idSet = new Set(ids);
+        const today = todayLocalIso();
+        const lidar = normalizeLidarStationState(s.project.lidar);
+        const isPoured =
+          status === 'concreted' || status === 'curing' || status === 'completed';
+        const footings = lidar.footings.map((f) =>
+          idSet.has(f.id)
+            ? {
+                ...f,
+                status,
+                checklist: checklistFromStatus(status),
+                pourDate: isPoured ? f.pourDate || today : undefined,
+                completedDate:
+                  status === 'completed' ? f.completedDate || today : undefined,
+              }
+            : f
+        );
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: today,
+          lidar: { ...lidar, footings },
+        });
+      }),
+
+    updateLidarSubsystemStatus: (id, status) =>
+      set((s) => {
+        const today = todayLocalIso();
+        const lidar = normalizeLidarStationState(s.project.lidar);
+        const subsystems = lidar.subsystems.map((sub) =>
+          sub.id === id
+            ? {
+                ...sub,
+                status,
+                checklist: lidarSubsystemChecklistFromStatus(status),
+                installedDate:
+                  status !== 'not_started' ? sub.installedDate || today : undefined,
+                verifiedDate:
+                  status === 'verified_commissioned'
+                    ? sub.verifiedDate || today
+                    : undefined,
+              }
+            : sub
+        );
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: today,
+          lidar: { ...lidar, subsystems },
+        });
+      }),
+
+    toggleLidarSubsystemChecklistItem: (id, key) =>
+      set((s) => {
+        const today = todayLocalIso();
+        const lidar = normalizeLidarStationState(s.project.lidar);
+        const subsystems = lidar.subsystems.map((sub) => {
+          if (sub.id !== id) return sub;
+          const checklist = { ...sub.checklist, [key]: !sub.checklist[key] };
+          const status = deriveLidarSubsystemStatusFromChecklist(checklist);
+          return {
+            ...sub,
+            checklist,
+            status,
+            installedDate:
+              status !== 'not_started' ? sub.installedDate || today : undefined,
+            verifiedDate:
+              status === 'verified_commissioned'
+                ? sub.verifiedDate || today
+                : undefined,
+          };
+        });
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: today,
+          lidar: { ...lidar, subsystems },
+        });
+      }),
+
+    updateLidarSubsystemDetails: (id, patch) =>
+      set((s) => {
+        const today = todayLocalIso();
+        const lidar = normalizeLidarStationState(s.project.lidar);
+        const subsystems = lidar.subsystems.map((sub) =>
+          sub.id === id ? { ...sub, ...patch } : sub
+        );
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: today,
+          lidar: { ...lidar, subsystems },
+        });
+      }),
+
+    addLidarPhoto: (targetKind, id, photo) =>
+      set((s) => {
+        const today = todayLocalIso();
+        const lidar = normalizeLidarStationState(s.project.lidar);
+        const nextLidar: LidarStationState =
+          targetKind === 'footing'
+            ? {
+                ...lidar,
+                footings: lidar.footings.map((f) =>
+                  f.id === id ? { ...f, photos: [...(f.photos ?? []), photo] } : f
+                ),
+              }
+            : {
+                ...lidar,
+                subsystems: lidar.subsystems.map((sub) =>
+                  sub.id === id
+                    ? { ...sub, photos: [...(sub.photos ?? []), photo] }
+                    : sub
+                ),
+              };
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: today,
+          lidar: nextLidar,
+        });
+      }),
+
+    deleteLidarPhoto: (targetKind, id, photoId) =>
+      set((s) => {
+        const today = todayLocalIso();
+        const lidar = normalizeLidarStationState(s.project.lidar);
+        const nextLidar: LidarStationState =
+          targetKind === 'footing'
+            ? {
+                ...lidar,
+                footings: lidar.footings.map((f) =>
+                  f.id === id
+                    ? {
+                        ...f,
+                        photos: (f.photos ?? []).filter((p) => p.id !== photoId),
+                      }
+                    : f
+                ),
+              }
+            : {
+                ...lidar,
+                subsystems: lidar.subsystems.map((sub) =>
+                  sub.id === id
+                    ? {
+                        ...sub,
+                        photos: (sub.photos ?? []).filter((p) => p.id !== photoId),
+                      }
+                    : sub
+                ),
+              };
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: today,
+          lidar: nextLidar,
+        });
+      }),
+
+    updateLidarInspectionItem: (targetKind, id, key, patch) =>
+      set((s) => {
+        const today = todayLocalIso();
+        const lidar = normalizeLidarStationState(s.project.lidar);
+        const nextLidar: LidarStationState =
+          targetKind === 'footing'
+            ? {
+                ...lidar,
+                footings: lidar.footings.map((f) =>
+                  f.id === id ? patchInspectionItemInHolder(f, key, patch) : f
+                ),
+              }
+            : {
+                ...lidar,
+                subsystems: lidar.subsystems.map((sub) =>
+                  sub.id === id ? patchInspectionItemInHolder(sub, key, patch) : sub
+                ),
+              };
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: today,
+          lidar: nextLidar,
+        });
+      }),
+
+    addLidarInspectionItem: (targetKind, id, item) =>
+      set((s) => {
+        const today = todayLocalIso();
+        const lidar = normalizeLidarStationState(s.project.lidar);
+        const nextLidar: LidarStationState =
+          targetKind === 'footing'
+            ? {
+                ...lidar,
+                footings: lidar.footings.map((f) =>
+                  f.id === id ? addInspectionItemInHolder(f, item) : f
+                ),
+              }
+            : {
+                ...lidar,
+                subsystems: lidar.subsystems.map((sub) =>
+                  sub.id === id ? addInspectionItemInHolder(sub, item) : sub
+                ),
+              };
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: today,
+          lidar: nextLidar,
+        });
+      }),
+
+    removeLidarInspectionItem: (targetKind, id, key) =>
+      set((s) => {
+        const today = todayLocalIso();
+        const lidar = normalizeLidarStationState(s.project.lidar);
+        const nextLidar: LidarStationState =
+          targetKind === 'footing'
+            ? {
+                ...lidar,
+                footings: lidar.footings.map((f) =>
+                  f.id === id ? removeInspectionItemInHolder(f, key) : f
+                ),
+              }
+            : {
+                ...lidar,
+                subsystems: lidar.subsystems.map((sub) =>
+                  sub.id === id ? removeInspectionItemInHolder(sub, key) : sub
+                ),
+              };
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: today,
+          lidar: nextLidar,
+        });
+      }),
+
+    resetLidarInspectionChecklist: (targetKind, id) =>
+      set((s) => {
+        const today = todayLocalIso();
+        const lidar = normalizeLidarStationState(s.project.lidar);
+        const nextLidar: LidarStationState =
+          targetKind === 'footing'
+            ? {
+                ...lidar,
+                footings: lidar.footings.map((f) =>
+                  f.id === id ? resetInspectionChecklistInHolder(f) : f
+                ),
+              }
+            : {
+                ...lidar,
+                subsystems: lidar.subsystems.map((sub) =>
+                  sub.id === id ? resetInspectionChecklistInHolder(sub) : sub
+                ),
+              };
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: today,
+          lidar: nextLidar,
+        });
+      }),
+
+    updateLidarInspectionMeta: (targetKind, id, patch) =>
+      set((s) => {
+        const today = todayLocalIso();
+        const lidar = normalizeLidarStationState(s.project.lidar);
+        const nextLidar: LidarStationState =
+          targetKind === 'footing'
+            ? {
+                ...lidar,
+                footings: lidar.footings.map((f) =>
+                  f.id === id
+                    ? { ...f, inspectionMeta: { ...(f.inspectionMeta ?? {}), ...patch } }
+                    : f
+                ),
+              }
+            : {
+                ...lidar,
+                subsystems: lidar.subsystems.map((sub) =>
+                  sub.id === id
+                    ? {
+                        ...sub,
+                        inspectionMeta: { ...(sub.inspectionMeta ?? {}), ...patch },
+                      }
+                    : sub
+                ),
+              };
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: today,
+          lidar: nextLidar,
+        });
       }),
 
     updateProjectClientSettings: (projectId, patch, options) => {

@@ -40,6 +40,7 @@ import {
   resolveManpowerRoster,
 } from '@/entities/project/manpowerPayroll';
 import { computeVerticalMastMetrics } from '@/entities/project/verticalMastCalculations';
+import { computeLidarMetrics } from '@/entities/project/lidarCalculations';
 import {
   createDefaultWeeklyReportDraft,
   sortWeeklyReportsNewestFirst,
@@ -81,6 +82,11 @@ const ProjectLauncherView = lazy(() =>
 const VerticalMastStatusView = lazy(() =>
   import('@/widgets/mast-tower/VerticalMastStatusView').then((m) => ({
     default: m.VerticalMastStatusView,
+  }))
+);
+const LidarStatusView = lazy(() =>
+  import('@/widgets/lidar/LidarStatusView').then((m) => ({
+    default: m.LidarStatusView,
   }))
 );
 const ProjectStatusView = lazy(() =>
@@ -128,9 +134,19 @@ const FoundationInspectionView = lazy(() =>
     default: m.FoundationInspectionView,
   }))
 );
+const LidarInspectionView = lazy(() =>
+  import('@/widgets/lidar/LidarInspectionView').then((m) => ({
+    default: m.LidarInspectionView,
+  }))
+);
 const VerticalMastActivityView = lazy(() =>
   import('@/widgets/mast-tower/VerticalMastActivityView').then((m) => ({
     default: m.VerticalMastActivityView,
+  }))
+);
+const LidarActivityView = lazy(() =>
+  import('@/widgets/lidar/LidarActivityView').then((m) => ({
+    default: m.LidarActivityView,
   }))
 );
 const FoundationActivityReportView = lazy(() =>
@@ -141,6 +157,11 @@ const FoundationActivityReportView = lazy(() =>
 const OverallVerticalMastStatusPrintModal = lazy(() =>
   import('@/widgets/mast-tower/OverallVerticalMastStatusPrintModal').then((m) => ({
     default: m.OverallVerticalMastStatusPrintModal,
+  }))
+);
+const OverallLidarStatusPrintModal = lazy(() =>
+  import('@/widgets/lidar/OverallLidarStatusPrintModal').then((m) => ({
+    default: m.OverallLidarStatusPrintModal,
   }))
 );
 const OverallProjectStatusPrintModal = lazy(() =>
@@ -158,6 +179,11 @@ const VerticalMastActivityPrintModal = lazy(() =>
     default: m.VerticalMastActivityPrintModal,
   }))
 );
+const LidarActivityPrintModal = lazy(() =>
+  import('@/widgets/lidar/LidarActivityPrintModal').then((m) => ({
+    default: m.LidarActivityPrintModal,
+  }))
+);
 const PrintableReportModal = lazy(() =>
   import('@/widgets/report/PrintableReportModal').then((m) => ({
     default: m.PrintableReportModal,
@@ -166,6 +192,11 @@ const PrintableReportModal = lazy(() =>
 const VerticalMastInspectionPrintModal = lazy(() =>
   import('@/widgets/mast-tower/VerticalMastInspectionPrintModal').then((m) => ({
     default: m.VerticalMastInspectionPrintModal,
+  }))
+);
+const LidarInspectionPrintModal = lazy(() =>
+  import('@/widgets/lidar/LidarInspectionPrintModal').then((m) => ({
+    default: m.LidarInspectionPrintModal,
   }))
 );
 const InspectionPrintModal = lazy(() =>
@@ -368,6 +399,9 @@ export function AdminWorkspace() {
     if (item.navigation.mastTarget) {
       setSelectedMastTarget(item.navigation.mastTarget);
     }
+    if (item.navigation.lidarTarget) {
+      setSelectedLidarTarget(item.navigation.lidarTarget);
+    }
     if (item.navigation.dailyLogId) {
       setPendingEditDailyLogId(item.navigation.dailyLogId);
     }
@@ -403,6 +437,8 @@ export function AdminWorkspace() {
     setPendingEditDailyLogId,
     selectedMastTarget,
     setSelectedMastTarget,
+    selectedLidarTarget,
+    setSelectedLidarTarget,
     manpowerPaymentMode,
     setManpowerSubTab,
     setManpowerPaymentMode,
@@ -435,6 +471,8 @@ export function AdminWorkspace() {
       setPendingEditDailyLogId: s.setPendingEditDailyLogId,
       selectedMastTarget: s.selectedMastTarget,
       setSelectedMastTarget: s.setSelectedMastTarget,
+      selectedLidarTarget: s.selectedLidarTarget,
+      setSelectedLidarTarget: s.setSelectedLidarTarget,
       manpowerPaymentMode: s.manpowerPaymentMode,
       setManpowerSubTab: s.setManpowerSubTab,
       setManpowerPaymentMode: s.setManpowerPaymentMode,
@@ -451,6 +489,7 @@ export function AdminWorkspace() {
   const requestConfirm = useFeedbackStore((s) => s.requestConfirm);
 
   const isVerticalMast = project.projectType === 'vertical_mast';
+  const isLidarProject = project.projectType === 'lidar';
   const isSafetyProject = project.projectType === 'safety_officer';
   const isSiteSurveyProject = project.projectType === 'site_survey';
   const isStandaloneProject = isSafetyProject || isSiteSurveyProject;
@@ -483,6 +522,11 @@ export function AdminWorkspace() {
   const verticalMastMetrics = useMemo(
     () => computeVerticalMastMetrics(project),
     [project]
+  );
+
+  const lidarMetrics = useMemo(
+    () => (isLidarProject ? computeLidarMetrics(project) : null),
+    [isLidarProject, project]
   );
 
   const activePrintDailyLog = useMemo(
@@ -771,8 +815,16 @@ export function AdminWorkspace() {
       {
         id: 'activity' as const,
         num: '02',
-        label: isVerticalMast ? '2D Erection & Layout' : '2D Activity',
-        mobileTitle: isVerticalMast ? '2D Erection & Layout' : '2D Activity',
+        label: isLidarProject
+          ? '2D Station Plan'
+          : isVerticalMast
+            ? '2D Erection & Layout'
+            : '2D Activity',
+        mobileTitle: isLidarProject
+          ? '2D Station Plan'
+          : isVerticalMast
+            ? '2D Erection & Layout'
+            : '2D Activity',
         Icon: Layers,
         badge: undefined as number | undefined,
         mobileBadgeBg: '',
@@ -780,8 +832,16 @@ export function AdminWorkspace() {
       {
         id: 'inspection' as const,
         num: '03',
-        label: isVerticalMast ? 'Tower Inspection' : 'Foundation Inspection',
-        mobileTitle: isVerticalMast ? 'Tower Inspection' : 'Foundation Inspection',
+        label: isLidarProject
+          ? 'Station Inspection'
+          : isVerticalMast
+            ? 'Tower Inspection'
+            : 'Foundation Inspection',
+        mobileTitle: isLidarProject
+          ? 'Station Inspection'
+          : isVerticalMast
+            ? 'Tower Inspection'
+            : 'Foundation Inspection',
         Icon: ClipboardCheck,
         badge: undefined as number | undefined,
         mobileBadgeBg: '',
@@ -825,6 +885,7 @@ export function AdminWorkspace() {
     ],
     [
       isVerticalMast,
+      isLidarProject,
       project.haulingLogs.length,
       project.dailyLogs.length,
       manpowerRoster.length,
@@ -897,7 +958,9 @@ export function AdminWorkspace() {
             onUpdateReportDetails={updateReportDetails}
           />
         ) : activeAppTab === 'project_status' ? (
-          isVerticalMast ? (
+          isLidarProject ? (
+            <LidarStatusView key={activeProjectId} />
+          ) : isVerticalMast ? (
             <VerticalMastStatusView key={activeProjectId} />
           ) : (
             <ProjectStatusView key={activeProjectId} project={project} />
@@ -920,7 +983,9 @@ export function AdminWorkspace() {
         ) : activeAppTab === 'manpower' ? (
           <ManpowerView key={activeProjectId} />
         ) : activeAppTab === 'inspection' ? (
-          isVerticalMast ? (
+          isLidarProject ? (
+            <LidarInspectionView key={activeProjectId} />
+          ) : isVerticalMast ? (
             <VerticalMastInspectionView key={activeProjectId} />
           ) : (
             selectedFoundation && (
@@ -931,6 +996,8 @@ export function AdminWorkspace() {
               />
             )
           )
+        ) : isLidarProject ? (
+          <LidarActivityView key={activeProjectId} />
         ) : isVerticalMast ? (
           <VerticalMastActivityView key={activeProjectId} />
         ) : (
@@ -1170,6 +1237,21 @@ export function AdminWorkspace() {
                           Site Survey Report
                         </span>
                       </div>
+                    ) : isLidarProject && lidarMetrics ? (
+                      <div className="flex items-center justify-between gap-2 pt-1 text-[11px] font-mono text-neutral-600 tabular-nums">
+                        <span>
+                          Footings:{' '}
+                          <strong className="text-neutral-950">
+                            {lidarMetrics.completedFootings}/{lidarMetrics.totalFootings}
+                          </strong>
+                        </span>
+                        <span>
+                          Sys:{' '}
+                          <strong className="text-neutral-950">
+                            {lidarMetrics.commissionedSubsystems}/{lidarMetrics.totalSubsystems}
+                          </strong>
+                        </span>
+                      </div>
                     ) : isSafetyProject ? (
                       <div className="pt-1">
                         <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-100 border border-emerald-300 text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-800">
@@ -1199,7 +1281,7 @@ export function AdminWorkspace() {
                 </div>
 
                 {/* Engineering Phase Toggle */}
-                {!projectBrowserOpen && !isStandaloneProject && (
+                {!projectBrowserOpen && !isStandaloneProject && !isLidarProject && (
                   <div className="space-y-1.5 pt-3 border-t border-stone-300">
                     <div className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
                       Engineering Phase
@@ -1519,6 +1601,18 @@ export function AdminWorkspace() {
                     <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-[11px] font-bold text-indigo-700 shrink-0">
                       Site Survey Report
                     </span>
+                  ) : isLidarProject && lidarMetrics ? (
+                    <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-cyan-50 border border-cyan-200 text-[11px] text-cyan-800 shrink-0">
+                      <span className="font-bold">PV LiDAR</span>
+                      <span className="text-cyan-300">·</span>
+                      <span>
+                        Footings: {lidarMetrics.completedFootings}/{lidarMetrics.totalFootings}
+                      </span>
+                      <span className="text-cyan-300">·</span>
+                      <span>
+                        Systems: {lidarMetrics.commissionedSubsystems}/{lidarMetrics.totalSubsystems}
+                      </span>
+                    </span>
                   ) : isSafetyProject ? (
                     <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-700 shrink-0">
                       Safety Officer / OSH
@@ -1634,7 +1728,11 @@ export function AdminWorkspace() {
                             >
                               <Layers className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                               <span>
-                                {isVerticalMast ? 'Vertical Mast Erection Report' : 'Foundation Activity Report'}
+                                {isLidarProject
+                                  ? 'PV LiDAR Station Activity Report'
+                                  : isVerticalMast
+                                    ? 'Vertical Mast Erection Report'
+                                    : 'Foundation Activity Report'}
                               </span>
                             </button>
                             <button
@@ -1869,11 +1967,12 @@ export function AdminWorkspace() {
             {/* Navigation Bar (Phase Toggle on all viewports; Text Tabs on Desktop >= md) */}
             {!projectBrowserOpen && !isStandaloneProject && (
               <nav className="px-2.5 sm:px-3 pb-2 bg-slate-50/70 border-t border-slate-100 pt-1.5 flex flex-col md:flex-row md:flex-wrap md:items-center gap-1.5">
-                <div
-                  role="group"
-                  aria-label="Project Phase Toggle"
-                  className="md:order-last md:ml-auto grid grid-cols-2 md:inline-flex items-center rounded-lg border border-slate-300 bg-white p-0.5 shadow-xs"
-                >
+                {!isLidarProject && (
+                  <div
+                    role="group"
+                    aria-label="Project Phase Toggle"
+                    className="md:order-last md:ml-auto grid grid-cols-2 md:inline-flex items-center rounded-lg border border-slate-300 bg-white p-0.5 shadow-xs"
+                  >
                   <span className="hidden lg:inline px-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                     Phase:
                   </span>
@@ -1897,9 +1996,10 @@ export function AdminWorkspace() {
                         : 'text-slate-600 hover:bg-slate-100'
                     }`}
                   >
-                    Vertical Mast Phase
-                  </button>
-                </div>
+                      Vertical Mast Phase
+                    </button>
+                  </div>
+                )}
 
                 <div className="hidden md:flex items-center gap-1.5 flex-wrap">
                   {workspaceTabs.map((tab) => {
@@ -1969,13 +2069,15 @@ export function AdminWorkspace() {
                     <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
                       {isSiteSurveyProject
                         ? 'Site Survey Report Project'
-                        : isSafetyProject
-                          ? 'Safety Officer / OSH Project'
-                          : `Foundation: ${completedCount}/${project.foundations.length} · Mast: ${
-                              verticalMastMetrics
-                                ? `${verticalMastMetrics.erectedSections}/${verticalMastMetrics.totalSections}`
-                                : '0/41'
-                            } Sec`}
+                        : isLidarProject && lidarMetrics
+                          ? `PV LiDAR: ${lidarMetrics.overallProgressPct}% · ${lidarMetrics.completedFootings}/${lidarMetrics.totalFootings} Pads · ${lidarMetrics.commissionedSubsystems}/${lidarMetrics.totalSubsystems} Sys`
+                          : isSafetyProject
+                            ? 'Safety Officer / OSH Project'
+                            : `Foundation: ${completedCount}/${project.foundations.length} · Mast: ${
+                                verticalMastMetrics
+                                  ? `${verticalMastMetrics.erectedSections}/${verticalMastMetrics.totalSections}`
+                                  : '0/41'
+                              } Sec`}
                     </div>
                   )}
                 </div>
@@ -2245,7 +2347,13 @@ export function AdminWorkspace() {
       {/* Printable Overall Project Status Report Modal */}
       {overallReportOpen && (
         <Suspense fallback={null}>
-          {isVerticalMast ? (
+          {isLidarProject ? (
+            <OverallLidarStatusPrintModal
+              open={overallReportOpen}
+              onClose={() => setOverallReportOpen(false)}
+              project={project}
+            />
+          ) : isVerticalMast ? (
             <OverallVerticalMastStatusPrintModal
               open={overallReportOpen}
               onClose={() => setOverallReportOpen(false)}
@@ -2277,7 +2385,14 @@ export function AdminWorkspace() {
       {/* Printable Activity / Erection Report Modal */}
       {reportOpen && (
         <Suspense fallback={null}>
-          {isVerticalMast ? (
+          {isLidarProject ? (
+            <LidarActivityPrintModal
+              open={reportOpen}
+              onClose={() => setReportOpen(false)}
+              project={project}
+              target={selectedLidarTarget}
+            />
+          ) : isVerticalMast ? (
             <VerticalMastActivityPrintModal
               open={reportOpen}
               onClose={() => setReportOpen(false)}
@@ -2296,7 +2411,14 @@ export function AdminWorkspace() {
       {/* Printable Inspection Report Modal */}
       {inspectionReportOpen && (
         <Suspense fallback={null}>
-          {isVerticalMast ? (
+          {isLidarProject ? (
+            <LidarInspectionPrintModal
+              open={inspectionReportOpen}
+              onClose={() => setInspectionReportOpen(false)}
+              project={project}
+              target={selectedLidarTarget}
+            />
+          ) : isVerticalMast ? (
             <VerticalMastInspectionPrintModal
               open={inspectionReportOpen}
               onClose={() => setInspectionReportOpen(false)}

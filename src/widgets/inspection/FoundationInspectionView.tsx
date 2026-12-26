@@ -27,10 +27,14 @@ import type {
 } from '@/entities/project/types';
 import { uploadOrStageProjectImage } from '@/shared/lib/imageUpload';
 import { useProjectStore } from '@/shared/state/projectStore';
-import { useUiStore } from '@/shared/state/uiStore';
+import { useUiStore, type InspectionReportFormat } from '@/shared/state/uiStore';
 import { GroundAnchorPlan2D } from '@/widgets/layout-plan/GroundAnchorPlan2D';
 import { resolveMatchingPreparedSignature } from '@/widgets/report/ReportLetterhead';
 import { SignatureUploadControl } from '@/widgets/report/SignatureUploadControl';
+import { FoundationPourCardEditor } from './FoundationPourCardEditor';
+import { FoundationPourCardSheet } from './FoundationPourCardSheet';
+import { FoundationRebarInspectionSheet } from './FoundationRebarInspectionSheet';
+import { FoundationRebarWorkControlEditor } from './FoundationRebarWorkControlEditor';
 import { InspectionReportSheet } from './InspectionReportSheet';
 
 const INSPECTION_STATUS_OPTIONS: FoundationInspectionStatus[] = [
@@ -47,6 +51,8 @@ export function FoundationInspectionView({
   project: MastProjectState;
   selectedFoundation: FoundationRecord;
 }) {
+  const [reportTab, setReportTab] =
+    useState<InspectionReportFormat>('checklist');
   const [viewMode, setViewMode] = useState<'workspace' | 'report'>('workspace');
   const [addingItem, setAddingItem] = useState(false);
   const [newDescription, setNewDescription] = useState('');
@@ -163,6 +169,33 @@ export function FoundationInspectionView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Inspection template selector"
+            className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs"
+          >
+            {(
+              [
+                { id: 'checklist', label: 'QA/QC Checklist' },
+                { id: 'pour_card', label: 'Pour Card (Footing)' },
+                { id: 'rebar_work_control', label: 'Rebar & Anchor Rod' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setReportTab(tab.id)}
+                className={`min-h-9 sm:min-h-0 px-2.5 py-1.5 rounded-md font-semibold transition cursor-pointer ${
+                  reportTab === tab.id
+                    ? 'bg-sky-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
           <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
             <button
               type="button"
@@ -173,7 +206,7 @@ export function FoundationInspectionView({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Inspection Form
+              Form
             </button>
             <button
               type="button"
@@ -184,13 +217,13 @@ export function FoundationInspectionView({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Report Preview
+              Preview
             </button>
           </div>
 
           <button
             type="button"
-            onClick={() => setInspectionReportOpen(true)}
+            onClick={() => setInspectionReportOpen(true, reportTab)}
             title="Print / Save PDF"
             aria-label="Print / Save PDF"
             className="inline-flex items-center justify-center gap-1.5 min-h-10 min-w-10 sm:min-h-0 sm:min-w-0 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition cursor-pointer shadow-xs"
@@ -205,14 +238,36 @@ export function FoundationInspectionView({
       {viewMode === 'report' ? (
         <div className="p-2 sm:p-5">
           <div className="max-w-5xl mx-auto bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
-            <InspectionReportSheet
-              project={project}
-              foundation={selectedFoundation}
-              onSelectFoundation={selectFoundation}
-              onUploadInspectionPhoto={handleUploadInspectionPhoto}
-            />
+            {reportTab === 'pour_card' ? (
+              <FoundationPourCardSheet
+                project={project}
+                foundation={selectedFoundation}
+              />
+            ) : reportTab === 'rebar_work_control' ? (
+              <FoundationRebarInspectionSheet
+                project={project}
+                foundation={selectedFoundation}
+              />
+            ) : (
+              <InspectionReportSheet
+                project={project}
+                foundation={selectedFoundation}
+                onSelectFoundation={selectFoundation}
+                onUploadInspectionPhoto={handleUploadInspectionPhoto}
+              />
+            )}
           </div>
         </div>
+      ) : reportTab === 'pour_card' ? (
+        <FoundationPourCardEditor
+          project={project}
+          foundation={selectedFoundation}
+        />
+      ) : reportTab === 'rebar_work_control' ? (
+        <FoundationRebarWorkControlEditor
+          project={project}
+          foundation={selectedFoundation}
+        />
       ) : (
         <div className="p-3 sm:p-4 max-w-7xl w-full mx-auto">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">

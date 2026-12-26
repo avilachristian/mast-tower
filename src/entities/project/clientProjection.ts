@@ -13,6 +13,7 @@ import type {
   ReportDetailsSpec,
   SavedProjectRecord,
   VerticalMastState,
+  LidarStationState,
 } from './types';
 
 export const CLIENT_SHOWCASE_DTO_VERSION = 2;
@@ -99,6 +100,7 @@ export function resolveClientShowcaseSettings(
   const isInternalStandalone =
     record.state.projectType === 'safety_officer' ||
     record.state.projectType === 'site_survey';
+  const isLidar = record.state.projectType === 'lidar';
   return {
     enabled: isInternalStandalone ? false : Boolean(raw?.enabled),
     featured: isInternalStandalone ? false : Boolean(raw?.featured),
@@ -106,15 +108,16 @@ export function resolveClientShowcaseSettings(
       ? slugifyProjectSlug(rawSlug, record.id)
       : slugifyProjectSlug(displayName, record.id),
     welcomeNote: raw?.welcomeNote?.trim() || undefined,
-    phaseMode:
-      raw?.phaseMode === 'foundation' ||
-      raw?.phaseMode === 'vertical_mast' ||
-      raw?.phaseMode === 'both'
+    phaseMode: isLidar
+      ? 'lidar'
+      : raw?.phaseMode === 'foundation' ||
+          raw?.phaseMode === 'vertical_mast' ||
+          raw?.phaseMode === 'both'
         ? raw.phaseMode
         : 'both',
     showPhotos: raw?.showPhotos ?? true,
     showReports: raw?.showReports ?? true,
-    show3DModel: raw?.show3DModel ?? true,
+    show3DModel: isLidar ? false : raw?.show3DModel ?? true,
   };
 }
 
@@ -524,10 +527,39 @@ export function buildClientShowcaseDto(
     settings,
     foundations: (state.foundations ?? []).map(sanitizeFoundationForClient),
     verticalMastSummary:
-      settings.phaseMode === 'foundation'
+      settings.phaseMode === 'foundation' || settings.phaseMode === 'lidar'
         ? undefined
         : sanitizeVerticalMastForClient(state.verticalMast),
+    ...(state.projectType === 'lidar'
+      ? { lidarSummary: sanitizeLidarForClient(state.lidar) }
+      : {}),
     highlights,
+  };
+}
+
+function sanitizeLidarForClient(
+  lidar: LidarStationState | undefined
+): LidarStationState | undefined {
+  if (!lidar) return undefined;
+  return {
+    footings: (lidar.footings ?? []).map((f) => ({
+      ...f,
+      notes: '',
+      photos: undefined,
+      inspectionChecklist: undefined,
+      customInspectionItems: undefined,
+      removedInspectionKeys: undefined,
+      inspectionMeta: undefined,
+    })),
+    subsystems: (lidar.subsystems ?? []).map((sub) => ({
+      ...sub,
+      notes: '',
+      photos: undefined,
+      inspectionChecklist: undefined,
+      customInspectionItems: undefined,
+      removedInspectionKeys: undefined,
+      inspectionMeta: undefined,
+    })),
   };
 }
 

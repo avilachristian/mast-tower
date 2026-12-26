@@ -430,6 +430,7 @@ export function applyCommand(
                   category: choice(itemObj.category, [
                     'foundation',
                     'vertical_mast',
+                    'lidar',
                     'shared',
                   ] as const),
                 }
@@ -470,7 +471,9 @@ export function applyCommand(
               : undefined;
           if (
             foundationId &&
-            !s.foundations.some((f) => f.id === foundationId)
+            !s.foundations.some((f) => f.id === foundationId) &&
+            !(s.lidar?.footings ?? []).some((f) => f.id === foundationId) &&
+            !(s.lidar?.subsystems ?? []).some((sub) => sub.id === foundationId)
           ) {
             throw new CommandError('Unknown foundation pad.');
           }
@@ -532,6 +535,7 @@ export function applyCommand(
         category: choice(p.category, [
           'foundation',
           'vertical_mast',
+          'lidar',
           'shared',
         ] as const),
         unit: str(p.unit, 30),

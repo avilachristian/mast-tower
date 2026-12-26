@@ -16,6 +16,7 @@ export interface SearchNavigationTarget {
   foundationId?: string;
   dailyLogId?: string;
   mastTarget?: { kind: 'section' | 'guy_layer'; id: string };
+  lidarTarget?: { kind: 'footing' | 'subsystem'; id: string };
   manpowerSubTab?: 'roster' | 'payment';
   manpowerMode?: 'civil_works' | 'hauler';
   photoId?: string;
@@ -271,6 +272,91 @@ export function searchProject(
             tab: 'inspection',
             phase: 'vertical_mast',
             mastTarget: { kind: 'section', id: sec.id },
+          },
+        });
+      }
+    }
+  }
+
+  // Search LiDAR footings & subsystems (if present)
+  if (project.lidar) {
+    for (const footing of project.lidar.footings) {
+      let matched = false;
+      let snippet = '';
+      const fStr = `${footing.id} ${footing.name} ${footing.rowLabel} ${footing.status} ${footing.notes ?? ''}`;
+      if (fStr.toLowerCase().includes(trimmed)) {
+        matched = true;
+        snippet = footing.notes
+          ? extractSnippet(footing.notes, trimmed)
+          : `Status: ${footing.status}`;
+      }
+      if (!matched && footing.inspectionChecklist) {
+        for (const [key, entry] of Object.entries(footing.inspectionChecklist)) {
+          if (!entry) continue;
+          const entryStr = `${key} ${entry.description ?? ''} ${entry.remarks ?? ''}`;
+          if (entryStr.toLowerCase().includes(trimmed)) {
+            matched = true;
+            snippet = extractSnippet(
+              `${entry.description || key}: ${entry.remarks || ''}`,
+              trimmed
+            );
+            break;
+          }
+        }
+      }
+      if (matched) {
+        results.push({
+          id: `lidar-footing-${footing.id}`,
+          category: 'inspections',
+          title: `${footing.id} · ${footing.name}`,
+          subtitle: `${footing.widthMm}×${footing.lengthMm}×${footing.heightMm} mm • Status: ${footing.status}`,
+          badge: footing.id,
+          badgeTone: 'sky',
+          snippet,
+          navigation: {
+            tab: 'inspection',
+            lidarTarget: { kind: 'footing', id: footing.id },
+          },
+        });
+      }
+    }
+
+    for (const sub of project.lidar.subsystems) {
+      let matched = false;
+      let snippet = '';
+      const subStr = `${sub.id} ${sub.name} ${sub.specSummary} ${sub.status} ${sub.notes ?? ''}`;
+      if (subStr.toLowerCase().includes(trimmed)) {
+        matched = true;
+        snippet = sub.notes
+          ? extractSnippet(sub.notes, trimmed)
+          : `Status: ${sub.status}`;
+      }
+      if (!matched && sub.inspectionChecklist) {
+        for (const [key, entry] of Object.entries(sub.inspectionChecklist)) {
+          if (!entry) continue;
+          const entryStr = `${key} ${entry.description ?? ''} ${entry.remarks ?? ''}`;
+          if (entryStr.toLowerCase().includes(trimmed)) {
+            matched = true;
+            snippet = extractSnippet(
+              `${entry.description || key}: ${entry.remarks || ''}`,
+              trimmed
+            );
+            break;
+          }
+        }
+      }
+      if (matched) {
+        results.push({
+          id: `lidar-sub-${sub.id}`,
+          category: 'inspections',
+          title: `${sub.id} · ${sub.name}`,
+          subtitle: `${sub.dimensionsSummary} • Status: ${sub.status}`,
+          badge: sub.id,
+          badgeTone: 'emerald',
+          snippet,
+          navigation: {
+            tab: 'inspection',
+            lidarTarget: { kind: 'subsystem', id: sub.id },
           },
         });
       }

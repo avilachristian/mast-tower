@@ -468,7 +468,8 @@ function isValidProjectStatePayload(value: unknown): value is MastProjectState {
   if (!candidate || typeof candidate !== 'object') return false;
   if (
     candidate.projectType === 'safety_officer' ||
-    candidate.projectType === 'site_survey'
+    candidate.projectType === 'site_survey' ||
+    candidate.projectType === 'lidar'
   ) {
     return (
       typeof candidate.projectName === 'string' &&

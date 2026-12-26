@@ -18,6 +18,9 @@ import {
   useReportSignoffOverrideControls,
 } from '@/widgets/report/ReportSignoffOverrideContext';
 import { DailyLogPrintSheet } from './DailyLogPrintSheet';
+import { DailySiteReportSheet } from './DailySiteReportSheet';
+
+type DailyLogPrintFormat = 'detailed' | 'dsr';
 
 export function DailyLogPrintModal({
   project,
@@ -79,6 +82,7 @@ function DailyLogPrintModalContent({
   const signoffCtrl = useReportSignoffOverrideControls();
   const [copied, setCopied] = useState(false);
   const [showMaterials, setShowMaterials] = useState(true);
+  const [format, setFormat] = useState<DailyLogPrintFormat>('detailed');
   const sheetRef = useRef<HTMLDivElement>(null);
 
   const projectName =
@@ -99,7 +103,10 @@ function DailyLogPrintModalContent({
     };
   }, []);
 
-  const reportDocTitle = `Daily Construction Log - Day ${log.dayNumber} (${log.date}) - ${projectName}`;
+  const reportDocTitle =
+    format === 'dsr'
+      ? `Daily Site Report (DSR) - Day ${log.dayNumber} (${log.date}) - ${projectName}`
+      : `Daily Construction Log - Day ${log.dayNumber} (${log.date}) - ${projectName}`;
 
   const handleCopyText = async () => {
     try {
@@ -134,7 +141,11 @@ function DailyLogPrintModalContent({
       >
         {/* Toolbar (hidden when printing) */}
         <PrintModalHeader
-          title="Daily Construction Log"
+          title={
+            format === 'dsr'
+              ? 'Daily Site Report (DSR — Client Format)'
+              : 'Daily Construction Log'
+          }
           titleExtra={
             project.dailyLogs.length > 0 ? (
               <select
@@ -152,24 +163,54 @@ function DailyLogPrintModalContent({
           }
           extraActions={
             <>
-              <button
-                type="button"
-                aria-pressed={showMaterials}
-                onClick={() => setShowMaterials((v) => !v)}
-                className={`inline-flex items-center justify-center gap-1.5 min-h-10 sm:min-h-8 px-3 py-1.5 rounded-lg border text-xs font-semibold shadow-2xs transition-colors cursor-pointer ${
-                  showMaterials
-                    ? 'bg-sky-50 border-sky-300 text-sky-800 hover:bg-sky-100'
-                    : 'bg-white border-slate-300 text-slate-500 hover:bg-slate-100'
-                }`}
-                title="Toggle materials table on printed daily log"
+              <div
+                role="group"
+                aria-label="Daily report format"
+                className="inline-flex items-center rounded-lg border border-slate-300 bg-white p-0.5 shadow-2xs"
               >
-                {showMaterials ? (
-                  <Eye className="w-3.5 h-3.5 shrink-0" />
-                ) : (
-                  <EyeOff className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>{showMaterials ? 'Materials: On' : 'Materials: Off'}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setFormat('detailed')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                    format === 'detailed'
+                      ? 'bg-sky-600 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Detailed Log
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFormat('dsr')}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                    format === 'dsr'
+                      ? 'bg-sky-600 text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Client DSR
+                </button>
+              </div>
+              {format === 'detailed' && (
+                <button
+                  type="button"
+                  aria-pressed={showMaterials}
+                  onClick={() => setShowMaterials((v) => !v)}
+                  className={`inline-flex items-center justify-center gap-1.5 min-h-10 sm:min-h-8 px-3 py-1.5 rounded-lg border text-xs font-semibold shadow-2xs transition-colors cursor-pointer ${
+                    showMaterials
+                      ? 'bg-sky-50 border-sky-300 text-sky-800 hover:bg-sky-100'
+                      : 'bg-white border-slate-300 text-slate-500 hover:bg-slate-100'
+                  }`}
+                  title="Toggle materials table on printed daily log"
+                >
+                  {showMaterials ? (
+                    <Eye className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>{showMaterials ? 'Materials: On' : 'Materials: Off'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleCopyText}
@@ -192,11 +233,15 @@ function DailyLogPrintModalContent({
             style={{ width: `${sheetWidthPx}px`, minWidth: `${sheetWidthPx}px` }}
             className="report-modal-scroll-area report-printable-card pdf-desktop-layout mx-auto bg-white text-slate-900 p-4 sm:p-6 pdf-desktop:p-6 print:p-2 shadow-sm border border-slate-200 print:w-full print:min-w-0 print:border-none print:shadow-none"
           >
-            <DailyLogPrintSheet
-              project={project}
-              log={log}
-              showMaterials={showMaterials}
-            />
+            {format === 'dsr' ? (
+              <DailySiteReportSheet project={project} log={log} />
+            ) : (
+              <DailyLogPrintSheet
+                project={project}
+                log={log}
+                showMaterials={showMaterials}
+              />
+            )}
           </div>
         </div>
       </div>

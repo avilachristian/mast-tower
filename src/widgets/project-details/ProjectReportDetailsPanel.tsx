@@ -608,6 +608,178 @@ export function ProjectReportDetailsPanel({
             </div>
           </div>
         </div>
+
+        {!isSafetyMode && !isSiteSurveyMode && (
+          <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-2xs">
+            <div className="border-b border-slate-100 pb-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                Client Report Template Defaults (DSR, Pour Card &amp; Rebar Inspection)
+              </h3>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Auto-fills site coordinates, tower details, and Sub-Contractor / GEDI / PGPC representative signoffs across Client DSR, Foundation Pour Card, and Rebar Work Control reports.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+              <label className="block">
+                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Region
+                </span>
+                <input
+                  type="text"
+                  placeholder="e.g. Region V / Albay"
+                  value={details.region ?? ''}
+                  onChange={(e) => update({ region: e.target.value })}
+                  className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
+                />
+              </label>
+              <label className="block">
+                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Site Type
+                </span>
+                <input
+                  type="text"
+                  placeholder="Greenfield"
+                  value={details.siteType ?? ''}
+                  onChange={(e) => update({ siteType: e.target.value })}
+                  className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
+                />
+              </label>
+              <label className="block">
+                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Tower Type
+                </span>
+                <input
+                  type="text"
+                  placeholder="e.g. 60m Guyed Mast"
+                  value={details.towerType ?? ''}
+                  onChange={(e) => update({ towerType: e.target.value })}
+                  className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
+                />
+              </label>
+              <label className="block">
+                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Latitude
+                </span>
+                <input
+                  type="text"
+                  placeholder="e.g. 13.0954"
+                  value={details.latitude ?? ''}
+                  onChange={(e) => update({ latitude: e.target.value })}
+                  className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
+                />
+              </label>
+              <label className="block">
+                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Longitude
+                </span>
+                <input
+                  type="text"
+                  placeholder="e.g. 123.9182"
+                  value={details.longitude ?? ''}
+                  onChange={(e) => update({ longitude: e.target.value })}
+                  className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
+                />
+              </label>
+              <label className="block">
+                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Prepared Mobile
+                </span>
+                <input
+                  type="text"
+                  placeholder="e.g. +63 917 ..."
+                  value={details.preparedMobile ?? ''}
+                  onChange={(e) => update({ preparedMobile: e.target.value })}
+                  className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 pt-2 border-t border-slate-100 text-xs">
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                <div className="text-[11px] font-bold uppercase text-slate-700">
+                  Submitted By (Sub-Contractor)
+                </div>
+                <input
+                  type="text"
+                  placeholder="Representative Name"
+                  value={details.subContractorRep ?? ''}
+                  onChange={(e) => update({ subContractorRep: e.target.value })}
+                  className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
+                />
+                <input
+                  type="text"
+                  placeholder="Position (e.g. Site Engineer)"
+                  value={details.subContractorPosition ?? ''}
+                  onChange={(e) => update({ subContractorPosition: e.target.value })}
+                  className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
+                />
+                <SignatureUploadControl
+                  label="Sub-Contractor Signature"
+                  value={details.subContractorSignatureUrl}
+                  emptyHint="Optional default signature"
+                  defaultSignerName={details.subContractorRep || details.preparedBy}
+                  onChange={(nextUrl) =>
+                    update({ subContractorSignatureUrl: nextUrl })
+                  }
+                />
+              </div>
+
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                <div className="text-[11px] font-bold uppercase text-slate-700">
+                  Checked By (GEDI Representative)
+                </div>
+                <input
+                  type="text"
+                  placeholder="GEDI Rep Name"
+                  value={details.gediRep ?? ''}
+                  onChange={(e) => update({ gediRep: e.target.value })}
+                  className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
+                />
+                <input
+                  type="text"
+                  placeholder="Position"
+                  value={details.gediPosition ?? ''}
+                  onChange={(e) => update({ gediPosition: e.target.value })}
+                  className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
+                />
+                <SignatureUploadControl
+                  label="GEDI Signature"
+                  value={details.gediSignatureUrl}
+                  emptyHint="Optional default signature"
+                  defaultSignerName={details.gediRep}
+                  onChange={(nextUrl) => update({ gediSignatureUrl: nextUrl })}
+                />
+              </div>
+
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                <div className="text-[11px] font-bold uppercase text-slate-700">
+                  Verified &amp; Accepted (PGPC Rep)
+                </div>
+                <input
+                  type="text"
+                  placeholder="PGPC Rep Name"
+                  value={details.pgpcRep ?? ''}
+                  onChange={(e) => update({ pgpcRep: e.target.value })}
+                  className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
+                />
+                <input
+                  type="text"
+                  placeholder="Position"
+                  value={details.pgpcPosition ?? ''}
+                  onChange={(e) => update({ pgpcPosition: e.target.value })}
+                  className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
+                />
+                <SignatureUploadControl
+                  label="PGPC Signature"
+                  value={details.pgpcSignatureUrl}
+                  emptyHint="Optional default signature"
+                  defaultSignerName={details.pgpcRep}
+                  onChange={(nextUrl) => update({ pgpcSignatureUrl: nextUrl })}
+                />
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
