@@ -525,7 +525,7 @@ export function createCleanSiteSurveyProject(params?: {
     preparedBy,
     preparedTitle: shouldInheritPreparedSig
       ? inherited?.preparedTitle || ''
-      : inherited?.preparedTitle || '',
+      : '',
     ...(shouldInheritPreparedSig && inherited?.preparedSignatureUrl
       ? { preparedSignatureUrl: inherited.preparedSignatureUrl }
       : {}),
@@ -721,16 +721,16 @@ export interface ResolvedSiteSurveyPrintDetails {
   title: string;
   subtitle: string;
   signoffDefaults: {
-    preparedName: string;
+    preparedBy: string;
     preparedTitle: string;
     preparedSignatureUrl: string;
-    checkedName: string;
+    checkedBy: string;
     checkedTitle: string;
     checkedSignatureUrl: string;
-    approvedName: string;
+    approvedBy: string;
     approvedTitle: string;
     approvedSignatureUrl: string;
-    safetyOfficerName: string;
+    safetyOfficerBy: string;
     safetyOfficerSignatureUrl: string;
   };
 }
@@ -742,10 +742,11 @@ function resolveMatchingOptionalSignature(
 ): string | undefined {
   const sig = baseSignatureUrl?.trim();
   if (!sig) return undefined;
+  const base = baseName?.trim() || '';
+  if (!base) return undefined;
   const candidate = overrideName?.trim();
   if (!candidate) return sig;
-  const base = baseName?.trim() || '';
-  return base && candidate.toLowerCase() === base.toLowerCase() ? sig : undefined;
+  return candidate.toLowerCase() === base.toLowerCase() ? sig : undefined;
 }
 
 /**
@@ -773,6 +774,11 @@ export function resolveSiteSurveyPrintDetails(
     rd.preparedBy !== undefined ? rd.preparedBy.trim() : project.preparedBy?.trim() || '';
   const overridePreparedBy = report.preparedBy?.trim() || '';
   const preparedBy = overridePreparedBy || basePreparedBy;
+  const preparedMatchesBase =
+    !overridePreparedBy ||
+    (Boolean(basePreparedBy) &&
+      overridePreparedBy.toLowerCase() === basePreparedBy.toLowerCase());
+  const preparedTitle = preparedMatchesBase ? rd.preparedTitle?.trim() || '' : '';
   const preparedSignatureUrl =
     resolveMatchingOptionalSignature(
       basePreparedBy,
@@ -783,6 +789,11 @@ export function resolveSiteSurveyPrintDetails(
   const baseCheckedBy = rd.checkedBy?.trim() || '';
   const overrideCheckedBy = report.checkedBy?.trim() || '';
   const checkedBy = overrideCheckedBy || baseCheckedBy;
+  const checkedMatchesBase =
+    !overrideCheckedBy ||
+    (Boolean(baseCheckedBy) &&
+      overrideCheckedBy.toLowerCase() === baseCheckedBy.toLowerCase());
+  const checkedTitle = checkedMatchesBase ? rd.checkedTitle?.trim() || '' : '';
   const checkedSignatureUrl =
     resolveMatchingOptionalSignature(baseCheckedBy, rd.checkedSignatureUrl, overrideCheckedBy) ||
     '';
@@ -790,6 +801,11 @@ export function resolveSiteSurveyPrintDetails(
   const baseApprovedBy = rd.approvedBy?.trim() || '';
   const overrideApprovedBy = report.approvedBy?.trim() || '';
   const approvedBy = overrideApprovedBy || baseApprovedBy;
+  const approvedMatchesBase =
+    !overrideApprovedBy ||
+    (Boolean(baseApprovedBy) &&
+      overrideApprovedBy.toLowerCase() === baseApprovedBy.toLowerCase());
+  const approvedTitle = approvedMatchesBase ? rd.approvedTitle?.trim() || '' : '';
   const approvedSignatureUrl =
     resolveMatchingOptionalSignature(
       baseApprovedBy,
@@ -825,13 +841,13 @@ export function resolveSiteSurveyPrintDetails(
       revision,
       reportDate,
       preparedBy,
-      preparedTitle: rd.preparedTitle?.trim() || '',
+      preparedTitle,
       preparedSignatureUrl: preparedSignatureUrl || undefined,
       checkedBy,
-      checkedTitle: rd.checkedTitle?.trim() || '',
+      checkedTitle,
       checkedSignatureUrl: checkedSignatureUrl || undefined,
       approvedBy,
-      approvedTitle: rd.approvedTitle?.trim() || '',
+      approvedTitle,
       approvedSignatureUrl: approvedSignatureUrl || undefined,
       safetyOfficerBy,
       safetyOfficerSignatureUrl: safetyOfficerSignatureUrl || undefined,
@@ -839,16 +855,16 @@ export function resolveSiteSurveyPrintDetails(
       logos: rd.logos,
     },
     signoffDefaults: {
-      preparedName: preparedBy,
-      preparedTitle: rd.preparedTitle?.trim() || '',
+      preparedBy,
+      preparedTitle,
       preparedSignatureUrl,
-      checkedName: checkedBy,
-      checkedTitle: rd.checkedTitle?.trim() || '',
+      checkedBy,
+      checkedTitle,
       checkedSignatureUrl,
-      approvedName: approvedBy,
-      approvedTitle: rd.approvedTitle?.trim() || '',
+      approvedBy,
+      approvedTitle,
       approvedSignatureUrl,
-      safetyOfficerName: safetyOfficerBy,
+      safetyOfficerBy,
       safetyOfficerSignatureUrl,
     },
   };

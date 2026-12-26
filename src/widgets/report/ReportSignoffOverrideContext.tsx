@@ -137,7 +137,11 @@ export function applySignoffOverridesToDetails(
   if (!hasAny) return details;
 
   const prep = resolveRoleFields(
-    details?.preparedBy?.trim() || fallbackPreparedBy?.trim(),
+    overrides.prepared?.name !== undefined
+      ? ''
+      : details?.preparedBy !== undefined
+        ? details.preparedBy.trim()
+        : fallbackPreparedBy?.trim(),
     details?.preparedTitle,
     details?.preparedSignatureUrl,
     overrides.prepared
@@ -375,10 +379,12 @@ export function resolveInspectionSignoffs({
     meta?.inspectorName?.trim() || project.preparedBy
   );
   const inspectorName =
-    mergedDetails?.preparedBy?.trim() ||
-    meta?.inspectorName?.trim() ||
-    project.preparedBy?.trim() ||
-    '';
+    overrides?.prepared?.name !== undefined
+      ? overrides.prepared.name.trim()
+      : mergedDetails?.preparedBy?.trim() ||
+        meta?.inspectorName?.trim() ||
+        project.preparedBy?.trim() ||
+        '';
   const inspectorSignatureUrl = mergedDetails?.preparedSignatureUrl;
 
   const baseVerifiedBy = meta?.contractorRep?.trim() || '';

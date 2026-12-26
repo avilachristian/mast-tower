@@ -72,6 +72,8 @@ export function DailyLogRowEditorModal({
   onDelete,
 }: DailyLogRowEditorModalProps) {
   const [draft, setDraft] = useState<DailyLogModalTarget | null>(target);
+  const targetDocId =
+    target?.kind === 'documentation' ? target.item.id : undefined;
 
   useEffect(() => {
     setDraft(target);
@@ -809,6 +811,7 @@ export function DailyLogRowEditorModal({
                             const file = e.target.files?.[0];
                             if (!file) return;
                             const projectId = useProjectStore.getState().activeProjectId;
+                            const capturedDocId = targetDocId;
                             const uploaded = await uploadOrStageProjectImage({
                               file,
                               projectId,
@@ -818,7 +821,9 @@ export function DailyLogRowEditorModal({
                             });
                             if (uploaded) {
                               setDraft((prev) =>
-                                prev && prev.kind === 'documentation'
+                                prev &&
+                                prev.kind === 'documentation' &&
+                                prev.item.id === capturedDocId
                                   ? {
                                       ...prev,
                                       item: {
@@ -866,6 +871,7 @@ export function DailyLogRowEditorModal({
                         const file = e.target.files?.[0];
                         if (!file) return;
                         const projectId = useProjectStore.getState().activeProjectId;
+                        const capturedDocId = targetDocId;
                         const uploaded = await uploadOrStageProjectImage({
                           file,
                           projectId,
@@ -875,7 +881,9 @@ export function DailyLogRowEditorModal({
                         });
                         if (uploaded) {
                           setDraft((prev) =>
-                            prev && prev.kind === 'documentation'
+                            prev &&
+                            prev.kind === 'documentation' &&
+                            prev.item.id === capturedDocId
                               ? {
                                   ...prev,
                                   item: {

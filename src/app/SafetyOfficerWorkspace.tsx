@@ -215,8 +215,12 @@ export function SafetyOfficerWorkspace() {
     ? countSafetyProjectReports(activeRecord.state)
     : null;
 
-  const conflictProject = conflictProjectId
-    ? projects.find((p) => p.id === conflictProjectId)
+  const effectiveConflictId =
+    conflictProjectId ??
+    projects.find((p) => p.syncStatus === 'conflict')?.id ??
+    null;
+  const conflictProject = effectiveConflictId
+    ? projects.find((p) => p.id === effectiveConflictId)
     : null;
 
   const showInitialLoading = !storageHydrated && projects.length === 0;
@@ -296,7 +300,7 @@ export function SafetyOfficerWorkspace() {
           <SafetyCloudSyncControls />
 
           <div className="hidden xl:block">
-            <R2StorageHeaderPill showAlways />
+            <R2StorageHeaderPill showAlways readOnly />
           </div>
 
           <button
@@ -366,15 +370,17 @@ export function SafetyOfficerWorkspace() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => void resolveSafetyConflictUseCloud()}
-              className="px-2.5 py-1 rounded-md border border-amber-400 bg-white hover:bg-amber-50 text-amber-900 font-semibold cursor-pointer"
+              disabled={isSyncing || isOffline}
+              onClick={() => void resolveSafetyConflictUseCloud(conflictProject.id)}
+              className="px-2.5 py-1 rounded-md border border-amber-400 bg-white hover:bg-amber-50 text-amber-900 font-semibold cursor-pointer disabled:opacity-50"
             >
               Use Cloud Version
             </button>
             <button
               type="button"
-              onClick={() => void resolveSafetyConflictOverwriteCloud()}
-              className="px-2.5 py-1 rounded-md bg-amber-700 hover:bg-amber-800 text-white font-semibold cursor-pointer"
+              disabled={isSyncing || isOffline}
+              onClick={() => void resolveSafetyConflictOverwriteCloud(conflictProject.id)}
+              className="px-2.5 py-1 rounded-md bg-amber-700 hover:bg-amber-800 text-white font-semibold cursor-pointer disabled:opacity-50"
             >
               Keep My Local Copy
             </button>

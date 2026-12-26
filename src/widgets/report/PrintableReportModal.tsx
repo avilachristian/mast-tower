@@ -4,7 +4,12 @@ import { FOUNDATION_SPECS } from '@/entities/project/mast2Baseline';
 import type { MastProjectState } from '@/entities/project/types';
 import { useProjectStore } from '@/shared/state/projectStore';
 import { ActivityReportSheet } from './ActivityReportSheet';
-import { PrintModalHeader, usePrintPageSetup } from './PrintPageControls';
+import {
+  PrintModalHeader,
+  releaseReportModalBodyClass,
+  retainReportModalBodyClass,
+  usePrintPageSetup,
+} from './PrintPageControls';
 import { ReportSignoffOverrideProvider } from './ReportSignoffOverrideContext';
 
 export function PrintableReportModal({
@@ -25,11 +30,16 @@ export function PrintableReportModal({
   const sheetRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    document.body.classList.add('report-modal-open');
-    return () => {
-      document.body.classList.remove('report-modal-open');
+    retainReportModalBodyClass();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
     };
-  }, []);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      releaseReportModalBodyClass();
+    };
+  }, [onClose]);
 
   const reportTitle =
     project.reportDetails?.documentTitle?.trim() ||

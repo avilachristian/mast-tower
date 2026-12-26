@@ -2,7 +2,13 @@ import { AlertOctagon, AlertTriangle, HardDrive, RefreshCw, X } from 'lucide-rea
 import { useStorageQuotaStore } from '@/shared/state/storageQuotaStore';
 import { formatStorageBytes } from '@/shared/storage/r2Quota';
 
-export function R2StorageHeaderPill({ showAlways = false }: { showAlways?: boolean }) {
+export function R2StorageHeaderPill({
+  showAlways = false,
+  readOnly = false,
+}: {
+  showAlways?: boolean;
+  readOnly?: boolean;
+}) {
   const status = useStorageQuotaStore((s) => s.status);
   const loading = useStorageQuotaStore((s) => s.loading);
   const reconcileStatus = useStorageQuotaStore((s) => s.reconcileStatus);
@@ -19,12 +25,20 @@ export function R2StorageHeaderPill({ showAlways = false }: { showAlways?: boole
   return (
     <button
       type="button"
-      onClick={() => void reconcileStatus()}
-      disabled={loading}
-      title={`Cloudflare R2 Free Tier: ${formatStorageBytes(status.usedBytes)} used / ${formatStorageBytes(status.limitBytes)} (${formatStorageBytes(status.remainingBytes)} remaining). Click to sync bucket usage.`}
+      onClick={() => {
+        if (!readOnly) void reconcileStatus();
+      }}
+      disabled={loading || readOnly}
+      title={
+        readOnly
+          ? `Cloudflare R2 Free Tier: ${formatStorageBytes(status.usedBytes)} used / ${formatStorageBytes(status.limitBytes)} (${formatStorageBytes(status.remainingBytes)} remaining).`
+          : `Cloudflare R2 Free Tier: ${formatStorageBytes(status.usedBytes)} used / ${formatStorageBytes(status.limitBytes)} (${formatStorageBytes(status.remainingBytes)} remaining). Click to sync bucket usage.`
+      }
       className={`${
         showAlways ? 'inline-flex w-full justify-between px-3 py-2 text-xs' : 'hidden lg:inline-flex px-2 py-1 text-[11px]'
-      } items-center gap-1.5 rounded-md border font-semibold transition cursor-pointer disabled:opacity-60 ${badgeTone}`}
+      } items-center gap-1.5 rounded-md border font-semibold transition ${
+        readOnly ? 'cursor-default opacity-90' : 'cursor-pointer disabled:opacity-60'
+      } ${badgeTone}`}
     >
       <span className="inline-flex items-center gap-1.5">
         <HardDrive className="w-3.5 h-3.5 shrink-0" />
@@ -37,7 +51,7 @@ export function R2StorageHeaderPill({ showAlways = false }: { showAlways?: boole
   );
 }
 
-export function R2StorageAlertBanner() {
+export function R2StorageAlertBanner({ readOnly = false }: { readOnly?: boolean } = {}) {
   const status = useStorageQuotaStore((s) => s.status);
   const loading = useStorageQuotaStore((s) => s.loading);
   const bannerDismissed = useStorageQuotaStore((s) => s.bannerDismissed);
@@ -83,19 +97,21 @@ export function R2StorageAlertBanner() {
       </div>
 
       <div className="flex items-center gap-1.5 shrink-0">
-        <button
-          type="button"
-          onClick={() => void reconcileStatus()}
-          disabled={loading}
-          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer ${
-            isBlocked
-              ? 'border-rose-300 bg-white text-rose-800 hover:bg-rose-100'
-              : 'border-amber-300 bg-white text-amber-900 hover:bg-amber-100'
-          }`}
-        >
-          <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
-          <span>Recheck R2</span>
-        </button>
+        {!readOnly && (
+          <button
+            type="button"
+            onClick={() => void reconcileStatus()}
+            disabled={loading}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold cursor-pointer ${
+              isBlocked
+                ? 'border-rose-300 bg-white text-rose-800 hover:bg-rose-100'
+                : 'border-amber-300 bg-white text-amber-900 hover:bg-amber-100'
+            }`}
+          >
+            <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
+            <span>Recheck R2</span>
+          </button>
+        )}
 
         {!isBlocked && (
           <button

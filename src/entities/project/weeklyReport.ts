@@ -825,6 +825,22 @@ export function allocateMaterialFromCentralPool(
   }
 
   const target = items[targetIndex];
+  if (!target.foundationId?.trim()) {
+    return {
+      items: [...items],
+      status: 'no_source',
+      filledQty: 0,
+      remainingNeeded: roundQty2(
+        Math.max(
+          0,
+          (Number(target.estimatedRequiredQty) || 0) -
+            (Number(target.siteQty) || 0)
+        )
+      ),
+      freeAfter: 0,
+      unit: target.unit,
+    };
+  }
   const req = roundQty2(Math.max(0, Number(target.estimatedRequiredQty) || 0));
   const currentSite = roundQty2(Math.max(0, Number(target.siteQty) || 0));
   if (req <= 0) {
@@ -1384,7 +1400,11 @@ export interface ImportedDailyLogsWeeklyBundle {
 }
 
 function isBlankDelayPlaceholder(text: string): boolean {
-  const normalized = text.trim().toLowerCase();
+  const normalized = text
+    .trim()
+    .toLowerCase()
+    .replace(/[.!]+$/, '')
+    .trim();
   return (
     normalized.length === 0 ||
     normalized === 'none' ||
@@ -1648,7 +1668,8 @@ export function addDaysToIsoDate(dateIso: string, deltaDays: number): string {
 export function getNextLookaheadDate(
   existingDays: readonly WeeklyReportLookaheadDay[] | undefined,
   weekEndDate: string,
-  extendToSunday = false
+  extendToSunday = false,
+  weekStartDay: WeekStartDay = 1
 ): string {
   const validDates = (existingDays ?? [])
     .map((d) => d.date.trim())
@@ -1662,7 +1683,9 @@ export function getNextLookaheadDate(
   const parsedEnd = parseIsoDateLocal(weekEndDate);
   if (parsedEnd) {
     const endDow = parsedEnd.getDay();
-    const skipSundayOffset = !extendToSunday && endDow === 6 ? 2 : 1;
+    const isMondayStart = resolveWeekStartDay(weekStartDay) === 1;
+    const skipSundayOffset =
+      isMondayStart && !extendToSunday && endDow === 6 ? 2 : 1;
     return addDaysToIsoDate(weekEndDate, skipSundayOffset);
   }
 
@@ -1699,7 +1722,8 @@ export function buildNextWeekLookaheadDays(
   const firstDate = getNextLookaheadDate(
     undefined,
     weekEndDate,
-    Boolean(options?.extendToSunday)
+    Boolean(options?.extendToSunday),
+    weekStartDay
   );
   if (!firstDate) return [];
 
@@ -1928,6 +1952,7 @@ export function mergeImportedWeeklyActivities(
   const makeKey = (a: WeeklyReportActivityItem) =>
     `${(a.date ?? '').trim()}::${(a.location ?? '').trim().toLowerCase()}::${a.description.trim().toLowerCase()}`;
 
+  const seenIds = new Set(keptExisting.map((a) => a.id));
   const seen = new Set(
     keptExisting
       .filter((a) => a.description.trim().length > 0)
@@ -1937,7 +1962,8 @@ export function mergeImportedWeeklyActivities(
   const uniqueIncoming: WeeklyReportActivityItem[] = [];
   for (const act of imported) {
     const key = makeKey(act);
-    if (seen.has(key)) continue;
+    if (seenIds.has(act.id) || seen.has(key)) continue;
+    seenIds.add(act.id);
     seen.add(key);
     uniqueIncoming.push(act);
   }
@@ -2229,6 +2255,7 @@ export function mergeImportedWeeklyDelays(
   const makeKey = (d: WeeklyReportDelayItem) =>
     `${(d.date ?? '').trim()}::${(d.description ?? '').trim().toLowerCase().replace(/\s+/g, ' ')}`;
 
+  const seenIds = new Set(keptExisting.map((d) => d.id));
   const seen = new Set(
     keptExisting
       .filter(
@@ -2243,7 +2270,8 @@ export function mergeImportedWeeklyDelays(
 
   for (const item of imported) {
     const key = makeKey(item);
-    if (seen.has(key)) continue;
+    if (seenIds.has(item.id) || seen.has(key)) continue;
+    seenIds.add(item.id);
     seen.add(key);
     uniqueIncoming.push(item);
   }

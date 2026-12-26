@@ -82,8 +82,12 @@ export function VerticalMastInspectionSheet({
   const passedCount = rows.filter((i) => i.status === 'Passed').length;
 
   const stageLabel = isSection
-    ? TOWER_SECTION_STATUS_META[section!.status].label
-    : GUY_LAYER_STATUS_META[guyLayer!.status].label;
+    ? section
+      ? TOWER_SECTION_STATUS_META[section.status].label
+      : 'Not Started'
+    : guyLayer
+      ? GUY_LAYER_STATUS_META[guyLayer.status].label
+      : 'Not Started';
 
   const highlightedAnchors = guyLayer
     ? Object.values(guyLayer.anchorIds)
@@ -92,6 +96,14 @@ export function VerticalMastInspectionSheet({
     ...f,
     status: projectedAnchorStatuses.get(f.id) ?? 'completed',
   }));
+
+  if (!holder) {
+    return (
+      <div className="bg-white text-slate-900 p-6 text-center text-xs text-slate-500">
+        Vertical mast inspection target ({target.id}) is unavailable for this project.
+      </div>
+    );
+  }
 
   const statusBadgeClass =
     overallStatus === 'Passed'
@@ -146,7 +158,7 @@ export function VerticalMastInspectionSheet({
               <GroundAnchorPlan2D
                 foundations={mappedFoundations}
                 anchorGuyStates={anchorGuyStates}
-                selectedId={highlightedAnchors[0] ?? 'PF-0'}
+                selectedId={highlightedAnchors[0]}
                 highlightedIds={highlightedAnchors}
                 calloutTitle={
                   guyLayer ? `LAYER ${guyLayer.id}` : `SECTION ${section!.id}`

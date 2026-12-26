@@ -104,7 +104,9 @@ export function HaulingTripModal({
           : centralMaterials[0];
       setItems([createLineItemFromMaterial(defaultMat)]);
     }
-  }, [open, editingTrip, centralMaterials, knownHaulers, project.projectType]);
+    // Only initialize draft state when opening or switching editing target
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editingTrip]);
 
   useEffect(() => {
     if (!open) return;
@@ -143,11 +145,13 @@ export function HaulingTripModal({
     [project]
   );
 
-  // Compute live prior excess for this hauler (excluding edited trip)
+  // Compute live prior excess up to selected date for this hauler (excluding edited trip)
   const priorExcessKg = useMemo(() => {
     const trimmed = haulerName.trim().toLowerCase();
     if (!trimmed) return 0;
-    const remainingLogs = project.haulingLogs.filter((l) => !editingIds.has(l.id));
+    const remainingLogs = project.haulingLogs.filter(
+      (l) => !editingIds.has(l.id) && (!date || l.date <= date)
+    );
     const { ledgers } = computeHaulerCreditLedgers(
       remainingLogs,
       project.haulerPayouts ?? [],
@@ -160,6 +164,7 @@ export function HaulingTripModal({
     return match?.currentExcessKg ?? 0;
   }, [
     haulerName,
+    date,
     project.haulingLogs,
     project.haulerPayouts,
     editingIds,
@@ -210,6 +215,7 @@ export function HaulingTripModal({
             itemLabel: '',
             material: 'other',
             unitLabel: 'pcs',
+            totalKg: row.kgManuallyEdited ? row.totalKg : '',
             kgManuallyEdited: false,
           };
         }
@@ -420,7 +426,7 @@ export function HaulingTripModal({
               <span>
                 {hasBothTripsLogged
                   ? `${haulerName.trim()} already has both Trip 1 and Trip 2 logged on ${date}.`
-                  : `${haulerName.trim()} already has a Trip ${tripNumber} entry on ${date}. You can switch to Trip ${tripNumber === 1 ? 2 : 1} or merge items into that trip.`}
+                  : `${haulerName.trim()} already has a Trip ${tripNumber} entry on ${date}. Switch to Trip ${tripNumber === 1 ? 2 : 1} or save to add a separate entry for that slot.`}
               </span>
             </div>
           )}

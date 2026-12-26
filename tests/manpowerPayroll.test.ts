@@ -162,7 +162,7 @@ describe('triggerReportPrint status and failure detection', () => {
     });
 
     expect(result).toBeUndefined();
-    vi.advanceTimersByTime(650);
+    vi.advanceTimersByTime(1500);
 
     expect(result?.status).toBe('failed');
     expect(result?.message).toContain('Unable to open the print dialog');

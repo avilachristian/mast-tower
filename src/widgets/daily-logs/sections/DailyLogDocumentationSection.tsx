@@ -5,6 +5,7 @@ import type { DailyLogDocumentationItem } from '@/entities/project/types';
 export interface DailyLogDocumentationSectionProps {
   documentationItems: DailyLogDocumentationItem[];
   onAddRow: () => void;
+  onMobileAdd?: () => void;
   onOpenModal: (doc: DailyLogDocumentationItem, index: number) => void;
   onRemoveRow: (index: number) => void;
   onUpdateRow: (index: number, patch: Partial<DailyLogDocumentationItem>) => void;
@@ -14,6 +15,7 @@ export interface DailyLogDocumentationSectionProps {
 export const DailyLogDocumentationSection = memo(function DailyLogDocumentationSection({
   documentationItems,
   onAddRow,
+  onMobileAdd,
   onOpenModal,
   onRemoveRow,
   onUpdateRow,
@@ -36,7 +38,7 @@ export const DailyLogDocumentationSection = memo(function DailyLogDocumentationS
           </button>
           <button
             type="button"
-            onClick={onAddRow}
+            onClick={onMobileAdd ?? onAddRow}
             className="md:hidden inline-flex items-center gap-1 min-h-9 px-3 py-1.5 rounded-lg bg-sky-50 border border-sky-200 text-sky-700 hover:bg-sky-100 text-xs font-bold cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />

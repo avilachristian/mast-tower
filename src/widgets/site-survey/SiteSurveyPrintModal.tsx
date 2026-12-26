@@ -11,6 +11,8 @@ import type {
 } from '@/entities/project/types';
 import {
   PrintModalHeader,
+  releaseReportModalBodyClass,
+  retainReportModalBodyClass,
   usePrintPageSetup,
 } from '@/widgets/report/PrintPageControls';
 import { ReportSignoffOverrideProvider } from '@/widgets/report/ReportSignoffOverrideContext';
@@ -31,20 +33,23 @@ export function SiteSurveyPrintModal({
   const sheetRef = useRef<HTMLDivElement>(null);
   const [includePhotos, setIncludePhotos] = useState(true);
 
+  const reportId = report?.id ?? null;
+  const reportDefaultShowPhotos = report?.showPhotosOnPrint !== false;
+
   useEffect(() => {
-    if (!report) return;
-    setIncludePhotos(report.showPhotosOnPrint !== false);
-  }, [report, open]);
+    if (!open || !reportId) return;
+    setIncludePhotos(reportDefaultShowPhotos);
+  }, [reportId, open, reportDefaultShowPhotos]);
 
   useEffect(() => {
     if (!open) return;
-    document.body.classList.add('report-modal-open');
+    retainReportModalBodyClass();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.classList.remove('report-modal-open');
+      releaseReportModalBodyClass();
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [open, onClose]);

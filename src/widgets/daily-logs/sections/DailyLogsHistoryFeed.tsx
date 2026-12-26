@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -55,6 +55,15 @@ export const DailyLogsHistoryFeed = memo(function DailyLogsHistoryFeed({
   const requestConfirm = useFeedbackStore((s) => s.requestConfirm);
   const [copiedLogId, setCopiedLogId] = useState<string | null>(null);
   const [expandedLogs, setExpandedLogs] = useState<Record<string, boolean>>({});
+  const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleCopyText = async (log: DailyActivityLogEntry) => {
     try {
@@ -66,7 +75,10 @@ export const DailyLogsHistoryFeed = memo(function DailyLogsHistoryFeed({
         message: `Day #${log.dayNumber} log summary copied to clipboard.`,
         durationMs: 3000,
       });
-      window.setTimeout(() => setCopiedLogId(null), 1800);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => setCopiedLogId(null), 1800);
     } catch {
       useFeedbackStore.getState().pushToast({
         tone: 'error',

@@ -157,6 +157,12 @@ describe('Safety Officer role, migration, CRUD, and RBAC isolation', () => {
     const now = new Date().toISOString();
     sqlite
       .prepare(
+        `INSERT INTO projects (id, name, state_json, created_at, updated_at)
+         VALUES ('p1', 'Proj 1', '{}', ?, ?)`
+      )
+      .run(now, now);
+    sqlite
+      .prepare(
         `INSERT INTO admin_users (id, username, display_name, password_hash, created_at, updated_at, role)
          VALUES ('u1', 'owner', 'Site Engineer', 'hash1', ?, ?, 'super_admin')`
       )
@@ -167,18 +173,30 @@ describe('Safety Officer role, migration, CRUD, and RBAC isolation', () => {
          VALUES ('tokhash1', 'u1', ?, ?)`
       )
       .run(now, now);
+    sqlite
+      .prepare(
+        `INSERT INTO admin_user_projects (user_id, project_id)
+         VALUES ('u1', 'p1')`
+      )
+      .run();
 
-    // Apply 0004 with foreign_keys disabled during rebuild (matching server.ts & D1)
-    sqlite.exec('PRAGMA foreign_keys = OFF');
+    // Apply 0004 with foreign_keys enabled (matching production D1)
     sqlite.exec(
       readFileSync(resolve('migrations', '0004_safety_officer_role.sql'), 'utf8')
     );
-    sqlite.exec('PRAGMA foreign_keys = ON');
+
+    const fkErrors = sqlite.prepare('PRAGMA foreign_key_check').all();
+    expect(fkErrors).toEqual([]);
 
     const existingSession = sqlite
       .prepare('SELECT token_hash, user_id FROM admin_sessions WHERE token_hash = ?')
       .get('tokhash1') as { token_hash: string; user_id: string } | undefined;
     expect(existingSession).toEqual({ token_hash: 'tokhash1', user_id: 'u1' });
+
+    const existingAssign = sqlite
+      .prepare('SELECT user_id, project_id FROM admin_user_projects WHERE user_id = ?')
+      .get('u1') as { user_id: string; project_id: string } | undefined;
+    expect(existingAssign).toEqual({ user_id: 'u1', project_id: 'p1' });
 
     // Confirm safety_officer role is now accepted by CHECK constraint
     sqlite
@@ -295,6 +313,23 @@ describe('Safety Officer role, migration, CRUD, and RBAC isolation', () => {
       safety.cookie
     );
     expect(staleRes.status).toBe(409);
+
+    // Concurrent optimistic lock PUTs return one 200 and one 409
+    const [raceA, raceB] = await Promise.all([
+      call(
+        '/api/admin/safety/projects/osh-1',
+        'PUT',
+        { state: { ...updatedState, location: 'Race A' }, expectedVersion: 2 },
+        safety.cookie
+      ),
+      call(
+        '/api/admin/safety/projects/osh-1',
+        'PUT',
+        { state: { ...updatedState, location: 'Race B' }, expectedVersion: 2 },
+        safety.cookie
+      ),
+    ]);
+    expect([raceA.status, raceB.status].sort()).toEqual([200, 409]);
 
     // Valid PNG upload via safety image endpoint succeeds
     const validForm = new FormData();

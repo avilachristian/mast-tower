@@ -57,12 +57,17 @@ export function ProjectReportDetailsPanel({
       category: 'logo',
     });
     if (!uploaded) return;
+    const targetProject =
+      (projectId
+        ? useProjectStore.getState().projects.find((p) => p.id === projectId)?.state
+        : null) ?? useProjectStore.getState().project;
+    const latestLogos = resolveReportLogos(targetProject?.reportDetails?.logos ?? details.logos);
     update({
       logos: {
-        ...resolvedLogos,
+        ...latestLogos,
         [slot]: {
           dataUrl: uploaded.url,
-          caption: resolvedLogos[slot]?.caption ?? '',
+          caption: latestLogos[slot]?.caption ?? '',
         },
       },
     });
@@ -154,7 +159,7 @@ export function ProjectReportDetailsPanel({
                 Report Header Logos (Up to 3: Left · Center · Right)
               </h3>
               <p className="text-[11px] text-slate-500">
-                Upload company, client, consultant, or project stamps (PNG, JPG, WebP, SVG).
+                Upload company, client, consultant, or project stamps (PNG, JPG, WebP).
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">

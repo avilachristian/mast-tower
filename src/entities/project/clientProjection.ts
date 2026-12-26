@@ -50,14 +50,19 @@ const DEFAULT_FOUNDATION_DIMS: Record<FoundationType, FoundationResolvedDims> = 
 };
 
 function resolveClientFoundationDims(f: FoundationRecord): FoundationResolvedDims {
-  const base = DEFAULT_FOUNDATION_DIMS[f.type];
+  const base =
+    DEFAULT_FOUNDATION_DIMS[f.type] ?? DEFAULT_FOUNDATION_DIMS.principal;
   const custom = f.customSpecs;
+  const pos = (v: number | undefined, fallback: number) =>
+    typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : fallback;
+  const nonNeg = (v: number | undefined, fallback: number) =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : fallback;
   return {
-    lengthM: custom?.lengthM ?? base.lengthM,
-    widthM: custom?.widthM ?? base.widthM,
-    thicknessM: custom?.thicknessM ?? base.thicknessM,
-    overburdenDepthM: custom?.overburdenDepthM ?? base.overburdenDepthM,
-    leanThicknessM: custom?.leanThicknessM ?? base.leanThicknessM,
+    lengthM: pos(custom?.lengthM, base.lengthM),
+    widthM: pos(custom?.widthM, base.widthM),
+    thicknessM: pos(custom?.thicknessM, base.thicknessM),
+    overburdenDepthM: nonNeg(custom?.overburdenDepthM, base.overburdenDepthM),
+    leanThicknessM: nonNeg(custom?.leanThicknessM, base.leanThicknessM),
   };
 }
 
@@ -135,10 +140,18 @@ function sanitizeVerticalMastForClient(
   vm: VerticalMastState | undefined
 ): VerticalMastState | undefined {
   if (!vm) return undefined;
+  const sanitizeSector = (
+    sec: Partial<VerticalMastState['guyLayers'][number]['sectors']['I']> | undefined
+  ) => ({
+    pulled: Boolean(sec?.pulled),
+    terminated: Boolean(sec?.terminated),
+    tensioned: Boolean(sec?.tensioned),
+    ...(sec?.tensionKn?.trim() ? { tensionKn: sec.tensionKn.trim() } : {}),
+  });
   return {
-    platformStatus: vm.platformStatus,
-    lightningRodStatus: vm.lightningRodStatus,
-    sections: vm.sections.map((sec) => ({
+    platformStatus: vm.platformStatus ?? 'not_started',
+    lightningRodStatus: vm.lightningRodStatus ?? 'not_started',
+    sections: (vm.sections ?? []).map((sec) => ({
       id: sec.id,
       sectionNo: sec.sectionNo,
       label: sec.label,
@@ -147,18 +160,18 @@ function sanitizeVerticalMastForClient(
       elevationToM: sec.elevationToM,
       legSpec: sec.legSpec,
       boltSpec: sec.boltSpec,
-      guyLayerIds: [...sec.guyLayerIds],
-      guyElevationsM: [...sec.guyElevationsM],
+      guyLayerIds: [...(sec.guyLayerIds ?? [])],
+      guyElevationsM: [...(sec.guyElevationsM ?? [])],
       hasPlatform: sec.hasPlatform,
       hasLightningRod: sec.hasLightningRod,
       status: sec.status,
-      checklist: { ...sec.checklist },
+      checklist: { ...(sec.checklist ?? { preAssembled: false, hoisted: false, boltsTorqued: false, plumbedAndInspected: false }) },
       installedDate: sec.installedDate,
       verifiedDate: sec.verifiedDate,
       verticalityMm: sec.verticalityMm,
       notes: '',
     })),
-    guyLayers: vm.guyLayers.map((layer) => ({
+    guyLayers: (vm.guyLayers ?? []).map((layer) => ({
       id: layer.id,
       layerNo: layer.layerNo,
       elevationM: layer.elevationM,
@@ -166,34 +179,13 @@ function sanitizeVerticalMastForClient(
       anchorRingType: layer.anchorRingType,
       anchorRingLabel: layer.anchorRingLabel,
       anchorRadiusM: layer.anchorRadiusM,
-      anchorIds: { ...layer.anchorIds },
+      anchorIds: { ...(layer.anchorIds ?? { I: '', II: '', III: '' }) },
       cableSpec: layer.cableSpec,
       status: layer.status,
       sectors: {
-        I: {
-          pulled: layer.sectors.I.pulled,
-          terminated: layer.sectors.I.terminated,
-          tensioned: layer.sectors.I.tensioned,
-          ...(layer.sectors.I.tensionKn?.trim()
-            ? { tensionKn: layer.sectors.I.tensionKn.trim() }
-            : {}),
-        },
-        II: {
-          pulled: layer.sectors.II.pulled,
-          terminated: layer.sectors.II.terminated,
-          tensioned: layer.sectors.II.tensioned,
-          ...(layer.sectors.II.tensionKn?.trim()
-            ? { tensionKn: layer.sectors.II.tensionKn.trim() }
-            : {}),
-        },
-        III: {
-          pulled: layer.sectors.III.pulled,
-          terminated: layer.sectors.III.terminated,
-          tensioned: layer.sectors.III.tensioned,
-          ...(layer.sectors.III.tensionKn?.trim()
-            ? { tensionKn: layer.sectors.III.tensionKn.trim() }
-            : {}),
-        },
+        I: sanitizeSector(layer.sectors?.I),
+        II: sanitizeSector(layer.sectors?.II),
+        III: sanitizeSector(layer.sectors?.III),
       },
       installedDate: layer.installedDate,
       verifiedDate: layer.verifiedDate,
@@ -202,7 +194,10 @@ function sanitizeVerticalMastForClient(
   };
 }
 
-function sanitizeReportDetailsForClient(state: MastProjectState): ReportDetailsSpec {
+function sanitizeReportDetailsForClient(
+  state: MastProjectState,
+  includeReports: boolean
+): ReportDetailsSpec {
   const rd = state.reportDetails;
   const logos = rd?.logos
     ? {
@@ -222,31 +217,41 @@ function sanitizeReportDetailsForClient(state: MastProjectState): ReportDetailsS
     ...(rd?.revision?.trim() ? { revision: rd.revision.trim() } : {}),
     ...(rd?.reportDate?.trim() ? { reportDate: rd.reportDate.trim() } : {}),
     preparedBy: rd?.preparedBy?.trim() || state.preparedBy?.trim() || '',
-    ...(rd?.preparedTitle?.trim() ? { preparedTitle: rd.preparedTitle.trim() } : {}),
-    ...(rd?.preparedSignatureUrl?.trim()
+    ...(includeReports && rd?.preparedTitle?.trim()
+      ? { preparedTitle: rd.preparedTitle.trim() }
+      : {}),
+    ...(includeReports && rd?.preparedSignatureUrl?.trim()
       ? { preparedSignatureUrl: rd.preparedSignatureUrl.trim() }
       : {}),
-    ...(rd?.checkedBy?.trim() ? { checkedBy: rd.checkedBy.trim() } : {}),
-    ...(rd?.checkedTitle?.trim() ? { checkedTitle: rd.checkedTitle.trim() } : {}),
-    ...(rd?.checkedSignatureUrl?.trim()
+    ...(includeReports && rd?.checkedBy?.trim()
+      ? { checkedBy: rd.checkedBy.trim() }
+      : {}),
+    ...(includeReports && rd?.checkedTitle?.trim()
+      ? { checkedTitle: rd.checkedTitle.trim() }
+      : {}),
+    ...(includeReports && rd?.checkedSignatureUrl?.trim()
       ? { checkedSignatureUrl: rd.checkedSignatureUrl.trim() }
       : {}),
-    ...(rd?.approvedBy?.trim() ? { approvedBy: rd.approvedBy.trim() } : {}),
-    ...(rd?.approvedTitle?.trim() ? { approvedTitle: rd.approvedTitle.trim() } : {}),
-    ...(rd?.approvedSignatureUrl?.trim()
+    ...(includeReports && rd?.approvedBy?.trim()
+      ? { approvedBy: rd.approvedBy.trim() }
+      : {}),
+    ...(includeReports && rd?.approvedTitle?.trim()
+      ? { approvedTitle: rd.approvedTitle.trim() }
+      : {}),
+    ...(includeReports && rd?.approvedSignatureUrl?.trim()
       ? { approvedSignatureUrl: rd.approvedSignatureUrl.trim() }
       : {}),
-    ...(rd?.safetyOfficerBy !== undefined
+    ...(includeReports && rd?.safetyOfficerBy !== undefined
       ? { safetyOfficerBy: rd.safetyOfficerBy.trim() }
       : {}),
-    ...(rd?.safetyOfficerSignatureUrl?.trim()
+    ...(includeReports && rd?.safetyOfficerSignatureUrl?.trim()
       ? { safetyOfficerSignatureUrl: rd.safetyOfficerSignatureUrl.trim() }
       : {}),
     ...(typeof rd?.logoHeightPx === 'number' && Number.isFinite(rd.logoHeightPx)
       ? { logoHeightPx: rd.logoHeightPx }
       : {}),
     ...(logos ? { logos } : {}),
-    ...(rd?.notes?.trim() ? { notes: rd.notes.trim() } : {}),
+    ...(includeReports && rd?.notes?.trim() ? { notes: rd.notes.trim() } : {}),
   };
 }
 
@@ -328,7 +333,8 @@ function projectClientDailyMaterials(
 function projectClientDailyHighlight(
   log: DailyActivityLogEntry,
   fallbackEngineer: string,
-  includePhotos: boolean
+  includePhotos: boolean,
+  includeReports: boolean
 ): ClientDailyHighlightDto {
   const equipment =
     log.equipmentItems && log.equipmentItems.length > 0
@@ -424,12 +430,14 @@ function projectClientDailyHighlight(
     ...(log.weatherNotes?.trim() ? { weatherNotes: log.weatherNotes.trim() } : {}),
     preparedBy: log.preparedBy?.trim() || fallbackEngineer,
     totalWorkers: resolvedWorkers,
-    ...(workers.length > 0 ? { workers } : {}),
+    ...(includeReports && workers.length > 0 ? { workers } : {}),
     foundationsWorked: [...(log.foundationsWorked ?? [])],
     activitiesSummary: log.activitiesSummary?.trim() || '',
-    ...(activities.length > 0 ? { activities } : {}),
-    ...(materials.length > 0 ? { materials } : {}),
-    ...(log.safetyOfficer?.trim() ? { safetyOfficer: log.safetyOfficer.trim() } : {}),
+    ...(includeReports && activities.length > 0 ? { activities } : {}),
+    ...(includeReports && materials.length > 0 ? { materials } : {}),
+    ...(includeReports && log.safetyOfficer?.trim()
+      ? { safetyOfficer: log.safetyOfficer.trim() }
+      : {}),
     safetyLogs,
     equipment,
     delays,
@@ -455,15 +463,20 @@ export function buildClientShowcaseDto(
 ): ClientProjectShowcaseDto {
   const { state } = record;
   const settings = resolveClientShowcaseSettings(record);
-  const reportDetails = sanitizeReportDetailsForClient(state);
+  const reportDetails = sanitizeReportDetailsForClient(
+    state,
+    settings.showReports
+  );
   const projectName = reportDetails.projectName || state.projectName;
   const location = reportDetails.projectLocation || state.location;
   const contractor = reportDetails.contractor || state.contractor;
   const clientName = reportDetails.clientName || '';
   const referenceNo = reportDetails.referenceNo || '';
 
-  const sortedLogs = [...(state.dailyLogs ?? [])].sort((a, b) =>
-    b.date.localeCompare(a.date)
+  const sortedLogs = [...(state.dailyLogs ?? [])].sort(
+    (a, b) =>
+      (b.date || '').localeCompare(a.date || '') ||
+      (Number(b.dayNumber) || 0) - (Number(a.dayNumber) || 0)
   );
 
   const fallbackEngineer =
@@ -476,7 +489,8 @@ export function buildClientShowcaseDto(
             projectClientDailyHighlight(
               log,
               fallbackEngineer,
-              settings.showPhotos
+              settings.showPhotos,
+              settings.showReports
             )
           )
           .filter(
@@ -508,7 +522,7 @@ export function buildClientShowcaseDto(
     ...(reportDetails.logos ? { logos: reportDetails.logos } : {}),
     reportDetails,
     settings,
-    foundations: state.foundations.map(sanitizeFoundationForClient),
+    foundations: (state.foundations ?? []).map(sanitizeFoundationForClient),
     verticalMastSummary:
       settings.phaseMode === 'foundation'
         ? undefined

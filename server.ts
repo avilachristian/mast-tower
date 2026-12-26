@@ -61,26 +61,27 @@ function createSqliteD1(dbPath: string, migrationsDir: string): { db: D1Database
       .sort();
     const pendingFiles = files.filter((file) => !applied.has(file));
     if (pendingFiles.length > 0) {
-      sqlite.exec('PRAGMA foreign_keys = OFF');
-      try {
-        for (const file of pendingFiles) {
-          const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
-          sqlite.exec('BEGIN');
-          try {
-            sqlite.exec(sql);
-            sqlite
-              .prepare(
-                'INSERT INTO _applied_migrations (name, applied_at) VALUES (?, ?)'
-              )
-              .run(file, new Date().toISOString());
-            sqlite.exec('COMMIT');
-          } catch (err) {
-            sqlite.exec('ROLLBACK');
-            throw err;
+      for (const file of pendingFiles) {
+        const sql = fs.readFileSync(path.join(migrationsDir, file), 'utf8');
+        sqlite.exec('BEGIN');
+        try {
+          sqlite.exec(sql);
+          sqlite
+            .prepare(
+              'INSERT INTO _applied_migrations (name, applied_at) VALUES (?, ?)'
+            )
+            .run(file, new Date().toISOString());
+          const fkViolations = sqlite.prepare('PRAGMA foreign_key_check').all();
+          if (fkViolations.length > 0) {
+            throw new Error(
+              `Foreign key violation after migration ${file}: ${JSON.stringify(fkViolations)}`
+            );
           }
+          sqlite.exec('COMMIT');
+        } catch (err) {
+          sqlite.exec('ROLLBACK');
+          throw err;
         }
-      } finally {
-        sqlite.exec('PRAGMA foreign_keys = ON');
       }
     }
   }
@@ -168,15 +169,33 @@ interface StoredMeta {
 function createDiskR2Bucket(rootDir: string): R2Bucket {
   fs.mkdirSync(rootDir, { recursive: true });
 
+  const resolvedRoot = path.resolve(rootDir);
   const sanitizeKey = (key: string): string => {
-    const clean = key.replace(/^\/+/, '');
-    if (!clean || clean.includes('..')) {
+    if (
+      !key ||
+      key.startsWith('/') ||
+      key.endsWith('/') ||
+      key.includes('//') ||
+      key.includes('\\') ||
+      key.includes('\0') ||
+      key.includes(':') ||
+      key.toLowerCase().endsWith('.meta.json')
+    ) {
       throw new Error(`Invalid object key: ${key}`);
     }
-    return clean;
+    const segments = key.split('/');
+    if (segments.some((s) => !s || s === '.' || s === '..')) {
+      throw new Error(`Invalid object key: ${key}`);
+    }
+    const resolved = path.resolve(resolvedRoot, key);
+    if (!resolved.startsWith(`${resolvedRoot}${path.sep}`)) {
+      throw new Error(`Invalid object key: ${key}`);
+    }
+    return key;
   };
 
-  const dataPathFor = (key: string) => path.join(rootDir, sanitizeKey(key));
+  const dataPathFor = (key: string) =>
+    path.resolve(resolvedRoot, sanitizeKey(key));
   const metaPathFor = (key: string) => `${dataPathFor(key)}.meta.json`;
 
   const walkKeys = (dir: string, base = ''): string[] => {
@@ -197,8 +216,15 @@ function createDiskR2Bucket(rootDir: string): R2Bucket {
 
   return {
     async get(key: string): Promise<R2ObjectBody | null> {
-      const filePath = dataPathFor(key);
+      let filePath: string;
+      try {
+        filePath = dataPathFor(key);
+      } catch {
+        return null;
+      }
       if (!fs.existsSync(filePath)) return null;
+      const stat = fs.statSync(filePath);
+      if (!stat.isFile()) return null;
       const bytes = new Uint8Array(fs.readFileSync(filePath));
       let meta: StoredMeta = {
         etag: `"${bytes.byteLength}"`,
@@ -339,11 +365,26 @@ function createDiskR2Bucket(rootDir: string): R2Bucket {
   };
 }
 
+class PayloadTooLargeError extends Error {
+  constructor() {
+    super('Request body exceeds maximum allowed size.');
+  }
+}
+
+const MAX_API_BODY_BYTES = 16 * 1024 * 1024; // 16 MB
+
 async function readRawBody(req: express.Request): Promise<Buffer | undefined> {
   if (req.method === 'GET' || req.method === 'HEAD') return undefined;
   const chunks: Buffer[] = [];
+  let total = 0;
   for await (const chunk of req) {
-    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer));
+    const buf =
+      typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer);
+    total += buf.byteLength;
+    if (total > MAX_API_BODY_BYTES) {
+      throw new PayloadTooLargeError();
+    }
+    chunks.push(buf);
   }
   return chunks.length > 0 ? Buffer.concat(chunks) : undefined;
 }
@@ -352,6 +393,10 @@ async function startServer(): Promise<void> {
   const rootDir = import.meta.dirname;
   loadEnvFile(path.join(rootDir, '.env'));
   loadEnvFile(path.join(rootDir, '.dev.vars'));
+
+  const isProd = process.env.NODE_ENV === 'production';
+  const trustProxy =
+    process.env.TRUST_PROXY === '1' || process.env.TRUST_PROXY === 'true';
 
   const dataDir = process.env.DATA_DIR
     ? path.resolve(process.env.DATA_DIR)
@@ -367,8 +412,10 @@ async function startServer(): Promise<void> {
   const env: Env = {
     DB: db,
     IMAGES_BUCKET: bucket,
-    ADMIN_USERNAME: process.env.ADMIN_USERNAME || 'admin',
-    ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || 'admin',
+    ADMIN_USERNAME:
+      process.env.ADMIN_USERNAME || (isProd ? undefined : 'admin'),
+    ADMIN_PASSWORD:
+      process.env.ADMIN_PASSWORD || (isProd ? undefined : 'admin'),
     ADMIN_DISPLAY_NAME: process.env.ADMIN_DISPLAY_NAME || 'Project Admin',
     SAFETY_OFFICER_USERNAME: process.env.SAFETY_OFFICER_USERNAME,
     SAFETY_OFFICER_PASSWORD: process.env.SAFETY_OFFICER_PASSWORD,
@@ -380,33 +427,64 @@ async function startServer(): Promise<void> {
 
   const workerApp = createWorkerApp({ edgeCache: null });
   const app = express();
-  app.set('trust proxy', true);
+  app.set('trust proxy', trustProxy);
 
   app.use('/api', async (req, res, next) => {
     try {
-      const proto =
-        (req.headers['x-forwarded-proto'] as string | undefined)
-          ?.split(',')[0]
-          ?.trim() ||
-        req.protocol ||
-        'http';
-      const host =
-        (req.headers['x-forwarded-host'] as string | undefined) ||
-        req.headers.host ||
-        'localhost:3000';
+      const forwardedProto = trustProxy
+        ? (req.headers['x-forwarded-proto'] as string | undefined)
+            ?.split(',')[0]
+            ?.trim()
+        : undefined;
+      const proto = forwardedProto || req.protocol || 'http';
+      const forwardedHost = trustProxy
+        ? (req.headers['x-forwarded-host'] as string | undefined)
+            ?.split(',')[0]
+            ?.trim()
+        : undefined;
+      const rawHost = forwardedHost || req.headers.host || 'localhost:3000';
+      const host = /^[a-zA-Z0-9.:[\]-]+$/.test(rawHost)
+        ? rawHost
+        : 'localhost:3000';
       const url = `${proto}://${host}${req.originalUrl}`;
 
       const headers = new Headers();
       for (const [key, val] of Object.entries(req.headers)) {
         if (val === undefined) continue;
+        const lower = key.toLowerCase();
+        if (
+          !trustProxy &&
+          (lower === 'cf-connecting-ip' ||
+            lower === 'x-forwarded-proto' ||
+            lower === 'x-forwarded-host' ||
+            lower === 'x-forwarded-for')
+        ) {
+          continue;
+        }
         if (Array.isArray(val)) {
           for (const item of val) headers.append(key, item);
         } else {
           headers.set(key, val);
         }
       }
+      if (!trustProxy || !headers.has('cf-connecting-ip')) {
+        const peerIp = req.ip || req.socket?.remoteAddress || 'unknown';
+        headers.set('cf-connecting-ip', peerIp);
+      }
 
-      const rawBody = await readRawBody(req);
+      let rawBody: Buffer | undefined;
+      try {
+        rawBody = await readRawBody(req);
+      } catch (bodyErr) {
+        if (bodyErr instanceof PayloadTooLargeError) {
+          res.status(413).json({
+            error: bodyErr.message,
+            code: 'PAYLOAD_TOO_LARGE',
+          });
+          return;
+        }
+        throw bodyErr;
+      }
       const webReq = new Request(url, {
         method: req.method,
         headers,
@@ -436,7 +514,6 @@ async function startServer(): Promise<void> {
     }
   });
 
-  const isProd = process.env.NODE_ENV === 'production';
   let viteServer: Awaited<ReturnType<typeof createViteServer>> | null = null;
   if (!isProd) {
     viteServer = await createViteServer({

@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type FormEvent,
   type ReactNode,
@@ -43,6 +44,25 @@ export function AccountAuditTriggers({
   );
 }
 
+function parseAuditDiff(
+  raw: string
+): Record<string, { old: unknown; new: unknown }> {
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+const EMPTY_AUDIT_FILTERS = {
+  projectId: '',
+  userId: '',
+  domain: '',
+  from: '',
+  to: '',
+};
+
 export function AccountAuditPanel({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState<AccountAuditPanelKind | null>(null),
     [users, setUsers] = useState<AccessUser[]>([]),
@@ -55,13 +75,9 @@ export function AccountAuditPanel({ children }: { children: ReactNode }) {
     [notice, setNotice] = useState('');
   const [entries, setEntries] = useState<AuditEntry[]>([]),
     [cursor, setCursor] = useState<string | null>(null),
-    [filters, setFilters] = useState({
-      projectId: '',
-      userId: '',
-      domain: '',
-      from: '',
-      to: '',
-    });
+    [filters, setFilters] = useState(EMPTY_AUDIT_FILTERS),
+    [appliedFilters, setAppliedFilters] = useState(EMPTY_AUDIT_FILTERS);
+  const auditReqRef = useRef(0);
   async function loadUsers() {
     const r = await requestJson<{
       users: AccessUser[];
@@ -72,12 +88,17 @@ export function AccountAuditPanel({ children }: { children: ReactNode }) {
     setProjects(r.projects);
     setSafetyStatus(r.safetyOfficerStatus ?? null);
   }
-  async function loadAudit(next?: string) {
+  async function loadAudit(
+    next?: string,
+    filterOverride?: typeof EMPTY_AUDIT_FILTERS
+  ) {
+    const activeFilters = filterOverride ?? appliedFilters;
+    const reqId = ++auditReqRef.current;
     setBusy(true);
     setError('');
     try {
       const params = new URLSearchParams();
-      for (const [k, v] of Object.entries(filters))
+      for (const [k, v] of Object.entries(activeFilters))
         if (v)
           params.set(
             k,
@@ -92,14 +113,16 @@ export function AccountAuditPanel({ children }: { children: ReactNode }) {
         entries: AuditEntry[];
         nextCursor: string | null;
       }>('/api/admin/audit?' + params);
+      if (reqId !== auditReqRef.current) return;
       setEntries((old) => (next ? [...old, ...r.entries] : r.entries));
       setCursor(r.nextCursor);
     } catch (e) {
+      if (reqId !== auditReqRef.current) return;
       setError(
         e instanceof Error ? e.message : 'Unable to load audit history.'
       );
     } finally {
-      setBusy(false);
+      if (reqId === auditReqRef.current) setBusy(false);
     }
   }
   useEffect(() => {
@@ -121,6 +144,7 @@ export function AccountAuditPanel({ children }: { children: ReactNode }) {
     };
     setBusy(true);
     setError('');
+    setNotice('');
     try {
       await requestJson(
         '/api/admin/users' +
@@ -137,14 +161,28 @@ export function AccountAuditPanel({ children }: { children: ReactNode }) {
       setBusy(false);
     }
   }
+  const closeModal = () => {
+    setOpen(null);
+    setEditing(null);
+    setError('');
+    setNotice('');
+    setCursor(null);
+  };
   const contextValue: AccountAuditContextValue = {
     openAccounts: () => {
       setOpen('accounts');
+      setEditing(null);
       setError('');
+      setNotice('');
     },
     openAudit: () => {
       setOpen('audit');
-      void loadAudit();
+      setEditing(null);
+      setError('');
+      setNotice('');
+      setCursor(null);
+      setAppliedFilters(filters);
+      void loadAudit(undefined, filters);
     },
   };
 
@@ -161,7 +199,7 @@ export function AccountAuditPanel({ children }: { children: ReactNode }) {
           <div className={`access-dialog access-page ${open === 'accounts' ? 'access-accounts-dialog' : ''}`}>
             <header>
               <h1>{open === 'accounts' ? 'Team accounts' : 'Audit history'}</h1>
-              <button onClick={() => setOpen(null)}>Close</button>
+              <button onClick={closeModal}>Close</button>
             </header>
             {error && (
               <p className="access-error" role="alert">
@@ -398,9 +436,13 @@ export function AccountAuditPanel({ children }: { children: ReactNode }) {
                 </form>
                 {editing && (
                   <form
+                    key={editing.id}
                     onSubmit={(e) => {
                       e.preventDefault();
-                      const fd = new FormData(e.currentTarget);
+                      const form = e.currentTarget;
+                      const fd = new FormData(form);
+                      setError('');
+                      setNotice('');
                       setBusy(true);
                       void requestJson(
                         '/api/admin/users/' +
@@ -414,6 +456,7 @@ export function AccountAuditPanel({ children }: { children: ReactNode }) {
                         }
                       )
                         .then(() => {
+                          form.reset();
                           setEditing(null);
                           setNotice(
                             'Password reset. Existing staff sessions have been revoked.'
@@ -430,6 +473,7 @@ export function AccountAuditPanel({ children }: { children: ReactNode }) {
                         name="password"
                         required
                         minLength={8}
+                        maxLength={200}
                         autoComplete="new-password"
                       />
                     </label>
@@ -449,7 +493,9 @@ export function AccountAuditPanel({ children }: { children: ReactNode }) {
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
-                    void loadAudit();
+                    setCursor(null);
+                    setAppliedFilters(filters);
+                    void loadAudit(undefined, filters);
                   }}
                 >
                   <label>
@@ -548,22 +594,19 @@ export function AccountAuditPanel({ children }: { children: ReactNode }) {
                             </tr>
                           </thead>
                           <tbody>
-                            {Object.entries(
-                              JSON.parse(entry.diff_json) as Record<
-                                string,
-                                { old: unknown; new: unknown }
-                              >
-                            ).map(([field, v]) => (
-                              <tr key={field}>
-                                <td>{field}</td>
-                                <td>
-                                  <pre>{JSON.stringify(v.old, null, 2)}</pre>
-                                </td>
-                                <td>
-                                  <pre>{JSON.stringify(v.new, null, 2)}</pre>
-                                </td>
-                              </tr>
-                            ))}
+                            {Object.entries(parseAuditDiff(entry.diff_json)).map(
+                              ([field, v]) => (
+                                <tr key={field}>
+                                  <td>{field}</td>
+                                  <td>
+                                    <pre>{JSON.stringify(v?.old, null, 2)}</pre>
+                                  </td>
+                                  <td>
+                                    <pre>{JSON.stringify(v?.new, null, 2)}</pre>
+                                  </td>
+                                </tr>
+                              )
+                            )}
                           </tbody>
                         </table>
                       </div>

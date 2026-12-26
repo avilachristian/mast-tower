@@ -336,6 +336,8 @@ export function registerPwaServiceWorker(): void {
     return;
   }
 
+  let hadControllerOnInit = Boolean(navigator.serviceWorker.controller);
+
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (reloadingForUpdate) return;
     if (usePwaStore.getState().isUpdating) {
@@ -343,8 +345,18 @@ export function registerPwaServiceWorker(): void {
       window.location.reload();
       return;
     }
+    const prevController = hadControllerOnInit;
+    hadControllerOnInit = Boolean(navigator.serviceWorker.controller);
     void queryWorkerBuildInfo(navigator.serviceWorker.controller).then((info) => {
-      if (info) {
+      if (!info) return;
+      if (prevController) {
+        usePwaStore.setState({
+          updateAvailable: true,
+          updateDismissed: false,
+          checkStatus: 'update_available',
+          pendingBuild: { ...info, builtAt: APP_BUILD_TIME },
+        });
+      } else {
         usePwaStore.setState({
           currentBuild: { ...info, builtAt: APP_BUILD_TIME },
           updateAvailable: false,

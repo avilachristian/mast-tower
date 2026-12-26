@@ -21,15 +21,26 @@ export function formatLocalDateIso(date: Date): string {
  * falling back to `todayLocalIso()` plus `deltaDays` if the input is invalid.
  */
 export function addDaysIso(isoDate: string, deltaDays: number): string {
+  const safeDelta = Number.isFinite(deltaDays) ? Math.trunc(deltaDays) : 0;
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
-  const d = match
-    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + deltaDays)
-    : (() => {
-        const now = new Date();
-        now.setDate(now.getDate() + deltaDays);
-        return now;
-      })();
-  return todayLocalIso(d);
+  if (match) {
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const base = new Date(year, month - 1, day);
+    if (
+      !Number.isNaN(base.getTime()) &&
+      base.getFullYear() === year &&
+      base.getMonth() === month - 1 &&
+      base.getDate() === day
+    ) {
+      base.setDate(base.getDate() + safeDelta);
+      return todayLocalIso(base);
+    }
+  }
+  const now = new Date();
+  now.setDate(now.getDate() + safeDelta);
+  return todayLocalIso(now);
 }
 
 const WEEKDAY_NAMES = [

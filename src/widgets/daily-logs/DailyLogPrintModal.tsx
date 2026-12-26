@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy, Eye, EyeOff } from 'lucide-react';
 import {
   formatDailyLogPlainText,
   formatDateWithWeekday,
+  sortDailyLogsNewestFirst,
 } from '@/entities/project/calculations';
 import type { DailyActivityLogEntry, MastProjectState } from '@/entities/project/types';
 import { DEFAULT_SAFETY_OFFICER_NAME } from '@/entities/project/materialConstants';
@@ -117,6 +118,11 @@ function DailyLogPrintModalContent({
     }
   };
 
+  const sortedLogs = useMemo(
+    () => sortDailyLogsNewestFirst(project.dailyLogs),
+    [project.dailyLogs]
+  );
+
   return createPortal(
     <div
       className="report-modal-portal fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs overflow-y-auto p-2 sm:p-6 print:static print:p-0 print:bg-white"
@@ -136,7 +142,7 @@ function DailyLogPrintModalContent({
                 onChange={(e) => onSelectLog(e.target.value)}
                 className="w-full sm:w-auto max-w-full min-w-0 min-h-10 sm:min-h-8 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 focus:border-sky-500 focus:outline-none"
               >
-                {project.dailyLogs.map((entry) => (
+                {sortedLogs.map((entry) => (
                   <option key={entry.id} value={entry.id}>
                     Day {entry.dayNumber} — {formatDateWithWeekday(entry.date)} ({entry.weather})
                   </option>

@@ -9,6 +9,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { navigateTo } from '@/shared/lib/router';
+import { usePwaStore } from '@/shared/pwa/pwaManager';
 import { useAuthStore } from '@/shared/state/authStore';
 
 export function AdminLoginView() {
@@ -21,7 +22,7 @@ export function AdminLoginView() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+  const isOffline = !usePwaStore((s) => s.isOnline);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

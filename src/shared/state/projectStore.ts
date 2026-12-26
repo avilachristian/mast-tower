@@ -596,7 +596,8 @@ export interface HaulingTripInput {
 
 function buildHaulingTripEntries(
   trip: HaulingTripInput,
-  tripGroupId = `trip-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
+  tripGroupId = `trip-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+  rateConfig?: { creditBlockKg: number; ratePerBlockPhp: number }
 ): HaulingLogEntry[] {
   const haulerName = trip.haulerName.trim() || 'Unnamed Hauler';
   const weather = trip.weather?.trim() || 'Field Log';
@@ -628,6 +629,12 @@ function buildHaulingTripEntries(
         kgPerUnit,
         totalKg,
         equivalentCuM,
+        ...(rateConfig
+          ? {
+              effectiveCreditBlockKg: rateConfig.creditBlockKg,
+              effectiveRatePerBlockPhp: rateConfig.ratePerBlockPhp,
+            }
+          : {}),
         destinationFoundationId: 'STOCKPILE',
         weather,
         remarks,
@@ -1025,6 +1032,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           return;
         }
         try {
+          await flushAllWorkspaceWriters();
           if (navigator.storage?.persist) {
             void navigator.storage.persist().catch(() => { });
           }
@@ -1306,8 +1314,11 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     },
 
     deleteProject: (projectId) => {
-      void idbDelete(getProjectStorageKey(projectId));
+      const writer = projectWriters.get(projectId);
       projectWriters.delete(projectId);
+      void (writer ? writer.cancel() : Promise.resolve()).then(() =>
+        idbDelete(getProjectStorageKey(projectId))
+      );
       set((s) => {
         const remaining = s.projects.filter((p) => p.id !== projectId);
         if (remaining.length === 0) {
@@ -1343,8 +1354,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
 
     importProjectAsNew: (jsonText) => {
       const parsed = JSON.parse(jsonText) as MastProjectState;
-      if (!parsed || !Array.isArray(parsed.foundations) || parsed.foundations.length !== 13) {
-        throw new Error('Invalid Mast Tower project JSON file (expected 13 foundations).');
+      if (!isValidProjectState(parsed)) {
+        throw new Error('Invalid project JSON file.');
       }
       const s = get();
       const rawRecord = buildSavedRecord(parsed);
@@ -1359,7 +1370,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         projects,
         activeProjectId: record.id,
         project: record.state,
-        selectedFoundationId: record.state.foundations[0].id,
+        selectedFoundationId: record.state.foundations[0]?.id ?? 'PF-0',
       });
       activeSyncHooks.onProjectCreated?.(record);
       return record.id;
@@ -1690,7 +1701,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
 
     addHaulingTrip: (trip) =>
       set((s) => {
-        const created = buildHaulingTripEntries(trip);
+        const rateConfig = resolveHaulingRateConfig(s.project);
+        const created = buildHaulingTripEntries(trip, undefined, rateConfig);
         if (created.length === 0) return s;
         const manpowerRoster = appendHaulerToManpowerRoster(
           s.project,
@@ -1709,11 +1721,23 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     replaceHaulingTrip: (oldItemIds, trip) =>
       set((s) => {
         const removeSet = new Set(oldItemIds);
+        const removedItems = s.project.haulingLogs.filter((l) =>
+          removeSet.has(l.id)
+        );
         const remaining = s.project.haulingLogs.filter((l) => !removeSet.has(l.id));
-        const existingGroupId = s.project.haulingLogs.find(
-          (l) => removeSet.has(l.id) && l.tripGroupId
-        )?.tripGroupId;
-        const created = buildHaulingTripEntries(trip, existingGroupId);
+        const existingGroupId = removedItems.find((l) => l.tripGroupId)?.tripGroupId;
+        const existingRateItem = removedItems.find(
+          (l) =>
+            typeof l.effectiveCreditBlockKg === 'number' &&
+            typeof l.effectiveRatePerBlockPhp === 'number'
+        );
+        const rateConfig = existingRateItem
+          ? {
+              creditBlockKg: existingRateItem.effectiveCreditBlockKg!,
+              ratePerBlockPhp: existingRateItem.effectiveRatePerBlockPhp!,
+            }
+          : resolveHaulingRateConfig(s.project);
+        const created = buildHaulingTripEntries(trip, existingGroupId, rateConfig);
         const manpowerRoster = appendHaulerToManpowerRoster(
           s.project,
           trip.haulerName
@@ -1821,10 +1845,22 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
 
     addManpowerMember: (member) => {
       const id = `mp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      let added = false;
       set((s) => {
         const name = member.name.trim();
         if (!name) return s;
         const category = member.position === 'Horse Hauler' ? 'hauler' : member.category;
+        const current = resolveManpowerRoster(s.project);
+        const nameKey = name.toLowerCase();
+        if (
+          category === 'hauler' &&
+          current.some(
+            (m) => m.category === 'hauler' && m.name.trim().toLowerCase() === nameKey
+          )
+        ) {
+          return s;
+        }
+        added = true;
         const dailyRatePhp =
           category === 'hauler' ? 0 : Math.max(0, Number(member.dailyRatePhp) || 0);
         const newMember: ManpowerMember = {
@@ -1836,7 +1872,6 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           active: member.active ?? true,
           notes: member.notes?.trim() || undefined,
         };
-        const current = resolveManpowerRoster(s.project);
         const manpowerRoster = [...current, newMember];
         return commitActiveProject(s, {
           ...s.project,
@@ -1845,7 +1880,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           haulerRoster: deriveLegacyHaulerNames(manpowerRoster),
         });
       });
-      return id;
+      return added ? id : '';
     },
 
     updateManpowerMember: (id, patch) =>
@@ -1867,6 +1902,18 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
                 ? 'Laborer'
                 : target.position;
         const nextName = patch.name !== undefined ? patch.name.trim() || target.name : target.name;
+        const nextNameKey = nextName.toLowerCase();
+        if (
+          nextCategory === 'hauler' &&
+          current.some(
+            (m) =>
+              m.id !== id &&
+              m.category === 'hauler' &&
+              m.name.trim().toLowerCase() === nextNameKey
+          )
+        ) {
+          return s;
+        }
         const nextRate =
           nextCategory === 'hauler'
             ? 0
@@ -1898,11 +1945,48 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           nextName !== target.name;
         const oldNameKey = target.name.trim().toLowerCase();
 
+        // Clean orphaned civil attendance when converting civil_works -> hauler
+        const convertedCivilToHauler =
+          target.category === 'civil_works' && nextCategory === 'hauler';
+        // Freeze historical attendance rates before applying a civil dailyRatePhp change
+        const civilRateChanged =
+          target.category === 'civil_works' &&
+          nextCategory === 'civil_works' &&
+          nextRate !== target.dailyRatePhp;
+
+        let nextCivilAttendance = s.project.civilAttendance;
+        if (convertedCivilToHauler && nextCivilAttendance) {
+          nextCivilAttendance = nextCivilAttendance
+            .map((rec) => ({
+              ...rec,
+              presentMemberIds: rec.presentMemberIds.filter((mid) => mid !== id),
+            }))
+            .filter(
+              (rec) =>
+                rec.presentMemberIds.length > 0 || Boolean(rec.notes?.trim())
+            );
+        } else if (civilRateChanged && nextCivilAttendance) {
+          nextCivilAttendance = nextCivilAttendance.map((rec) => {
+            if (!rec.presentMemberIds.includes(id)) return rec;
+            if (rec.dailyRatesPhp?.[id] !== undefined) return rec;
+            return {
+              ...rec,
+              dailyRatesPhp: {
+                ...(rec.dailyRatesPhp ?? {}),
+                [id]: target.dailyRatePhp,
+              },
+            };
+          });
+        }
+
         return commitActiveProject(s, {
           ...s.project,
           lastUpdated: todayLocalIso(),
           manpowerRoster,
           haulerRoster: deriveLegacyHaulerNames(manpowerRoster),
+          ...(nextCivilAttendance !== s.project.civilAttendance
+            ? { civilAttendance: nextCivilAttendance }
+            : {}),
           ...(renamedHauler
             ? {
                 haulingLogs: s.project.haulingLogs.map((log) =>
@@ -1914,6 +1998,16 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
                   p.haulerName.trim().toLowerCase() === oldNameKey
                     ? { ...p, haulerName: nextName }
                     : p
+                ),
+                haulerPayrollHistory: (s.project.haulerPayrollHistory ?? []).map(
+                  (snap) => ({
+                    ...snap,
+                    items: snap.items.map((item) =>
+                      item.haulerName.trim().toLowerCase() === oldNameKey
+                        ? { ...item, haulerName: nextName }
+                        : item
+                    ),
+                  })
                 ),
               }
             : {}),
@@ -2132,9 +2226,22 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           creditBlockKg: patch.creditBlockKg ?? current.creditBlockKg,
           ratePerBlockPhp: patch.ratePerBlockPhp ?? current.ratePerBlockPhp,
         });
+        const haulingLogs = s.project.haulingLogs.map((l) =>
+          l.effectiveCreditBlockKg === undefined ||
+          l.effectiveRatePerBlockPhp === undefined
+            ? {
+                ...l,
+                effectiveCreditBlockKg:
+                  l.effectiveCreditBlockKg ?? current.creditBlockKg,
+                effectiveRatePerBlockPhp:
+                  l.effectiveRatePerBlockPhp ?? current.ratePerBlockPhp,
+              }
+            : l
+        );
         return commitActiveProject(s, {
           ...s.project,
           lastUpdated: todayLocalIso(),
+          haulingLogs,
           haulingRateConfig: next,
         });
       }),
@@ -2685,13 +2792,18 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
 
       for (const p of rawProjects) {
         if (!p || typeof p !== 'object' || !p.state) continue;
-        if (!Array.isArray(p.state.foundations) || p.state.foundations.length !== 13) continue;
-        const normalized = normalizeProjectRecord(p as SavedProjectRecord);
+        if (!isValidProjectState(p.state)) continue;
+        const rawRec = p as SavedProjectRecord;
+        const safeId =
+          typeof rawRec.id === 'string' && rawRec.id.trim()
+            ? rawRec.id
+            : `proj-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+        const normalized = normalizeProjectRecord({ ...rawRec, id: safeId });
         validated.push(normalized);
       }
 
       if (validated.length === 0) {
-        throw new Error('No valid Mast Tower projects (13 foundations) found in archive.');
+        throw new Error('No valid projects found in archive.');
       }
 
       const mergedMap = new Map<string, SavedProjectRecord>();
@@ -2707,7 +2819,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         projects: newProjects,
         activeProjectId: nextActiveId,
         project: nextActiveProject,
-        selectedFoundationId: nextActiveProject.foundations[0].id,
+        selectedFoundationId: nextActiveProject.foundations[0]?.id ?? 'PF-0',
       });
 
       return { importedCount: validated.length, totalCount: newProjects.length };
@@ -3182,6 +3294,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       set((s) => {
         const now = new Date().toISOString();
         const settingFeatured = patch.featured === true;
+        let clearedAnyOtherFeatured = false;
         const projects = s.projects.map((p) => {
           if (p.id === projectId) {
             hadUnsavedStateEdits =
@@ -3201,6 +3314,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             };
           }
           if (settingFeatured && p.clientSettings?.featured) {
+            clearedAnyOtherFeatured = true;
             return {
               ...p,
               clientSettings: { ...p.clientSettings, featured: false },
@@ -3208,7 +3322,11 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           }
           return p;
         });
-        persistWorkspace(s.activeProjectId, projects, projectId);
+        persistWorkspace(
+          s.activeProjectId,
+          projects,
+          clearedAnyOtherFeatured ? undefined : projectId
+        );
         return { projects };
       });
       if (resolvedNext && !options?.skipAutoSync) {
@@ -3267,20 +3385,51 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           }
         }
 
-        // Preserve any local-only or offline-created projects not yet in cloud
+        // Preserve local-only, pending, or conflicted projects not yet in cloud;
+        // prune previously synced projects that were deleted remotely.
         for (const lp of s.projects) {
           if (!cloudById.has(lp.id)) {
-            if (lp.id === 'proj-default' && cloudProjects.length > 0 && lp.syncStatus !== 'pending') {
+            if (lp.syncStatus === 'synced') {
+              const writer = projectWriters.get(lp.id);
+              projectWriters.delete(lp.id);
+              void (writer ? writer.cancel() : Promise.resolve()).then(() =>
+                idbDelete(getProjectStorageKey(lp.id))
+              );
+              continue;
+            }
+            if (
+              lp.id === 'proj-default' &&
+              cloudProjects.length > 0 &&
+              lp.syncStatus !== 'pending' &&
+              lp.syncStatus !== 'conflict'
+            ) {
               continue;
             }
             merged.push({
               ...lp,
-              syncStatus: lp.syncStatus === 'pending' ? 'pending' : 'local_only',
+              syncStatus:
+                lp.syncStatus === 'pending'
+                  ? 'pending'
+                  : lp.syncStatus === 'conflict'
+                    ? 'conflict'
+                    : 'local_only',
             });
           }
         }
 
         const nextList = merged.length > 0 ? merged : s.projects;
+        if (nextList.length === 0) {
+          const fallback = createFallbackWorkspace();
+          const fallbackActive = fallback.projects[0];
+          persistWorkspace(fallbackActive.id, fallback.projects);
+          return {
+            projects: fallback.projects,
+            activeProjectId: fallbackActive.id,
+            project: fallbackActive.state,
+            selectedFoundationId: fallbackActive.state.foundations[0]?.id ?? 'PF-0',
+          };
+        }
+
         const nextActive =
           nextList.find((p) => p.id === s.activeProjectId) ?? nextList[0];
 
@@ -3339,5 +3488,6 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
 export function clearOwnerWorkspaceMemory() {
   accessGeneration += 1;
   hydrationPromise = null;
+  void flushAllWorkspaceWriters();
   useProjectStore.setState({projects:[],activeProjectId:'',project:createCleanBaselineProject(),storageHydrated:false});
 }

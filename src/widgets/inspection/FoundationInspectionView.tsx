@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CheckCheck,
   ClipboardCheck,
@@ -17,6 +17,7 @@ import {
   FOUNDATION_SPECS,
   STATUS_META,
   getFoundationInspectionChecklistItems,
+  resolveFoundationSpec,
 } from '@/entities/project/mast2Baseline';
 import type {
   FoundationInspectionItemKey,
@@ -51,6 +52,13 @@ export function FoundationInspectionView({
   const [newDescription, setNewDescription] = useState('');
   const [newPlanMeasurement, setNewPlanMeasurement] = useState('');
 
+  useEffect(() => {
+    setAddingItem(false);
+    setNewDescription('');
+    setNewPlanMeasurement('');
+    setViewMode('workspace');
+  }, [selectedFoundation.id]);
+
   const selectFoundation = useProjectStore((s) => s.selectFoundation);
   const updateFoundationInspectionItem = useProjectStore(
     (s) => s.updateFoundationInspectionItem
@@ -71,10 +79,10 @@ export function FoundationInspectionView({
 
   const report = buildFoundationActivityReportData(project, null, selectedFoundation);
   const defaultItemByKey = new Map(
-    getFoundationInspectionChecklistItems(selectedFoundation.type).map((i) => [
-      i.key,
-      i,
-    ])
+    getFoundationInspectionChecklistItems(
+      selectedFoundation.type,
+      selectedFoundation.customSpecs
+    ).map((i) => [i.key, i])
   );
   const hasChecklistChanges = Boolean(
     (selectedFoundation.customInspectionItems?.length ?? 0) > 0 ||
@@ -83,7 +91,10 @@ export function FoundationInspectionView({
         Object.keys(selectedFoundation.inspectionChecklist).length > 0)
   );
   const reportableInspections = getReportableInspections(report.inspections);
-  const spec = FOUNDATION_SPECS[selectedFoundation.type];
+  const spec = resolveFoundationSpec(
+    selectedFoundation.type,
+    selectedFoundation.customSpecs
+  );
   const meta = selectedFoundation.inspectionMeta ?? {};
   const inspectionDate = meta.inspectionDate ?? project.lastUpdated;
   const weekdayLabel = getWeekdayName(inspectionDate);
@@ -111,7 +122,7 @@ export function FoundationInspectionView({
         status: 'Passed',
       });
     }
-    updateFoundationInspectionMeta(selectedFoundation.id, { overallStatus: 'Passed' });
+    updateFoundationInspectionMeta(selectedFoundation.id, { overallStatus: undefined });
   };
 
   const handleAddChecklistItem = () => {

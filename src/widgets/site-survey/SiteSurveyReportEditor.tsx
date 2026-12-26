@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
@@ -103,18 +103,30 @@ export function SiteSurveyReportEditor({
   onOpenPrint: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<EditorTabId>('header');
+  const reportRef = useRef(report);
+  reportRef.current = report;
+  const projectIdRef = useRef(projectId);
+  projectIdRef.current = projectId;
   const summary = computeSiteSurveySummary(report);
   const projectInfoPreparedBy =
     project.reportDetails?.preparedBy?.trim() || project.preparedBy?.trim() || '';
   const projectInfoCheckedBy = project.reportDetails?.checkedBy?.trim() || '';
   const projectInfoApprovedBy = project.reportDetails?.approvedBy?.trim() || '';
 
-  const patchReport = (patch: Partial<SiteSurveyReportEntry>) => {
-    onChange({
-      ...report,
-      ...patch,
+  const patchReport = (
+    patch:
+      | Partial<SiteSurveyReportEntry>
+      | ((curr: SiteSurveyReportEntry) => Partial<SiteSurveyReportEntry>)
+  ) => {
+    const curr = reportRef.current;
+    const resolvedPatch = typeof patch === 'function' ? patch(curr) : patch;
+    const next: SiteSurveyReportEntry = {
+      ...curr,
+      ...resolvedPatch,
       updatedAt: new Date().toISOString(),
-    });
+    };
+    reportRef.current = next;
+    onChange(next);
   };
 
   // Situation Assessment handlers
@@ -162,16 +174,31 @@ export function SiteSurveyReportEditor({
 
   const handleUploadHazardPhoto = async (hazardId: string, file?: File | null) => {
     if (!file) return;
+    const capturedReportId = report.id;
+    const capturedProjectId = projectId;
     const uploaded = await uploadOrStageProjectImage({
       file,
-      projectId,
+      projectId: capturedProjectId,
       category: 'site_survey',
     });
-    if (!uploaded) return;
-    updateHazard(hazardId, {
-      photoDataUrl: uploaded.url,
-      photoName: uploaded.name,
-    });
+    if (
+      !uploaded ||
+      projectIdRef.current !== capturedProjectId ||
+      reportRef.current.id !== capturedReportId
+    ) {
+      return;
+    }
+    patchReport((curr) => ({
+      hazards: curr.hazards.map((h) =>
+        h.id === hazardId
+          ? {
+              ...h,
+              photoDataUrl: uploaded.url,
+              photoName: uploaded.name,
+            }
+          : h
+      ),
+    }));
   };
 
   // Recommendations handlers
@@ -204,13 +231,21 @@ export function SiteSurveyReportEditor({
   // Site Sketch & General Photos handlers
   const handleUploadSketch = async (file?: File | null) => {
     if (!file) return;
+    const capturedReportId = report.id;
+    const capturedProjectId = projectId;
     const uploaded = await uploadOrStageProjectImage({
       file,
-      projectId,
+      projectId: capturedProjectId,
       category: 'site_survey',
       maxDimension: 1280,
     });
-    if (!uploaded) return;
+    if (
+      !uploaded ||
+      projectIdRef.current !== capturedProjectId ||
+      reportRef.current.id !== capturedReportId
+    ) {
+      return;
+    }
     patchReport({
       siteSketchDataUrl: uploaded.url,
       siteSketchName: uploaded.name,
@@ -218,35 +253,50 @@ export function SiteSurveyReportEditor({
   };
 
   const addSitePhoto = () => {
-    patchReport({
-      photos: [...report.photos, createEmptySurveyPhoto()],
-    });
+    patchReport((curr) => ({
+      photos: [...curr.photos, createEmptySurveyPhoto()],
+    }));
   };
 
   const updateSitePhoto = (id: string, patch: Partial<SiteSurveyPhotoItem>) => {
-    patchReport({
-      photos: report.photos.map((p) => (p.id === id ? { ...p, ...patch } : p)),
-    });
+    patchReport((curr) => ({
+      photos: curr.photos.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+    }));
   };
 
   const removeSitePhoto = (id: string) => {
-    patchReport({
-      photos: report.photos.filter((p) => p.id !== id),
-    });
+    patchReport((curr) => ({
+      photos: curr.photos.filter((p) => p.id !== id),
+    }));
   };
 
   const handleUploadSitePhoto = async (photoId: string, file?: File | null) => {
     if (!file) return;
+    const capturedReportId = report.id;
+    const capturedProjectId = projectId;
     const uploaded = await uploadOrStageProjectImage({
       file,
-      projectId,
+      projectId: capturedProjectId,
       category: 'site_survey',
     });
-    if (!uploaded) return;
-    updateSitePhoto(photoId, {
-      photoDataUrl: uploaded.url,
-      photoName: uploaded.name,
-    });
+    if (
+      !uploaded ||
+      projectIdRef.current !== capturedProjectId ||
+      reportRef.current.id !== capturedReportId
+    ) {
+      return;
+    }
+    patchReport((curr) => ({
+      photos: curr.photos.map((p) =>
+        p.id === photoId
+          ? {
+              ...p,
+              photoDataUrl: uploaded.url,
+              photoName: uploaded.name,
+            }
+          : p
+      ),
+    }));
   };
 
   const tabs: Array<{

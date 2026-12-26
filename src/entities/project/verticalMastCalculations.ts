@@ -283,8 +283,15 @@ export function buildVerticalMastOverviewData(state: MastProjectState): {
 
       const allTensioned =
         layers.length > 0 && layers.every((g) => g.sectors[secKey].tensioned);
-      const anyTerminated = layers.some((g) => g.sectors[secKey].terminated);
-      const anyPulled = layers.some((g) => g.sectors[secKey].pulled);
+      const anyTerminated = layers.some(
+        (g) => g.sectors[secKey].terminated || g.sectors[secKey].tensioned
+      );
+      const anyPulled = layers.some(
+        (g) =>
+          g.sectors[secKey].pulled ||
+          g.sectors[secKey].terminated ||
+          g.sectors[secKey].tensioned
+      );
       projectedAnchorStatuses.set(
         fid,
         allTensioned

@@ -152,30 +152,38 @@ describe('Site Survey Worker API & Admin-Only Access Isolation', () => {
     expect(listed?.projectType).toBe('site_survey');
     expect(listed?.clientVisible).toBe(false);
 
-    // Admin can upload a site_survey hazard photo
-    const form = new FormData();
-    form.append(
-      'file',
-      new File([PNG_1X1_BYTES], 'hazard-slope.png', { type: 'image/png' })
-    );
-    form.append('projectId', created.project.id);
-    form.append('category', 'site_survey');
+    // Admin can upload three distinct site_survey assets (sketch, hazard, gallery)
+    const uploadAsset = async (filename: string) => {
+      const form = new FormData();
+      form.append(
+        'file',
+        new File([PNG_1X1_BYTES], filename, { type: 'image/png' })
+      );
+      form.append('projectId', created.project.id);
+      form.append('category', 'site_survey');
 
-    const uploadRes = await call(
-      '/api/admin/images/upload',
-      'POST',
-      form,
-      ownerCookie
-    );
-    expect(uploadRes.status).toBe(201);
-    const uploaded = (await uploadRes.json()) as {
-      url: string;
-      objectKey: string;
+      const uploadRes = await call(
+        '/api/admin/images/upload',
+        'POST',
+        form,
+        ownerCookie
+      );
+      expect(uploadRes.status).toBe(201);
+      return (await uploadRes.json()) as {
+        url: string;
+        objectKey: string;
+      };
     };
-    expect(uploaded.objectKey).toContain('/site_survey/');
 
-    // Orphan tracker recognizes site_survey photo URLs across sketch, hazards, and gallery
-    surveyState.siteSurveyData!.reports[0].siteSketchDataUrl = uploaded.url;
+    const uploadedSketch = await uploadAsset('site-sketch.png');
+    const uploadedHazard = await uploadAsset('hazard-slope.png');
+    const uploadedGallery = await uploadAsset('access-road.png');
+    expect(uploadedSketch.objectKey).toContain('/site_survey/');
+    expect(uploadedHazard.objectKey).not.toBe(uploadedSketch.objectKey);
+    expect(uploadedGallery.objectKey).not.toBe(uploadedHazard.objectKey);
+
+    // Orphan tracker recognizes distinct site_survey photo URLs across sketch, hazards, and gallery
+    surveyState.siteSurveyData!.reports[0].siteSketchDataUrl = uploadedSketch.url;
     surveyState.siteSurveyData!.reports[0].hazards.push({
       id: 'haz-1',
       hazardTitle: 'Steep cut slope',
@@ -184,11 +192,19 @@ describe('Site Survey Worker API & Admin-Only Access Isolation', () => {
       severity: 'Critical',
       mitigationControl: 'Install shoring',
       remarks: 'Monitor after rain',
-      photoDataUrl: uploaded.url,
+      photoDataUrl: uploadedHazard.url,
       photoName: 'hazard-slope.png',
     });
+    surveyState.siteSurveyData!.reports[0].photos.push({
+      id: 'pho-1',
+      caption: 'Access road clearing',
+      photoDataUrl: uploadedGallery.url,
+      photoName: 'access-road.png',
+    });
     const referencedKeys = extractMediaKeysFromProjectState(surveyState);
-    expect(referencedKeys.has(uploaded.objectKey)).toBe(true);
+    expect(referencedKeys.has(uploadedSketch.objectKey)).toBe(true);
+    expect(referencedKeys.has(uploadedHazard.objectKey)).toBe(true);
+    expect(referencedKeys.has(uploadedGallery.objectKey)).toBe(true);
 
     // Safety Officer cannot list or fetch site_survey projects
     const safetyAdminList = await call(

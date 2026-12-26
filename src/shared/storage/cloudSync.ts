@@ -212,25 +212,27 @@ export async function flushPendingDeletesOnly(): Promise<void> {
       const pendingDeletes = [...useCloudSyncStore.getState().pendingDeleteIds];
       if (pendingDeletes.length === 0) return;
 
-      const remainingDeletes: string[] = [];
+      const succeededIds = new Set<string>();
       for (const delId of pendingDeletes) {
         try {
           const res = await apiClient.deleteAdminProject(delId);
           useStorageQuotaStore.getState().applyStatus(res.storage, false);
+          succeededIds.add(delId);
         } catch (err) {
           if (err instanceof ApiError && err.status === 404) {
+            succeededIds.add(delId);
             continue;
           }
           if (err instanceof ApiError && err.status === 401) {
             useAuthStore.getState().markSessionExpired();
-            remainingDeletes.push(delId);
             break;
           }
-          remainingDeletes.push(delId);
         }
       }
-      savePendingDeletes(remainingDeletes);
-      useCloudSyncStore.getState().setStatePatch({ pendingDeleteIds: remainingDeletes });
+      const latestPending = useCloudSyncStore.getState().pendingDeleteIds;
+      const nextRemaining = latestPending.filter((id) => !succeededIds.has(id));
+      savePendingDeletes(nextRemaining);
+      useCloudSyncStore.getState().setStatePatch({ pendingDeleteIds: nextRemaining });
     } finally {
       activeDeleteFlushPromise = null;
     }
@@ -258,6 +260,7 @@ async function executeSingleProjectSync(
   });
 
   const uploadedUrlMap = new Map<string, string>();
+  let settledByBranch = false;
 
   try {
     // Batch-upload any staged inline base64 photos to R2 before saving state_json to D1
@@ -267,7 +270,12 @@ async function executeSingleProjectSync(
       uploadedUrlMap
     );
 
-    if (syncEpoch !== currentSessionEpoch() || !isOnlineAndAuthed()) return false;
+    if (syncEpoch !== currentSessionEpoch() || !isOnlineAndAuthed()) {
+      if (uploadedUrlMap.size > 0) {
+        useProjectStore.getState().applyUploadedImageUrls(projectId, uploadedUrlMap);
+      }
+      return false;
+    }
     const expectedVersion = options.forceOverwrite ? undefined : record.version;
     const res = await apiClient.saveAdminProject(projectId, {
       state: nextState,
@@ -275,6 +283,9 @@ async function executeSingleProjectSync(
       expectedVersion,
     });
 
+    if (uploadedUrlMap.size > 0) {
+      useProjectStore.getState().applyUploadedImageUrls(projectId, uploadedUrlMap);
+    }
     if (res.project) {
       useProjectStore
         .getState()
@@ -300,6 +311,7 @@ async function executeSingleProjectSync(
           ? computeNextAutoSyncAt(syncStore.intervalMinutes)
           : syncStore.nextAutoSyncAt,
     });
+    settledByBranch = true;
 
     if (uploadedCount > 0) {
       useFeedbackStore.getState().pushToast({
@@ -310,11 +322,11 @@ async function executeSingleProjectSync(
     }
     return true;
   } catch (err) {
-    if (syncEpoch !== currentSessionEpoch()) return false;
     // Preserve any photos already uploaded to R2 so a retry never creates duplicate R2 orphans
-    if (uploadedUrlMap.size > 0) {
+    if (uploadedUrlMap.size > 0 && syncEpoch === currentSessionEpoch()) {
       useProjectStore.getState().applyUploadedImageUrls(projectId, uploadedUrlMap);
     }
+    if (syncEpoch !== currentSessionEpoch()) return false;
     if (err instanceof R2StorageBlockedError) {
       if (err.storage) {
         useStorageQuotaStore.getState().applyStatus(err.storage, false);
@@ -324,6 +336,7 @@ async function executeSingleProjectSync(
         syncingProjectId: null,
         lastError: err.message,
       });
+      settledByBranch = true;
       await useFeedbackStore.getState().showAlert({
         tone: 'danger',
         title: 'Photo Upload Blocked (R2 < 100 MB)',
@@ -338,6 +351,7 @@ async function executeSingleProjectSync(
         syncingProjectId: null,
         lastError: err.message,
       });
+      settledByBranch = true;
       useAuthStore.getState().markSessionExpired();
       return false;
     }
@@ -353,6 +367,7 @@ async function executeSingleProjectSync(
         conflictProjectId: projectId,
         conflictServerRecord: latest ?? null,
       });
+      settledByBranch = true;
       useFeedbackStore.getState().pushToast({
         tone: 'warning',
         title: 'Cloud Sync Conflict',
@@ -368,7 +383,15 @@ async function executeSingleProjectSync(
       syncingProjectId: null,
       lastError: err instanceof Error ? err.message : 'Cloud sync failed.',
     });
+    settledByBranch = true;
     return false;
+  } finally {
+    if (!settledByBranch) {
+      const st = useCloudSyncStore.getState();
+      if (st.syncingProjectId === projectId) {
+        st.setStatePatch({ isSyncing: false, syncingProjectId: null });
+      }
+    }
   }
 }
 
@@ -448,6 +471,17 @@ export async function syncActiveProjectNow(): Promise<boolean> {
   const { activeProjectId, projects } = useProjectStore.getState();
   const active = projects.find((p) => p.id === activeProjectId);
   if (!active) return false;
+
+  if (active.syncStatus === 'conflict') {
+    useCloudSyncStore.getState().setStatePatch({ conflictProjectId: active.id });
+    feedback.pushToast({
+      tone: 'warning',
+      title: 'Sync Conflict Needs Review',
+      message: 'Review differences or choose whether to keep your local copy or use the cloud version.',
+      durationMs: 5000,
+    });
+    return false;
+  }
 
   if (!doesRecordNeedSync(active)) {
     useCloudSyncStore.getState().resetAutoSyncSchedule();
@@ -535,12 +569,12 @@ export async function runScheduledActiveProjectSyncIfDue(options?: {
 
   const { activeProjectId, projects } = useProjectStore.getState();
   const active = projects.find((p) => p.id === activeProjectId);
-  if (!doesRecordNeedSync(active)) {
+  if (!active || active.syncStatus === 'conflict' || !doesRecordNeedSync(active)) {
     return 'clean';
   }
 
   const syncRunner = options?.syncFn ?? ((id: string) => syncSingleProjectToCloud(id));
-  await syncRunner(active!.id);
+  await syncRunner(active.id);
   return 'synced';
 }
 
@@ -549,9 +583,16 @@ export async function hydrateCloudWorkspace(): Promise<void> {
   useCloudSyncStore.getState().setStatePatch({ isSyncing: true, lastError: null });
 
   try {
+    // Flush any queued offline deletions BEFORE pulling the server list so deleted projects do not resurrect
+    await flushPendingDeletesOnly();
     const res = await apiClient.listAdminProjects();
     useStorageQuotaStore.getState().applyStatus(res.storage, true);
-    useProjectStore.getState().applyCloudWorkspace(res.projects);
+    const pendingDeletes = useCloudSyncStore.getState().pendingDeleteIds;
+    const filteredCloud =
+      pendingDeletes.length > 0
+        ? res.projects.filter((p) => !pendingDeletes.includes(p.id))
+        : res.projects;
+    useProjectStore.getState().applyCloudWorkspace(filteredCloud);
 
     const syncStore = useCloudSyncStore.getState();
     syncStore.setStatePatch({
@@ -563,9 +604,6 @@ export async function hydrateCloudWorkspace(): Promise<void> {
         ? syncStore.nextAutoSyncAt ?? computeNextAutoSyncAt(syncStore.intervalMinutes)
         : null,
     });
-
-    // Flush any pending project deletions safely without pushing unrelated unsynced drafts
-    await flushPendingDeletesOnly();
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       useAuthStore.getState().markSessionExpired();
@@ -600,10 +638,29 @@ export async function migrateLocalProjectsToCloud(): Promise<number> {
   return migrated;
 }
 
-export async function resolveConflictUseCloud(): Promise<void> {
-  const { conflictProjectId, conflictServerRecord } = useCloudSyncStore.getState();
-  if (!conflictProjectId || !conflictServerRecord) return;
-  useProjectStore.getState().applyCloudSyncResult(conflictProjectId, conflictServerRecord);
+export async function resolveConflictUseCloud(targetProjectId?: string): Promise<void> {
+  const state = useCloudSyncStore.getState();
+  const conflictProjectId =
+    targetProjectId ??
+    state.conflictProjectId ??
+    useProjectStore.getState().projects.find((p) => p.syncStatus === 'conflict')?.id ??
+    null;
+  if (!conflictProjectId) return;
+
+  let serverRecord =
+    state.conflictProjectId === conflictProjectId ? state.conflictServerRecord : null;
+  if (!serverRecord && isOnlineAndAuthed()) {
+    try {
+      const res = await apiClient.getAdminProject(conflictProjectId);
+      serverRecord = res.project;
+    } catch {
+      await hydrateCloudWorkspace();
+      return;
+    }
+  }
+  if (!serverRecord) return;
+
+  useProjectStore.getState().applyCloudSyncResult(conflictProjectId, serverRecord);
   useCloudSyncStore.getState().setStatePatch({
     conflictProjectId: null,
     conflictServerRecord: null,
@@ -611,10 +668,15 @@ export async function resolveConflictUseCloud(): Promise<void> {
   });
 }
 
-export async function resolveConflictOverwriteCloud(): Promise<void> {
-  const { conflictProjectId } = useCloudSyncStore.getState();
-  if (!conflictProjectId) return;
-  await syncSingleProjectToCloud(conflictProjectId, { forceOverwrite: true });
+export async function resolveConflictOverwriteCloud(targetProjectId?: string): Promise<boolean> {
+  const state = useCloudSyncStore.getState();
+  const conflictProjectId =
+    targetProjectId ??
+    state.conflictProjectId ??
+    useProjectStore.getState().projects.find((p) => p.syncStatus === 'conflict')?.id ??
+    null;
+  if (!conflictProjectId) return false;
+  return syncSingleProjectToCloud(conflictProjectId, { forceOverwrite: true });
 }
 
 export async function syncClientVisibilityPatch(
@@ -671,7 +733,23 @@ export async function syncClientVisibilityPatch(
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         useAuthStore.getState().markSessionExpired();
+        return false;
       }
+      if (err instanceof ApiError && err.status === 409) {
+        const latest = (err.payload as { latestProject?: SavedProjectRecord } | undefined)
+          ?.latestProject;
+        useProjectStore.getState().markProjectSyncStatus(projectId, 'conflict');
+        useCloudSyncStore.getState().setStatePatch({
+          lastError: err.message,
+          conflictProjectId: projectId,
+          conflictServerRecord: latest ?? null,
+        });
+        return false;
+      }
+      useCloudSyncStore.getState().setStatePatch({
+        lastError:
+          err instanceof Error ? err.message : 'Failed to update client showcase visibility.',
+      });
       return false;
     }
   })();
@@ -721,8 +799,11 @@ export async function syncPendingChangesForClientPreview(
   return allOk;
 }
 
-export function initializeCloudSync(): void {
-  if (typeof window === 'undefined' || syncInitialized) return;
+let onlineHandlerRef: (() => void) | null = null;
+
+export function initializeCloudSync(): () => void {
+  if (typeof window === 'undefined') return () => undefined;
+  if (syncInitialized) return () => stopCloudSyncSchedulerForTest();
   syncInitialized = true;
 
   registerProjectSyncHooks({
@@ -738,17 +819,34 @@ export function initializeCloudSync(): void {
       // Leave newly created/duplicated/imported projects staged locally until synced
     },
     onProjectDeleted: (projectId) => {
-      if (useAuthStore.getState().status !== 'authenticated' || useAuthStore.getState().user?.role !== 'super_admin') return;
-      if (!isOnlineAndAuthed()) {
+      pendingResyncQueue.delete(projectId);
+      const syncState = useCloudSyncStore.getState();
+      if (syncState.conflictProjectId === projectId) {
+        syncState.setStatePatch({
+          conflictProjectId: null,
+          conflictServerRecord: null,
+        });
+      }
+
+      const authState = useAuthStore.getState();
+      if (authState.status !== 'authenticated' || authState.user?.role !== 'super_admin') return;
+
+      const queuePendingDelete = () => {
         const next = Array.from(
           new Set([...useCloudSyncStore.getState().pendingDeleteIds, projectId])
         );
         savePendingDeletes(next);
         useCloudSyncStore.getState().setStatePatch({ pendingDeleteIds: next });
+      };
+
+      if (!isOnlineAndAuthed()) {
+        queuePendingDelete();
         return;
       }
-      void apiClient
-        .deleteAdminProject(projectId)
+
+      const inFlight = inFlightProjectSyncs.get(projectId);
+      void (inFlight ? inFlight.catch(() => false) : Promise.resolve(false))
+        .then(() => apiClient.deleteAdminProject(projectId))
         .then((res) => {
           useStorageQuotaStore.getState().applyStatus(res.storage, false);
           useCloudSyncStore.getState().setStatePatch({
@@ -757,15 +855,10 @@ export function initializeCloudSync(): void {
         })
         .catch((err) => {
           if (err instanceof ApiError && err.status === 404) return;
+          queuePendingDelete();
           if (err instanceof ApiError && err.status === 401) {
             useAuthStore.getState().markSessionExpired();
-            return;
           }
-          const next = Array.from(
-            new Set([...useCloudSyncStore.getState().pendingDeleteIds, projectId])
-          );
-          savePendingDeletes(next);
-          useCloudSyncStore.getState().setStatePatch({ pendingDeleteIds: next });
         });
     },
     onClientSettingsChanged: (projectId, settings, hadUnsavedStateEdits) => {
@@ -778,10 +871,11 @@ export function initializeCloudSync(): void {
     void runScheduledActiveProjectSyncIfDue();
   }, SCHEDULER_TICK_MS);
 
-  window.addEventListener('online', () => {
+  onlineHandlerRef = () => {
     void useAuthStore.getState().checkSession().then((ok) => {
-      if (!ok) return;
+      if (!ok || !syncInitialized) return;
       void flushPendingDeletesOnly().then(() => {
+        if (!syncInitialized) return;
         if (!useCloudSyncStore.getState().hydratedFromCloud) {
           void hydrateCloudWorkspace();
         } else {
@@ -789,15 +883,25 @@ export function initializeCloudSync(): void {
         }
       });
     });
-  });
+  };
+  window.addEventListener('online', onlineHandlerRef);
+
+  return () => stopCloudSyncSchedulerForTest();
 }
 
 export function stopCloudSyncSchedulerForTest(): void {
-  if (typeof window !== 'undefined' && schedulerIntervalId !== null) {
-    window.clearInterval(schedulerIntervalId);
+  if (typeof window !== 'undefined') {
+    if (schedulerIntervalId !== null) {
+      window.clearInterval(schedulerIntervalId);
+    }
+    if (onlineHandlerRef) {
+      window.removeEventListener('online', onlineHandlerRef);
+      onlineHandlerRef = null;
+    }
   }
   schedulerIntervalId = null;
   syncInitialized = false;
+  registerProjectSyncHooks({});
   inFlightProjectSyncs.clear();
   pendingResyncQueue.clear();
   inFlightVisibilityPatches.clear();

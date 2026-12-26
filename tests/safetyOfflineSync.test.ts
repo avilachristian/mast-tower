@@ -34,6 +34,14 @@ describe('Safety Officer offline merge & sync queue', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    useSafetyWorkspaceStore.getState().resetMemory();
+    useAuthStore.setState({
+      status: 'unknown',
+      user: null,
+      offlineCached: false,
+      checking: false,
+      errorMessage: null,
+    });
   });
 
   it('merges cloud safety projects while preserving local_only, pending, conflict records and excluding pending deletes', () => {

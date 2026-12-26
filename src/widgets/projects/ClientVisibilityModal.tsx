@@ -78,11 +78,11 @@ export function ClientVisibilityModal({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && syncAction === null) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open, syncAction, onClose]);
 
   if (!open || !record || !resolved || typeof document === 'undefined') {
     return null;
@@ -188,7 +188,10 @@ export function ClientVisibilityModal({
       setSyncAction(null);
     }
     onClose();
-    navigateTo(`/p/${encodeURIComponent(cleanSlug)}`);
+    const latestSlug =
+      useProjectStore.getState().projects.find((p) => p.id === record.id)
+        ?.clientSettings?.slug || cleanSlug;
+    navigateTo(`/p/${encodeURIComponent(latestSlug)}`);
   };
 
   const handleCopyLink = async () => {
@@ -208,7 +211,9 @@ export function ClientVisibilityModal({
   return createPortal(
     <div
       className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
-      onClick={onClose}
+      onClick={() => {
+        if (syncAction === null) onClose();
+      }}
     >
       <div
         className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-2xl w-full max-h-[90dvh] flex flex-col overflow-hidden"

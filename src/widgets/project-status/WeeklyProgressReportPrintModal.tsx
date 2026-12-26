@@ -151,7 +151,16 @@ export function WeeklyProgressReportPrintModal({
         className={`report-modal-dialog bg-white w-full ${dialogMaxWidthClass} rounded-xl shadow-2xl border border-slate-300 overflow-hidden my-2 print:my-0 print:max-w-none print:rounded-none print:shadow-none print:border-none`}
         onClick={(e) => e.stopPropagation()}
       >
-        <ReportSignoffOverrideProvider project={project} enabled={!clientSafe}>
+        <ReportSignoffOverrideProvider
+          key={report.id}
+          project={project}
+          defaults={
+            report.preparedBy?.trim()
+              ? { preparedBy: report.preparedBy.trim() }
+              : undefined
+          }
+          enabled={!clientSafe}
+        >
           <PrintModalHeader
             title={`Weekly Progress Report (Week #${report.weekNumber}) — Print / Save PDF`}
             subtitle={`${formatWeekRangeLabel(report.weekStartDate, report.weekEndDate)} · Includes ${isVerticalMast ? 'vertical mast erection status' : showIndividualFoundationStatus ? 'overall & individual foundation status' : 'overall foundation summary'}, weekly activities${showMaterialDelivery ? ', material delivery progress' : ''}, and documentation`}

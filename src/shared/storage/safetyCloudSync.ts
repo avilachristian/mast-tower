@@ -11,6 +11,8 @@ import { ApiError, apiClient, R2StorageBlockedError } from '@/shared/api/client'
 import { currentSessionEpoch } from '@/shared/api/sessionEpoch';
 import { todayLocalIso } from '@/shared/lib/dateUtils';
 import {
+  estimateInlineImagesUsage,
+  registerAdditionalStagedBytesProvider,
   replaceInlineImageUrlsInState,
   uploadInlineImagesInProjectState,
 } from '@/shared/lib/imageUpload';
@@ -520,14 +522,22 @@ function isOnlineSafetyAuthed(): boolean {
   );
 }
 
+let safetyHydrationGen = 0;
+
 export async function hydrateSafetyLocalStorage(userId: string): Promise<void> {
   const store = useSafetyWorkspaceStore.getState();
   if (store.ownerUserId === userId && store.storageHydrated) return;
 
-  store.setStatePatch({
+  const gen = ++safetyHydrationGen;
+  useSafetyWorkspaceStore.setState({
     ownerUserId: userId,
+    projects: [],
+    activeProjectId: '',
+    pendingDeleteIds: [],
     storageHydrated: false,
     hydratedFromCloud: false,
+    isSyncing: false,
+    syncingProjectId: null,
     lastError: null,
     conflictProjectId: null,
     conflictServerRecord: null,
@@ -538,6 +548,12 @@ export async function hydrateSafetyLocalStorage(userId: string): Promise<void> {
       const saved = await idbGet<Partial<PersistedSafetyWorkspace>>(
         getSafetyWorkspaceStorageKey(userId)
       );
+      if (
+        gen !== safetyHydrationGen ||
+        useSafetyWorkspaceStore.getState().ownerUserId !== userId
+      ) {
+        return;
+      }
       if (saved && Array.isArray(saved.projects)) {
         const validProjects = saved.projects
           .filter((p): p is SavedProjectRecord =>
@@ -566,6 +582,13 @@ export async function hydrateSafetyLocalStorage(userId: string): Promise<void> {
     // Ignore local read failure and continue cleanly
   }
 
+  if (
+    gen !== safetyHydrationGen ||
+    useSafetyWorkspaceStore.getState().ownerUserId !== userId
+  ) {
+    return;
+  }
+
   useSafetyWorkspaceStore.setState({
     ownerUserId: userId,
     projects: [],
@@ -584,26 +607,27 @@ export async function flushSafetyPendingDeletes(): Promise<void> {
       const pending = [...useSafetyWorkspaceStore.getState().pendingDeleteIds];
       if (pending.length === 0) return;
 
-      const remaining: string[] = [];
+      const succeededIds = new Set<string>();
       for (const delId of pending) {
         try {
           const res = await apiClient.deleteSafetyProject(delId);
           useStorageQuotaStore.getState().applyStatus(res.storage, false);
+          succeededIds.add(delId);
         } catch (err) {
           if (err instanceof ApiError && err.status === 404) {
+            succeededIds.add(delId);
             continue;
           }
           if (err instanceof ApiError && err.status === 401) {
             useAuthStore.getState().markSessionExpired();
-            remaining.push(delId);
             break;
           }
-          remaining.push(delId);
         }
       }
-      useSafetyWorkspaceStore
-        .getState()
-        .setStatePatch({ pendingDeleteIds: remaining });
+      const latestPending = useSafetyWorkspaceStore.getState().pendingDeleteIds;
+      useSafetyWorkspaceStore.getState().setStatePatch({
+        pendingDeleteIds: latestPending.filter((id) => !succeededIds.has(id)),
+      });
     } finally {
       activeDeleteFlushPromise = null;
     }
@@ -631,6 +655,7 @@ async function executeSingleSafetySync(
   });
 
   const uploadedUrlMap = new Map<string, string>();
+  let settledByBranch = false;
 
   try {
     const { nextState, uploadedCount } = await uploadInlineImagesInProjectState(
@@ -641,6 +666,11 @@ async function executeSingleSafetySync(
     );
 
     if (syncEpoch !== currentSessionEpoch() || !isOnlineSafetyAuthed()) {
+      if (uploadedUrlMap.size > 0) {
+        useSafetyWorkspaceStore
+          .getState()
+          .applyUploadedImageUrls(projectId, uploadedUrlMap);
+      }
       return false;
     }
 
@@ -694,6 +724,11 @@ async function executeSingleSafetySync(
       }
     }
 
+    if (uploadedUrlMap.size > 0) {
+      useSafetyWorkspaceStore
+        .getState()
+        .applyUploadedImageUrls(projectId, uploadedUrlMap);
+    }
     if (savedProject) {
       useSafetyWorkspaceStore
         .getState()
@@ -723,6 +758,7 @@ async function executeSingleSafetySync(
           ? computeNextAutoSyncAt(afterStore.intervalMinutes)
           : afterStore.nextAutoSyncAt,
     });
+    settledByBranch = true;
 
     if (uploadedCount > 0) {
       useFeedbackStore.getState().pushToast({
@@ -740,13 +776,12 @@ async function executeSingleSafetySync(
 
     return true;
   } catch (err) {
-    if (syncEpoch !== currentSessionEpoch()) return false;
-
-    if (uploadedUrlMap.size > 0) {
+    if (uploadedUrlMap.size > 0 && syncEpoch === currentSessionEpoch()) {
       useSafetyWorkspaceStore
         .getState()
         .applyUploadedImageUrls(projectId, uploadedUrlMap);
     }
+    if (syncEpoch !== currentSessionEpoch()) return false;
 
     if (err instanceof R2StorageBlockedError) {
       if (err.storage) {
@@ -757,6 +792,7 @@ async function executeSingleSafetySync(
         syncingProjectId: null,
         lastError: err.message,
       });
+      settledByBranch = true;
       await useFeedbackStore.getState().showAlert({
         tone: 'danger',
         title: 'Photo Upload Blocked (R2 < 100 MB)',
@@ -771,6 +807,7 @@ async function executeSingleSafetySync(
         syncingProjectId: null,
         lastError: err.message,
       });
+      settledByBranch = true;
       useAuthStore.getState().markSessionExpired();
       return false;
     }
@@ -790,6 +827,7 @@ async function executeSingleSafetySync(
         conflictProjectId: projectId,
         conflictServerRecord: latest,
       });
+      settledByBranch = true;
       useFeedbackStore.getState().pushToast({
         tone: 'warning',
         title: 'Safety Sync Conflict',
@@ -805,7 +843,15 @@ async function executeSingleSafetySync(
       syncingProjectId: null,
       lastError: err instanceof Error ? err.message : 'Safety cloud sync failed.',
     });
+    settledByBranch = true;
     return false;
+  } finally {
+    if (!settledByBranch) {
+      const st = useSafetyWorkspaceStore.getState();
+      if (st.syncingProjectId === projectId) {
+        st.setStatePatch({ isSyncing: false, syncingProjectId: null });
+      }
+    }
   }
 }
 
@@ -870,6 +916,18 @@ export async function syncActiveSafetyProjectNow(): Promise<boolean> {
   const { activeProjectId, projects } = useSafetyWorkspaceStore.getState();
   const active = projects.find((p) => p.id === activeProjectId) ?? projects[0];
   if (!active) return true;
+
+  if (active.syncStatus === 'conflict') {
+    useSafetyWorkspaceStore.getState().setStatePatch({ conflictProjectId: active.id });
+    useFeedbackStore.getState().pushToast({
+      tone: 'warning',
+      title: 'Safety Sync Conflict Needs Review',
+      message:
+        'Review this safety conflict to keep your local copy or load the cloud version.',
+      durationMs: 5000,
+    });
+    return false;
+  }
 
   if (!doesSafetyRecordNeedSync(active)) {
     useSafetyWorkspaceStore.getState().resetAutoSyncSchedule();
@@ -967,12 +1025,21 @@ export async function hydrateSafetyCloudWorkspace(
   }
 }
 
-export async function resolveSafetyConflictUseCloud(): Promise<void> {
-  const { conflictProjectId, conflictServerRecord } =
-    useSafetyWorkspaceStore.getState();
+export async function resolveSafetyConflictUseCloud(
+  targetProjectId?: string
+): Promise<void> {
+  const state = useSafetyWorkspaceStore.getState();
+  const conflictProjectId =
+    targetProjectId ??
+    state.conflictProjectId ??
+    state.projects.find((p) => p.syncStatus === 'conflict')?.id ??
+    null;
   if (!conflictProjectId) return;
 
-  let serverRecord = conflictServerRecord;
+  let serverRecord =
+    state.conflictProjectId === conflictProjectId
+      ? state.conflictServerRecord
+      : null;
   if (!serverRecord && isOnlineSafetyAuthed()) {
     try {
       const res = await apiClient.getSafetyProject(conflictProjectId);
@@ -995,8 +1062,15 @@ export async function resolveSafetyConflictUseCloud(): Promise<void> {
   });
 }
 
-export async function resolveSafetyConflictOverwriteCloud(): Promise<boolean> {
-  const { conflictProjectId } = useSafetyWorkspaceStore.getState();
+export async function resolveSafetyConflictOverwriteCloud(
+  targetProjectId?: string
+): Promise<boolean> {
+  const state = useSafetyWorkspaceStore.getState();
+  const conflictProjectId =
+    targetProjectId ??
+    state.conflictProjectId ??
+    state.projects.find((p) => p.syncStatus === 'conflict')?.id ??
+    null;
   if (!conflictProjectId) return false;
   return syncSafetyProjectToCloud(conflictProjectId, {
     forceOverwrite: true,
@@ -1024,14 +1098,21 @@ export async function runScheduledSafetySyncIfDue(
     return 'skipped';
   }
 
+  // Advance schedule immediately so failures/conflicts cannot spin every 15 seconds
+  store.resetAutoSyncSchedule(nowMs);
+
   const flushDeletes = options?.flushDeletesFn ?? flushSafetyPendingDeletes;
   await flushDeletes();
 
+  const latestStore = useSafetyWorkspaceStore.getState();
   const active =
-    store.projects.find((p) => p.id === store.activeProjectId) ??
-    store.projects[0];
-  if (!active || !doesSafetyRecordNeedSync(active)) {
-    store.resetAutoSyncSchedule(nowMs);
+    latestStore.projects.find((p) => p.id === latestStore.activeProjectId) ??
+    latestStore.projects[0];
+  if (
+    !active ||
+    active.syncStatus === 'conflict' ||
+    !doesSafetyRecordNeedSync(active)
+  ) {
     return 'skipped';
   }
 
@@ -1083,6 +1164,15 @@ export function startSafetyCloudSyncLifecycle(userId: string): () => void {
     void flushSafetyLocalPersistence();
   };
 
+  const unregisterQuotaProvider = registerAdditionalStagedBytesProvider(() =>
+    useSafetyWorkspaceStore
+      .getState()
+      .projects.reduce(
+        (sum, p) => sum + estimateInlineImagesUsage(p.state).estimatedBytes,
+        0
+      )
+  );
+
   window.addEventListener('online', handleOnline);
   window.addEventListener('pagehide', handlePageHide);
   window.addEventListener('beforeunload', handlePageHide);
@@ -1093,6 +1183,12 @@ export function startSafetyCloudSyncLifecycle(userId: string): () => void {
     window.removeEventListener('online', handleOnline);
     window.removeEventListener('pagehide', handlePageHide);
     window.removeEventListener('beforeunload', handlePageHide);
-    void flushSafetyLocalPersistence();
+    unregisterQuotaProvider();
+    pendingSafetyResyncQueue.clear();
+    void flushSafetyLocalPersistence().finally(() => {
+      if (!active) {
+        useSafetyWorkspaceStore.getState().resetMemory();
+      }
+    });
   };
 }

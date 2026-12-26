@@ -197,6 +197,8 @@ export interface HaulingLogEntry {
   kgPerUnit: number; // e.g. 40 kg/bag for cement/sand/gravel sacks
   totalKg: number;
   equivalentCuM: number; // 0 for non-bulk items; quantity / 36 for sand/gravel
+  effectiveCreditBlockKg?: number;
+  effectiveRatePerBlockPhp?: number;
   destinationFoundationId: string; // 'STOCKPILE' or FoundationRecord.id
   weather: string;
   remarks: string;
@@ -244,6 +246,7 @@ export interface ManpowerMember {
 export interface CivilWorksAttendanceRecord {
   date: string; // YYYY-MM-DD
   presentMemberIds: string[];
+  dailyRatesPhp?: Record<string, number>;
   notes?: string;
 }
 

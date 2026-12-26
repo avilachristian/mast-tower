@@ -92,10 +92,21 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
     const targetFoundation = project.foundations.find(
       (item) => item.id === editingRowId
     );
-    const detailsPatch = {
-      pourDate: draftPourDate.trim() || undefined,
-      completedDate: draftCompletedDate.trim() || undefined,
+    const statusChanged =
+      targetFoundation !== undefined && draftStatus !== targetFoundation.status;
+    const cleanPour = draftPourDate.trim() || undefined;
+    const cleanCompleted = draftCompletedDate.trim() || undefined;
+    const pourEdited =
+      cleanPour !== (targetFoundation?.pourDate?.trim() || undefined);
+    const completedEdited =
+      cleanCompleted !== (targetFoundation?.completedDate?.trim() || undefined);
+
+    const detailsPatch: Parameters<typeof updateFoundationBatch>[1]['detailsPatch'] = {
       notes: draftNotes,
+      ...(!statusChanged || pourEdited ? { pourDate: cleanPour } : {}),
+      ...(!statusChanged || completedEdited
+        ? { completedDate: cleanCompleted }
+        : {}),
     };
     let customSpecsPatch: Parameters<typeof updateFoundationBatch>[1]['customSpecsPatch'];
     if (targetFoundation) {
@@ -149,7 +160,7 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
     }
 
     updateFoundationBatch(editingRowId, {
-      status: draftStatus,
+      ...(statusChanged ? { status: draftStatus } : {}),
       detailsPatch,
       customSpecsPatch,
     });
@@ -754,7 +765,7 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
                       </span>
                       <input
                         type="number"
-                        step="0.05"
+                        step="any"
                         min="0.1"
                         value={draftLengthM}
                         onChange={(e) => setDraftLengthM(e.target.value)}
@@ -767,7 +778,7 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
                       </span>
                       <input
                         type="number"
-                        step="0.05"
+                        step="any"
                         min="0.1"
                         value={draftWidthM}
                         onChange={(e) => setDraftWidthM(e.target.value)}
@@ -780,7 +791,7 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
                       </span>
                       <input
                         type="number"
-                        step="0.05"
+                        step="any"
                         min="0.1"
                         value={draftThicknessM}
                         onChange={(e) => setDraftThicknessM(e.target.value)}
@@ -793,7 +804,7 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
                       </span>
                       <input
                         type="number"
-                        step="0.05"
+                        step="any"
                         min="0"
                         value={draftOverburdenDepthM}
                         onChange={(e) => setDraftOverburdenDepthM(e.target.value)}
@@ -819,7 +830,7 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
                       </span>
                       <input
                         type="number"
-                        step="5"
+                        step="any"
                         min="0"
                         value={draftConcreteCoverMm}
                         onChange={(e) => setDraftConcreteCoverMm(e.target.value)}

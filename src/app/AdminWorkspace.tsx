@@ -261,8 +261,9 @@ export function AdminWorkspace() {
 
   const authUser = useAuthStore((s) => s.user);
   const offlineCached = useAuthStore((s) => s.offlineCached);
+  const browserOnline = usePwaStore((s) => s.isOnline);
   const logout = useAuthStore((s) => s.logout);
-  const conflictProjectId = useCloudSyncStore((s) => s.conflictProjectId);
+  const storedConflictProjectId = useCloudSyncStore((s) => s.conflictProjectId);
   const conflictServerRecord = useCloudSyncStore((s) => s.conflictServerRecord);
   const [showConflictDiff, setShowConflictDiff] = useState(false);
   const [fetchingConflictServer, setFetchingConflictServer] = useState(false);
@@ -281,6 +282,14 @@ export function AdminWorkspace() {
   const hasUnsyncedProjects = useMemo(
     () => projects.some((p) => doesRecordNeedSync(p)),
     [projects]
+  );
+
+  const conflictProjectId = useMemo(
+    () =>
+      storedConflictProjectId ??
+      projects.find((p) => p.syncStatus === 'conflict')?.id ??
+      null,
+    [storedConflictProjectId, projects]
   );
 
   const localConflictRecord = useMemo(() => {
@@ -323,35 +332,50 @@ export function AdminWorkspace() {
   const [photoGalleryOpen, setPhotoGalleryOpen] = useState(false);
   const [photoGalleryInitialId, setPhotoGalleryInitialId] = useState<string | undefined>(undefined);
 
-  // Global Ctrl+K / Cmd+K listener
+  // Global Ctrl+K / Cmd+K listener (disabled for standalone Safety / Site Survey projects)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        if (project.projectType === 'safety_officer' || project.projectType === 'site_survey') {
+          return;
+        }
         e.preventDefault();
         setGlobalSearchOpen((v) => !v);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [project.projectType]);
 
   const handleSelectSearchResult = (item: SearchResultItem) => {
+    if (projectBrowserOpen) {
+      setProjectBrowserOpen(false);
+    }
+    if (item.category === 'photos' && item.navigation.photoId) {
+      setPhotoGalleryInitialId(item.navigation.photoId);
+      setPhotoGalleryOpen(true);
+      return;
+    }
+    if (isStandaloneProject) {
+      return;
+    }
     if (item.navigation.phase && item.navigation.phase !== (project.projectType ?? 'foundation')) {
       setProjectPhase(item.navigation.phase);
     }
     if (item.navigation.foundationId) {
       selectFoundation(item.navigation.foundationId);
     }
+    if (item.navigation.mastTarget) {
+      setSelectedMastTarget(item.navigation.mastTarget);
+    }
+    if (item.navigation.dailyLogId) {
+      setPendingEditDailyLogId(item.navigation.dailyLogId);
+    }
     if (item.navigation.manpowerSubTab) {
       setManpowerSubTab(item.navigation.manpowerSubTab);
     }
     if (item.navigation.manpowerMode) {
       setManpowerPaymentMode(item.navigation.manpowerMode);
-    }
-    if (item.category === 'photos' && item.navigation.photoId) {
-      setPhotoGalleryInitialId(item.navigation.photoId);
-      setPhotoGalleryOpen(true);
-      return;
     }
     setActiveAppTab(item.navigation.tab);
   };
@@ -376,7 +400,9 @@ export function AdminWorkspace() {
     setMaterialsReportOpen,
     dailyLogPrintId,
     setDailyLogPrintId,
+    setPendingEditDailyLogId,
     selectedMastTarget,
+    setSelectedMastTarget,
     manpowerPaymentMode,
     setManpowerSubTab,
     setManpowerPaymentMode,
@@ -406,7 +432,9 @@ export function AdminWorkspace() {
       setMaterialsReportOpen: s.setMaterialsReportOpen,
       dailyLogPrintId: s.dailyLogPrintId,
       setDailyLogPrintId: s.setDailyLogPrintId,
+      setPendingEditDailyLogId: s.setPendingEditDailyLogId,
       selectedMastTarget: s.selectedMastTarget,
+      setSelectedMastTarget: s.setSelectedMastTarget,
       manpowerPaymentMode: s.manpowerPaymentMode,
       setManpowerSubTab: s.setManpowerSubTab,
       setManpowerPaymentMode: s.setManpowerPaymentMode,
@@ -433,8 +461,11 @@ export function AdminWorkspace() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    initializeCloudSync();
+    const teardownSync = initializeCloudSync();
     void hydrateCloudWorkspace();
+    return () => {
+      teardownSync();
+    };
   }, []);
 
   const selectedFoundation = useMemo(
@@ -541,7 +572,9 @@ export function AdminWorkspace() {
       bounds.startDate,
       bounds.endDate,
       'overall',
-      rateConfig
+      rateConfig,
+      undefined,
+      project.haulerPayrollHistory
     );
     return {
       kind: 'hauler',
@@ -639,8 +672,7 @@ export function AdminWorkspace() {
     };
   }, [reportsMenuOpen]);
 
-  const isOffline =
-    offlineCached || (typeof navigator !== 'undefined' && navigator.onLine === false);
+  const isOffline = offlineCached || !browserOnline;
   const mobileMenuDotTone =
     conflictProjectId || r2StatusLevel === 'blocked' || syncError
       ? 'bg-rose-500'
@@ -676,6 +708,7 @@ export function AdminWorkspace() {
   };
 
   const handleResetAll = async () => {
+    const targetProjectId = activeProjectId;
     const confirmed = await requestConfirm({
       tone: 'danger',
       title: 'Reset All Project Data?',
@@ -686,7 +719,11 @@ export function AdminWorkspace() {
           : 'Reset all foundation & vertical mast progress, photos, daily logs, and material inputs?',
       confirmLabel: 'Reset All',
     });
-    if (confirmed) {
+    if (
+      confirmed &&
+      useAuthStore.getState().status === 'authenticated' &&
+      useProjectStore.getState().activeProjectId === targetProjectId
+    ) {
       resetCleanBaseline();
     }
   };
@@ -819,14 +856,14 @@ export function AdminWorkspace() {
             </button>
             <button
               type="button"
-              onClick={() => void resolveConflictUseCloud()}
+              onClick={() => void resolveConflictUseCloud(conflictProjectId)}
               className="px-2.5 py-1 rounded-md border border-amber-300 bg-white hover:bg-amber-100 font-semibold cursor-pointer"
             >
               Use Cloud Copy
             </button>
             <button
               type="button"
-              onClick={() => void resolveConflictOverwriteCloud()}
+              onClick={() => void resolveConflictOverwriteCloud(conflictProjectId)}
               className="px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer"
             >
               Keep My Local Copy
@@ -861,38 +898,45 @@ export function AdminWorkspace() {
           />
         ) : activeAppTab === 'project_status' ? (
           isVerticalMast ? (
-            <VerticalMastStatusView />
+            <VerticalMastStatusView key={activeProjectId} />
           ) : (
-            <ProjectStatusView project={project} />
+            <ProjectStatusView key={activeProjectId} project={project} />
           )
         ) : activeAppTab === 'project_details' ? (
           <ProjectReportDetailsPanel
+            key={activeProjectId}
             project={project}
             onChange={(patch) => updateReportDetails(patch)}
             onOpenReport={() => setReportOpen(true)}
           />
         ) : activeAppTab === 'hauling_inventory' ? (
-          <HaulingInventoryView />
+          <HaulingInventoryView key={activeProjectId} />
         ) : activeAppTab === 'daily_logs' ? (
-          <DailyLogsView project={project} foundations={project.foundations} />
+          <DailyLogsView
+            key={activeProjectId}
+            project={project}
+            foundations={project.foundations}
+          />
         ) : activeAppTab === 'manpower' ? (
-          <ManpowerView />
+          <ManpowerView key={activeProjectId} />
         ) : activeAppTab === 'inspection' ? (
           isVerticalMast ? (
-            <VerticalMastInspectionView />
+            <VerticalMastInspectionView key={activeProjectId} />
           ) : (
             selectedFoundation && (
               <FoundationInspectionView
+                key={activeProjectId}
                 project={project}
                 selectedFoundation={selectedFoundation}
               />
             )
           )
         ) : isVerticalMast ? (
-          <VerticalMastActivityView />
+          <VerticalMastActivityView key={activeProjectId} />
         ) : (
           selectedFoundation && (
             <FoundationActivityReportView
+              key={activeProjectId}
               project={project}
               selectedFoundation={selectedFoundation}
             />

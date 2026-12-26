@@ -356,11 +356,18 @@ describe('Cloudflare Worker API Integration', () => {
     expect(warnJson.storage.remainingBytes).toBe(1800);
     expect(warnJson.storage.message).toContain('Low Cloudflare R2 storage space');
 
-    // Same-origin image retrieval succeeds
-    const imgRes = await app.request(warnJson.url, undefined, env);
+    // Unlinked staged upload requires authentication; authenticated retrieval succeeds privately
+    const unauthImgRes = await app.request(warnJson.url, undefined, env);
+    expect(unauthImgRes.status).toBe(401);
+    const imgRes = await app.request(
+      warnJson.url,
+      { headers: { Cookie: cookie } },
+      env
+    );
     expect(imgRes.status).toBe(200);
     expect(imgRes.headers.get('Content-Type')).toBe('image/jpeg');
     expect(imgRes.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(imgRes.headers.get('Cache-Control')).toContain('private');
 
     // Upload #2: 900 bytes would leave 900 bytes (< 1,000 min reserve) -> 507 R2_STORAGE_BLOCKED
     const blockedUpload = await uploadFile(900);
@@ -528,18 +535,9 @@ describe('Cloudflare Worker API Integration', () => {
     );
     const upJson = (await upRes.json()) as { url: string; objectKey: string };
 
-    // Also test 304 on /api/images/*
-    const imgHit1 = await cachedApp.request(upJson.url, undefined, env);
-    expect(imgHit1.status).toBe(200);
-    const imgEtag = imgHit1.headers.get('ETag')!;
-    const qBeforeImg304 = mockD1.getQueryCount();
-    const imgHit304 = await cachedApp.request(
-      upJson.url,
-      { headers: { 'If-None-Match': imgEtag } },
-      env
-    );
-    expect(imgHit304.status).toBe(304);
-    expect(mockD1.getQueryCount()).toBe(qBeforeImg304);
+    // Unlinked image cannot be fetched unauthenticated yet
+    const imgUnauthBeforeLink = await cachedApp.request(upJson.url, undefined, env);
+    expect(imgUnauthBeforeLink.status).toBe(401);
 
     const makeStateWithPhoto = (name: string) => {
       const s = createSampleMast2Project();
@@ -570,10 +568,28 @@ describe('Cloudflare Worker API Integration', () => {
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Cookie: cookie },
-        body: JSON.stringify({ id: 'proj-a', state: makeStateWithPhoto('Proj A') }),
+        body: JSON.stringify({
+          id: 'proj-a',
+          state: makeStateWithPhoto('Proj A'),
+          clientSettings: { enabled: true },
+        }),
       },
       env
     );
+
+    // Once linked to a published client-visible project, public retrieval + 304 Edge Cache work with 0 D1 reads
+    const imgHit1 = await cachedApp.request(upJson.url, undefined, env);
+    expect(imgHit1.status).toBe(200);
+    const imgEtag = imgHit1.headers.get('ETag')!;
+    const qBeforeImg304 = mockD1.getQueryCount();
+    const imgHit304 = await cachedApp.request(
+      upJson.url,
+      { headers: { 'If-None-Match': imgEtag } },
+      env
+    );
+    expect(imgHit304.status).toBe(304);
+    expect(mockD1.getQueryCount()).toBe(qBeforeImg304);
+
     await cachedApp.request(
       '/api/admin/projects',
       {

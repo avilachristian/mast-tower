@@ -251,9 +251,6 @@
 .access-accounts-dialog > form:not(.access-account-form) {display:flex;align-items:end;gap:12px;margin-top:12px;}
 .access-accounts-dialog > form:not(.access-account-form) label {flex:1;}
 .access-accounts-dialog > form:not(.access-account-form) input {width:100%;}
-@media (min-width: 900px) and (min-height: 650px) {
-  .access-accounts-dialog {overflow:visible;}
-}
 @media (max-width: 700px) {
   .access-accounts-dialog {padding:18px 16px 20px;}
   .access-account-credentials,.access-account-options {grid-template-columns:1fr;gap:8px;}

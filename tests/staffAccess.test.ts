@@ -1,4 +1,4 @@
-import { requestJson } from '../src/shared/api/client';
+import { apiClient, requestJson } from '../src/shared/api/client';
 import { invalidateSessionRequests } from '../src/shared/api/sessionEpoch';
 import { ensureSeededAdminUser } from '../worker/auth';
 import { describe, expect, it, vi } from 'vitest';
@@ -560,6 +560,8 @@ describe('Migration and client isolation', () => {
     db.close();
   });
   it('drops owner memory without uploading it as staff', async () => {
+    vi.stubGlobal('window', globalThis);
+    const saveSpy = vi.spyOn(apiClient, 'saveAdminProject');
     const project = createSampleMast2Project();
     useProjectStore.setState({
       project,
@@ -586,10 +588,16 @@ describe('Migration and client isolation', () => {
         isActive: true,
       },
     });
-    expect(await syncSingleProjectToCloud('private')).toBe(false);
-    clearOwnerWorkspaceMemory();
-    expect(useProjectStore.getState().projects).toEqual([]);
-    expect(useProjectStore.getState().activeProjectId).toBe('');
+    try {
+      expect(await syncSingleProjectToCloud('private')).toBe(false);
+      expect(saveSpy).not.toHaveBeenCalled();
+      clearOwnerWorkspaceMemory();
+      expect(useProjectStore.getState().projects).toEqual([]);
+      expect(useProjectStore.getState().activeProjectId).toBe('');
+    } finally {
+      saveSpy.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
   it('domain commands and DTOs do not expose unrelated project state', () => {
     const state = createSampleMast2Project();

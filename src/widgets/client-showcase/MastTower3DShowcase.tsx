@@ -238,11 +238,22 @@ export const MastTower3DShowcase: React.FC<MastTower3DShowcaseProps> = ({
 
     const initialWidth = Math.max(320, container.clientWidth);
     const initialHeight = Math.max(460, container.clientHeight);
-    renderer.setSize(initialWidth, initialHeight);
+    renderer.setSize(initialWidth, initialHeight, false);
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     container.appendChild(renderer.domElement);
+
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      setWebglError('3D graphics context was lost. Waiting for GPU restore or reload.');
+    };
+    const handleContextRestored = () => {
+      setWebglError(null);
+      requestRender();
+    };
+    renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color('#F7F6F2');
@@ -747,9 +758,15 @@ export const MastTower3DShowcase: React.FC<MastTower3DShowcaseProps> = ({
       }
     };
 
+    const handlePointerLeave = () => {
+      renderer.domElement.style.cursor = 'grab';
+      setHoverLabel(null);
+    };
+
     renderer.domElement.addEventListener('pointerdown', handlePointerDown);
     renderer.domElement.addEventListener('pointerup', handlePointerUp);
     renderer.domElement.addEventListener('pointermove', handlePointerMove);
+    renderer.domElement.addEventListener('pointerleave', handlePointerLeave);
 
     const resizeObserver = new ResizeObserver(() => {
       if (!container) return;
@@ -757,7 +774,7 @@ export const MastTower3DShowcase: React.FC<MastTower3DShowcaseProps> = ({
       const h = Math.max(460, container.clientHeight);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      renderer.setSize(w, h, false);
       requestRender();
     });
     resizeObserver.observe(container);
@@ -777,9 +794,12 @@ export const MastTower3DShowcase: React.FC<MastTower3DShowcaseProps> = ({
       controls.removeEventListener('change', handleControlsChange);
       window.removeEventListener('blur', handleWindowBlur);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', handleContextRestored);
       renderer.domElement.removeEventListener('pointerdown', handlePointerDown);
       renderer.domElement.removeEventListener('pointerup', handlePointerUp);
       renderer.domElement.removeEventListener('pointermove', handlePointerMove);
+      renderer.domElement.removeEventListener('pointerleave', handlePointerLeave);
       controls.dispose();
 
       disposeGroupChildren(foundationLayerGroup);

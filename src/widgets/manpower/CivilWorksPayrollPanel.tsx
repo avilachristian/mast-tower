@@ -94,7 +94,20 @@ export function CivilWorksPayrollPanel({
   const [customTitle, setCustomTitle] = useState('');
   const [payrollNotes, setPayrollNotes] = useState('');
   const [includeZeroDays, setIncludeZeroDays] = useState(false);
-  const [deductionsByMember, setDeductionsByMember] = useState<Record<string, number>>({});
+  const [deductionDraftsByMember, setDeductionDraftsByMember] = useState<
+    Record<string, string>
+  >({});
+
+  const deductionsByMember = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const [id, raw] of Object.entries(deductionDraftsByMember)) {
+      const n = Number(raw);
+      if (raw.trim() !== '' && Number.isFinite(n) && n > 0) {
+        out[id] = n;
+      }
+    }
+    return out;
+  }, [deductionDraftsByMember]);
 
   const activeCivilMembers = useMemo(
     () =>
@@ -144,7 +157,7 @@ export function CivilWorksPayrollPanel({
 
   useEffect(() => {
     setCustomTitle('');
-    setDeductionsByMember({});
+    setDeductionDraftsByMember({});
   }, [periodType, periodBounds.startDate, periodBounds.endDate]);
 
   const preview = useMemo(
@@ -293,9 +306,12 @@ export function CivilWorksPayrollPanel({
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setAttendanceDate(addDaysIso(attendanceDate, -1))}
+              disabled={!attendanceDate}
+              onClick={() =>
+                attendanceDate && setAttendanceDate(addDaysIso(attendanceDate, -1))
+              }
               aria-label="Previous day"
-              className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer"
+              className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer disabled:opacity-50"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -307,9 +323,12 @@ export function CivilWorksPayrollPanel({
             />
             <button
               type="button"
-              onClick={() => setAttendanceDate(addDaysIso(attendanceDate, 1))}
+              disabled={!attendanceDate}
+              onClick={() =>
+                attendanceDate && setAttendanceDate(addDaysIso(attendanceDate, 1))
+              }
               aria-label="Next day"
-              className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer"
+              className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer disabled:opacity-50"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -397,20 +416,29 @@ export function CivilWorksPayrollPanel({
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() =>
-                    setCivilAttendanceForDate(
-                      attendanceDate,
-                      activeCivilMembers.map((m) => m.id)
-                    )
-                  }
-                  className="px-2.5 py-1 rounded-md border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold cursor-pointer"
+                  onClick={() => {
+                    if (!attendanceDate) return;
+                    const activeIdSet = new Set(activeCivilMembers.map((m) => m.id));
+                    const preservedInactiveIds = Array.from(
+                      presentSetForSelectedDate
+                    ).filter((id) => !activeIdSet.has(id));
+                    setCivilAttendanceForDate(attendanceDate, [
+                      ...preservedInactiveIds,
+                      ...activeCivilMembers.map((m) => m.id),
+                    ]);
+                  }}
+                  disabled={!attendanceDate}
+                  className="px-2.5 py-1 rounded-md border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-bold cursor-pointer disabled:opacity-50"
                 >
                   Mark All Present
                 </button>
                 <button
                   type="button"
-                  onClick={() => setCivilAttendanceForDate(attendanceDate, [])}
-                  className="px-2.5 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 text-[11px] font-bold cursor-pointer"
+                  disabled={!attendanceDate}
+                  onClick={() =>
+                    attendanceDate && setCivilAttendanceForDate(attendanceDate, [])
+                  }
+                  className="px-2.5 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 text-[11px] font-bold cursor-pointer disabled:opacity-50"
                 >
                   Clear Day
                 </button>
@@ -433,10 +461,12 @@ export function CivilWorksPayrollPanel({
                       <input
                         type="checkbox"
                         checked={isPresent}
+                        disabled={!attendanceDate}
                         onChange={() =>
+                          attendanceDate &&
                           toggleCivilAttendanceMember(attendanceDate, member.id)
                         }
-                        className="w-4.5 h-4.5 rounded accent-emerald-600 shrink-0 cursor-pointer"
+                        className="w-4.5 h-4.5 rounded accent-emerald-600 shrink-0 cursor-pointer disabled:opacity-50"
                       />
                       <div className="min-w-0">
                         <div className="text-xs font-bold text-slate-900 truncate">
@@ -509,11 +539,12 @@ export function CivilWorksPayrollPanel({
               <div className="flex items-center gap-1">
                 <button
                   type="button"
+                  disabled={!anchorDate}
                   onClick={() =>
-                    setAnchorDate(stepAnchorDate(periodType, anchorDate, -1))
+                    anchorDate && setAnchorDate(stepAnchorDate(periodType, anchorDate, -1))
                   }
                   aria-label="Previous period"
-                  className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer shrink-0"
+                  className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer shrink-0 disabled:opacity-50"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -525,11 +556,12 @@ export function CivilWorksPayrollPanel({
                 />
                 <button
                   type="button"
+                  disabled={!anchorDate}
                   onClick={() =>
-                    setAnchorDate(stepAnchorDate(periodType, anchorDate, 1))
+                    anchorDate && setAnchorDate(stepAnchorDate(periodType, anchorDate, 1))
                   }
                   aria-label="Next period"
-                  className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer shrink-0"
+                  className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer shrink-0 disabled:opacity-50"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -646,18 +678,27 @@ export function CivilWorksPayrollPanel({
                         type="number"
                         min={0}
                         step="any"
+                        disabled={row.daysPresent === 0}
+                        title={
+                          row.daysPresent === 0
+                            ? 'Deductions require at least 1 day worked in this period'
+                            : undefined
+                        }
                         aria-label={`Deduction for ${row.name}`}
-                        value={deductionsByMember[row.memberId] ?? ''}
+                        value={
+                          row.daysPresent === 0
+                            ? ''
+                            : (deductionDraftsByMember[row.memberId] ?? '')
+                        }
                         onChange={(e) => {
                           const raw = e.target.value;
-                          const val = raw === '' ? 0 : Math.max(0, Number(raw) || 0);
-                          setDeductionsByMember((prev) => ({
+                          setDeductionDraftsByMember((prev) => ({
                             ...prev,
-                            [row.memberId]: val,
+                            [row.memberId]: raw,
                           }));
                         }}
                         placeholder="0"
-                        className="w-24 rounded-md border border-slate-300 bg-white px-2 py-1 text-right text-xs font-semibold text-slate-900 focus:border-sky-500 focus:outline-none tabular-nums"
+                        className="w-24 rounded-md border border-slate-300 bg-white px-2 py-1 text-right text-xs font-semibold text-slate-900 focus:border-sky-500 focus:outline-none tabular-nums disabled:bg-slate-100 disabled:text-slate-400"
                       />
                     </td>
                     <td className="px-3 py-2 text-right font-extrabold text-slate-900 tabular-nums">

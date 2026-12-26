@@ -338,7 +338,7 @@ export function deriveStatusFromChecklist(c: FoundationStageChecklist): Foundati
   if (c.curingStarted && c.concretePoured) return 'curing';
   if (c.concretePoured) return 'concreted';
   if (c.formworkBraced) return 'formwork';
-  if (c.rebarCageInstalled || c.anchorHardwareAligned) return 'rebar_and_anchor';
+  if (c.rebarCageInstalled) return 'rebar_and_anchor';
   if (c.leanConcretePoured) return 'lean_concrete';
   if (c.excavationInspectionDone) return 'excavation_inspected';
   if (c.excavationVerified) return 'excavated';

@@ -152,6 +152,52 @@ function projectPathsForInvalidation(
   return paths;
 }
 
+async function allVisibleProjectInvalidationPaths(
+  env: Env,
+  identifiers: Iterable<string | null | undefined>
+): Promise<string[]> {
+  const visibleRows = await env.DB.prepare(
+    'SELECT id, slug FROM projects WHERE client_visible = 1'
+  )
+    .all<{ id: string; slug: string | null }>()
+    .catch(() => ({ results: [] as Array<{ id: string; slug: string | null }> }));
+
+  return projectPathsForInvalidation([
+    ...identifiers,
+    ...(visibleRows.results ?? []).flatMap((r) => [r.id, r.slug]),
+  ]);
+}
+
+function parseMediaObjectKeyFromPathname(
+  pathname: string,
+  prefix: string
+): string | null {
+  if (!pathname.startsWith(prefix)) return null;
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname.slice(prefix.length));
+  } catch {
+    return null;
+  }
+  if (
+    !decoded ||
+    decoded.startsWith('/') ||
+    decoded.endsWith('/') ||
+    decoded.includes('//') ||
+    decoded.includes('\\') ||
+    decoded.includes('\0') ||
+    decoded.includes(':') ||
+    decoded.toLowerCase().endsWith('.meta.json')
+  ) {
+    return null;
+  }
+  const segments = decoded.split('/');
+  if (segments.some((s) => !s || s === '.' || s === '..')) {
+    return null;
+  }
+  return decoded;
+}
+
 type AppContext = {
   Bindings: Env;
   Variables: {
@@ -311,7 +357,8 @@ async function clearOtherFeaturedProjects(
 async function linkProjectMediaKeys(
   env: Env,
   projectId: string,
-  nextKeys: Set<string>
+  nextKeys: Set<string>,
+  options?: { safetyOnly?: boolean }
 ): Promise<void> {
   const existingRows = await env.DB.prepare(
     'SELECT object_key FROM project_media WHERE project_id = ?'
@@ -338,18 +385,23 @@ async function linkProjectMediaKeys(
   }
 
   const statements: ReturnType<Env['DB']['prepare']>[] = [];
+  const safetyOwnershipClause = options?.safetyOnly
+    ? "AND (project_id IS NULL OR project_id IN (SELECT id FROM projects WHERE project_type = 'safety_officer'))"
+    : '';
 
   for (const chunk of chunkArray(keysToAdd, 70)) {
     const placeholders = chunk.map(() => '?').join(', ');
     statements.push(
       env.DB.prepare(
         `INSERT OR IGNORE INTO project_media (project_id, object_key)
-         SELECT ?, object_key FROM media_objects WHERE object_key IN (${placeholders})`
+         SELECT ?, object_key FROM media_objects WHERE object_key IN (${placeholders}) ${safetyOwnershipClause}`
       ).bind(projectId, ...chunk),
       env.DB.prepare(
         `UPDATE media_objects
          SET project_id = ?
-         WHERE object_key IN (${placeholders}) AND (project_id IS NULL OR project_id != ?)`
+         WHERE object_key IN (${placeholders})
+           AND (project_id IS NULL OR project_id != ?)
+           ${safetyOwnershipClause}`
       ).bind(projectId, ...chunk, projectId)
     );
   }
@@ -445,6 +497,52 @@ export function createWorkerApp(options?: WorkerAppOptions) {
     );
   });
 
+  app.use('/api/*', async (c, next) => {
+    const method = c.req.method.toUpperCase();
+    if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+      const secFetchSite = c.req.header('Sec-Fetch-Site')?.trim().toLowerCase();
+      if (secFetchSite === 'cross-site') {
+        return c.json(
+          { error: 'Cross-site requests are forbidden.', code: 'CSRF_FORBIDDEN' },
+          403
+        );
+      }
+      const reqOrigin = new URL(c.req.url).origin;
+      const origin = c.req.header('Origin')?.trim();
+      if (origin) {
+        let parsedOrigin = '';
+        try {
+          parsedOrigin = new URL(origin).origin;
+        } catch {
+          parsedOrigin = '';
+        }
+        if (parsedOrigin !== reqOrigin) {
+          return c.json(
+            { error: 'Cross-origin request blocked.', code: 'CSRF_FORBIDDEN' },
+            403
+          );
+        }
+      } else {
+        const referer = c.req.header('Referer')?.trim();
+        if (referer) {
+          let parsedReferer = '';
+          try {
+            parsedReferer = new URL(referer).origin;
+          } catch {
+            parsedReferer = '';
+          }
+          if (parsedReferer !== reqOrigin) {
+            return c.json(
+              { error: 'Cross-origin request blocked.', code: 'CSRF_FORBIDDEN' },
+              403
+            );
+          }
+        }
+      }
+    }
+    await next();
+  });
+
   app.get('/api/health', (c) =>
     c.json({ ok: true, timestamp: new Date().toISOString() })
   );
@@ -496,8 +594,8 @@ export function createWorkerApp(options?: WorkerAppOptions) {
       if (needsBackfill) {
         backfillStmts.push(
           c.env.DB.prepare(
-            'UPDATE projects SET client_dto_json = ? WHERE id = ?'
-          ).bind(JSON.stringify(dto), row.id)
+            'UPDATE projects SET client_dto_json = ? WHERE id = ? AND version = ?'
+          ).bind(JSON.stringify(dto), row.id, row.version)
         );
       }
       return dto;
@@ -613,8 +711,10 @@ export function createWorkerApp(options?: WorkerAppOptions) {
     if (needsBackfill) {
       runInBackground(
         c,
-        c.env.DB.prepare('UPDATE projects SET client_dto_json = ? WHERE id = ?')
-          .bind(JSON.stringify(dto), row.id)
+        c.env.DB.prepare(
+          'UPDATE projects SET client_dto_json = ? WHERE id = ? AND version = ?'
+        )
+          .bind(JSON.stringify(dto), row.id, row.version)
           .run()
       );
     }
@@ -665,21 +765,23 @@ export function createWorkerApp(options?: WorkerAppOptions) {
   });
 
   // ---------------------------------------------------------------------------
-  // Same-Origin Image Serving from R2 (Edge Cached + 304 Conditional)
+  // Same-Origin Image Serving from R2 (Edge Cached for Public + Scoped Auth for Internal)
   // ---------------------------------------------------------------------------
   app.get('/api/images/*', async (c) => {
     const pathname = new URL(c.req.url).pathname;
-    const objectKey = decodeURIComponent(
-      pathname.startsWith(MEDIA_URL_PREFIX)
-        ? pathname.slice(MEDIA_URL_PREFIX.length)
-        : ''
+    const objectKey = parseMediaObjectKeyFromPathname(
+      pathname,
+      MEDIA_URL_PREFIX
     );
-    if (!objectKey || objectKey.includes('..')) {
+    if (!objectKey) {
       return c.json({ error: 'Invalid image key' }, 400);
     }
 
     const ifNoneMatch = c.req.header('If-None-Match');
-    const cacheReq = buildCanonicalCacheRequest(c.req.url);
+    const cacheReq = buildCanonicalCacheRequest(
+      c.req.url,
+      `${MEDIA_URL_PREFIX}${encodeURI(objectKey)}`
+    );
 
     if (edgeCache) {
       const cached = await safeEdgeCacheMatch(edgeCache, cacheReq);
@@ -701,10 +803,68 @@ export function createWorkerApp(options?: WorkerAppOptions) {
       }
     }
 
+    const mediaMeta = await c.env.DB.prepare(
+      `SELECT m.category, m.project_id,
+              EXISTS(
+                SELECT 1
+                FROM project_media pm
+                JOIN projects p ON p.id = pm.project_id
+                WHERE pm.object_key = m.object_key
+                  AND p.client_visible = 1
+              ) AS is_public_project_media
+       FROM media_objects m
+       WHERE m.object_key = ?`
+    )
+      .bind(objectKey)
+      .first<{
+        category: string;
+        project_id: string | null;
+        is_public_project_media: number;
+      }>();
+
+    const isStrictlyInternalCategory =
+      mediaMeta?.category === 'safety_report' ||
+      mediaMeta?.category === 'site_survey';
+    const isPubliclyCacheable =
+      Boolean(mediaMeta?.is_public_project_media) &&
+      !isStrictlyInternalCategory;
+
+    if (!isPubliclyCacheable) {
+      const sessionUser = await getSessionUserFromRequest(c);
+      if (!sessionUser) {
+        return c.json(
+          { error: 'Authentication required to access internal media.', code: 'UNAUTHORIZED' },
+          401,
+          { 'Cache-Control': 'no-store' }
+        );
+      }
+      if (
+        sessionUser.role === 'safety_officer' &&
+        mediaMeta?.project_id
+      ) {
+        const ownerProj = await c.env.DB.prepare(
+          'SELECT project_type FROM projects WHERE id = ?'
+        )
+          .bind(mediaMeta.project_id)
+          .first<{ project_type: string }>();
+        if (ownerProj && ownerProj.project_type !== 'safety_officer') {
+          return c.json(
+            { error: 'Access denied to non-safety media.', code: 'FORBIDDEN' },
+            403,
+            { 'Cache-Control': 'no-store' }
+          );
+        }
+      }
+    }
+
     const object = await c.env.IMAGES_BUCKET.get(objectKey);
     if (!object) {
       return c.json({ error: 'Image not found' }, 404);
     }
+
+    const cacheControlHeader = isPubliclyCacheable
+      ? 'public, max-age=31536000, immutable'
+      : 'private, max-age=3600';
 
     const headers = new Headers();
     object.writeHttpMetadata(
@@ -715,7 +875,7 @@ export function createWorkerApp(options?: WorkerAppOptions) {
     }
     headers.set('X-Content-Type-Options', 'nosniff');
     headers.set('ETag', object.httpEtag);
-    headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+    headers.set('Cache-Control', cacheControlHeader);
 
     if (matchesIfNoneMatch(ifNoneMatch, object.httpEtag)) {
       const bodyStream = object.body as unknown as {
@@ -728,7 +888,7 @@ export function createWorkerApp(options?: WorkerAppOptions) {
         status: 304,
         headers: {
           ETag: object.httpEtag,
-          'Cache-Control': 'public, max-age=31536000, immutable',
+          'Cache-Control': cacheControlHeader,
         },
       });
     }
@@ -738,7 +898,7 @@ export function createWorkerApp(options?: WorkerAppOptions) {
       headers,
     });
 
-    if (edgeCache) {
+    if (edgeCache && isPubliclyCacheable) {
       runInBackground(c, edgeCache.put(cacheReq, res.clone()));
     }
 
@@ -807,7 +967,14 @@ export function createWorkerApp(options?: WorkerAppOptions) {
       );
     }
 
-    await clearLoginAttempts(c.env, userIpKey);
+    await Promise.all([
+      clearLoginAttempts(c.env, userIpKey),
+      c.env.DB.prepare(
+        'UPDATE login_attempts SET attempts = MAX(0, attempts - 1) WHERE ip_key = ? AND locked_until IS NULL'
+      )
+        .bind(ipOnlyKey)
+        .run(),
+    ]);
     const { token } = await createAdminSession(c.env, user.id);
     setSessionCookie(c, token);
 
@@ -849,11 +1016,9 @@ export function createWorkerApp(options?: WorkerAppOptions) {
           row.version
         );
       },
-      (url, row) =>
-        purgeCacheKeys(
-          edgeCache,
-          url,
-          projectPathsForInvalidation([row.id, row.slug])
+      (url, row, env) =>
+        allVisibleProjectInvalidationPaths(env, [row.id, row.slug]).then(
+          (paths) => purgeCacheKeys(edgeCache, url, paths)
         )
     )
   );
@@ -1018,7 +1183,8 @@ export function createWorkerApp(options?: WorkerAppOptions) {
     await linkProjectMediaKeys(
       c.env,
       id,
-      extractMediaKeysFromProjectState(safetyState)
+      extractMediaKeysFromProjectState(safetyState),
+      { safetyOnly: true }
     );
 
     const createdProject: SavedProjectRecord = {
@@ -1158,7 +1324,7 @@ export function createWorkerApp(options?: WorkerAppOptions) {
       nextVersion
     );
 
-    if (!updated) {
+    if (!updated || updated.meta?.changes !== 1) {
       const latest = await c.env.DB.prepare(
         "SELECT * FROM projects WHERE id = ? AND project_type = 'safety_officer'"
       )
@@ -1174,9 +1340,38 @@ export function createWorkerApp(options?: WorkerAppOptions) {
       );
     }
 
-    await linkProjectMediaKeys(c.env, id, nextMediaKeys);
+    await linkProjectMediaKeys(c.env, id, nextMediaKeys, { safetyOnly: true });
     if (removedKeys.length > 0) {
-      await cleanupOrphanedMediaKeys(c.env, removedKeys);
+      // Only let safety routes delete media owned by safety projects or unlinked uploads
+      const ownedRemovedKeys: string[] = [];
+      for (const chunk of chunkArray(removedKeys, 70)) {
+        const placeholders = chunk.map(() => '?').join(', ');
+        const rows = await c.env.DB.prepare(
+          `SELECT m.object_key
+           FROM media_objects m
+           LEFT JOIN projects p ON p.id = m.project_id
+           WHERE m.object_key IN (${placeholders})
+             AND (m.project_id IS NULL OR m.project_id = ? OR p.project_type = 'safety_officer')`
+        )
+          .bind(...chunk, id)
+          .all<{ object_key: string }>();
+        for (const r of rows.results ?? []) {
+          ownedRemovedKeys.push(r.object_key);
+        }
+      }
+      if (ownedRemovedKeys.length > 0) {
+        const deleted = await cleanupOrphanedMediaKeys(c.env, ownedRemovedKeys);
+        if (deleted > 0) {
+          runInBackground(
+            c,
+            purgeCacheKeys(
+              edgeCache,
+              c.req.url,
+              ownedRemovedKeys.map((k) => `${MEDIA_URL_PREFIX}${encodeURI(k)}`)
+            )
+          );
+        }
+      }
     }
 
     const savedProject: SavedProjectRecord = {
@@ -1258,6 +1453,16 @@ export function createWorkerApp(options?: WorkerAppOptions) {
       c.env,
       candidateKeys
     );
+    if (deletedMediaCount > 0) {
+      runInBackground(
+        c,
+        purgeCacheKeys(
+          edgeCache,
+          c.req.url,
+          Array.from(candidateKeys).map((k) => `${MEDIA_URL_PREFIX}${encodeURI(k)}`)
+        )
+      );
+    }
     const storage = await getR2StorageStatus(c.env);
     return c.json({ ok: true, deletedMediaCount, storage });
   });
@@ -1266,7 +1471,14 @@ export function createWorkerApp(options?: WorkerAppOptions) {
     try {
       const formData = await c.req.formData();
       const file = formData.get('file');
-      const projectId = String(formData.get('projectId') || 'unassigned');
+      const rawProjectId = String(formData.get('projectId') || 'unassigned').trim();
+      const projectId = rawProjectId || 'unassigned';
+      if (projectId !== 'unassigned' && !/^[a-zA-Z0-9_-]+$/.test(projectId)) {
+        return c.json(
+          { error: 'Invalid project identifier.', code: 'INVALID_PROJECT_ID' },
+          400
+        );
+      }
       const categoryRaw = String(formData.get('category') || 'safety_report');
       const category: MediaCategory =
         categoryRaw === 'safety_report' ||
@@ -1458,9 +1670,6 @@ export function createWorkerApp(options?: WorkerAppOptions) {
       slug: uniqueSlug,
     };
 
-    const clearedFeatured = finalSettings.featured
-      ? await clearOtherFeaturedProjects(c.env, id, c.get('adminUser')!)
-      : [];
     const clientDtoJson = buildPrecomputedClientDtoJson({
       id,
       createdAt,
@@ -1498,6 +1707,10 @@ export function createWorkerApp(options?: WorkerAppOptions) {
       1
     );
 
+    const clearedFeatured = finalSettings.featured
+      ? await clearOtherFeaturedProjects(c.env, id, c.get('adminUser')!)
+      : [];
+
     await linkProjectMediaKeys(
       c.env,
       id,
@@ -1506,15 +1719,11 @@ export function createWorkerApp(options?: WorkerAppOptions) {
 
     runInBackground(
       c,
-      purgeCacheKeys(
-        edgeCache,
-        c.req.url,
-        projectPathsForInvalidation([
-          id,
-          uniqueSlug,
-          ...clearedFeatured.flatMap((r) => [r.id, r.slug]),
-        ])
-      )
+      allVisibleProjectInvalidationPaths(c.env, [
+        id,
+        uniqueSlug,
+        ...clearedFeatured.flatMap((r) => [r.id, r.slug]),
+      ]).then((paths) => purgeCacheKeys(edgeCache, c.req.url, paths))
     );
 
     const createdProject: SavedProjectRecord = {
@@ -1563,6 +1772,16 @@ export function createWorkerApp(options?: WorkerAppOptions) {
     const now = new Date().toISOString();
 
     if (!existing) {
+      if (typeof body.expectedVersion === 'number') {
+        return c.json(
+          {
+            error:
+              'This project was deleted on another device and cannot be saved over.',
+            code: 'VERSION_CONFLICT',
+          },
+          409
+        );
+      }
       // Allow clean upsert for offline-drafted projects syncing for the first time
       const meta = deriveClientMetaFromState(
         id,
@@ -1578,9 +1797,6 @@ export function createWorkerApp(options?: WorkerAppOptions) {
         ...meta.settings,
         slug: uniqueSlug,
       };
-      const clearedFeatured = finalSettings.featured
-        ? await clearOtherFeaturedProjects(c.env, id, c.get('adminUser')!)
-        : [];
       const clientDtoJson = buildPrecomputedClientDtoJson({
         id,
         createdAt: now,
@@ -1618,6 +1834,10 @@ export function createWorkerApp(options?: WorkerAppOptions) {
         1
       );
 
+      const clearedFeatured = finalSettings.featured
+        ? await clearOtherFeaturedProjects(c.env, id, c.get('adminUser')!)
+        : [];
+
       await linkProjectMediaKeys(
         c.env,
         id,
@@ -1626,15 +1846,11 @@ export function createWorkerApp(options?: WorkerAppOptions) {
 
       runInBackground(
         c,
-        purgeCacheKeys(
-          edgeCache,
-          c.req.url,
-          projectPathsForInvalidation([
-            id,
-            uniqueSlug,
-            ...clearedFeatured.flatMap((r) => [r.id, r.slug]),
-          ])
-        )
+        allVisibleProjectInvalidationPaths(c.env, [
+          id,
+          uniqueSlug,
+          ...clearedFeatured.flatMap((r) => [r.id, r.slug]),
+        ]).then((paths) => purgeCacheKeys(edgeCache, c.req.url, paths))
       );
 
       const savedProject: SavedProjectRecord = {
@@ -1693,10 +1909,6 @@ export function createWorkerApp(options?: WorkerAppOptions) {
       ...mergedSettings,
       slug: uniqueSlug,
     };
-
-    const clearedFeatured = finalSettings.featured
-      ? await clearOtherFeaturedProjects(c.env, id, c.get('adminUser')!)
-      : [];
 
     const name =
       body.state.reportDetails?.projectName?.trim() ||
@@ -1763,6 +1975,10 @@ export function createWorkerApp(options?: WorkerAppOptions) {
       );
     }
 
+    const clearedFeatured = finalSettings.featured
+      ? await clearOtherFeaturedProjects(c.env, id, c.get('adminUser')!)
+      : [];
+
     const prevKeys = extractMediaKeysFromProjectState(prevRecord.state);
     const nextKeys = extractMediaKeysFromProjectState(body.state);
     await linkProjectMediaKeys(c.env, id, nextKeys);
@@ -1771,20 +1987,29 @@ export function createWorkerApp(options?: WorkerAppOptions) {
     for (const k of prevKeys) {
       if (!nextKeys.has(k)) removedKeys.push(k);
     }
+    let deletedCount = 0;
     if (removedKeys.length > 0) {
-      await cleanupOrphanedMediaKeys(c.env, removedKeys);
+      deletedCount = await cleanupOrphanedMediaKeys(c.env, removedKeys);
     }
 
     runInBackground(
       c,
-      purgeCacheKeys(
-        edgeCache,
-        c.req.url,
-        projectPathsForInvalidation([
-          id,
-          existing.slug,
-          uniqueSlug,
-          ...clearedFeatured.flatMap((r) => [r.id, r.slug]),
+      allVisibleProjectInvalidationPaths(c.env, [
+        id,
+        existing.slug,
+        uniqueSlug,
+        ...clearedFeatured.flatMap((r) => [r.id, r.slug]),
+      ]).then((paths) =>
+        purgeCacheKeys(edgeCache, c.req.url, [
+          ...paths,
+          ...(deletedCount > 0
+            ? removedKeys.map((k) => `${MEDIA_URL_PREFIX}${encodeURI(k)}`)
+            : []),
+          ...(finalSettings.enabled
+            ? []
+            : Array.from(nextKeys).map(
+                (k) => `${MEDIA_URL_PREFIX}${encodeURI(k)}`
+              )),
         ])
       )
     );
@@ -1852,10 +2077,6 @@ export function createWorkerApp(options?: WorkerAppOptions) {
       slug: uniqueSlug,
     };
 
-    const clearedFeatured = finalSettings.featured
-      ? await clearOtherFeaturedProjects(c.env, id, c.get('adminUser')!)
-      : [];
-
     const now = new Date().toISOString();
     const nextVersion = existing.version + 1;
     const clientDtoJson = buildPrecomputedClientDtoJson({
@@ -1914,16 +2135,26 @@ export function createWorkerApp(options?: WorkerAppOptions) {
       );
     }
 
+    const clearedFeatured = finalSettings.featured
+      ? await clearOtherFeaturedProjects(c.env, id, c.get('adminUser')!)
+      : [];
+
+    const mediaKeys = extractMediaKeysFromProjectState(prevRecord.state);
     runInBackground(
       c,
-      purgeCacheKeys(
-        edgeCache,
-        c.req.url,
-        projectPathsForInvalidation([
-          id,
-          existing.slug,
-          uniqueSlug,
-          ...clearedFeatured.flatMap((r) => [r.id, r.slug]),
+      allVisibleProjectInvalidationPaths(c.env, [
+        id,
+        existing.slug,
+        uniqueSlug,
+        ...clearedFeatured.flatMap((r) => [r.id, r.slug]),
+      ]).then((paths) =>
+        purgeCacheKeys(edgeCache, c.req.url, [
+          ...paths,
+          ...(finalSettings.enabled
+            ? []
+            : Array.from(mediaKeys).map(
+                (k) => `${MEDIA_URL_PREFIX}${encodeURI(k)}`
+              )),
         ])
       )
     );
@@ -1998,16 +2229,29 @@ export function createWorkerApp(options?: WorkerAppOptions) {
       c.env,
       candidateKeys
     );
+    if (deletedMediaCount > 0) {
+      runInBackground(
+        c,
+        purgeCacheKeys(
+          edgeCache,
+          c.req.url,
+          Array.from(candidateKeys).map((k) => `${MEDIA_URL_PREFIX}${encodeURI(k)}`)
+        )
+      );
+    }
     const storage = await getR2StorageStatus(c.env);
 
     runInBackground(
       c,
-      purgeCacheKeys(edgeCache, c.req.url, [
-        ...projectPathsForInvalidation([id, existing.slug]),
-        ...Array.from(candidateKeys).map(
-          (k) => `${MEDIA_URL_PREFIX}${encodeURI(k)}`
-        ),
-      ])
+      allVisibleProjectInvalidationPaths(c.env, [id, existing.slug]).then(
+        (paths) =>
+          purgeCacheKeys(edgeCache, c.req.url, [
+            ...paths,
+            ...Array.from(candidateKeys).map(
+              (k) => `${MEDIA_URL_PREFIX}${encodeURI(k)}`
+            ),
+          ])
+      )
     );
 
     return c.json({ ok: true, deletedMediaCount, storage });
@@ -2087,11 +2331,11 @@ export function createWorkerApp(options?: WorkerAppOptions) {
 
   app.delete('/api/admin/images/*', async (c) => {
     const pathname = new URL(c.req.url).pathname;
-    const prefix = '/api/admin/images/';
-    const objectKey = decodeURIComponent(
-      pathname.startsWith(prefix) ? pathname.slice(prefix.length) : ''
+    const objectKey = parseMediaObjectKeyFromPathname(
+      pathname,
+      '/api/admin/images/'
     );
-    if (!objectKey || objectKey.includes('..')) {
+    if (!objectKey) {
       return c.json({ error: 'Invalid object key' }, 400);
     }
 

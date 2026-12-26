@@ -30,7 +30,7 @@ type Persist = (
 ) => D1PreparedStatement;
 export function accessRoutes(
   persist: Persist,
-  invalidate: (url: string, row: ProjectRow) => Promise<void>
+  invalidate: (url: string, row: ProjectRow, env: Env) => Promise<void>
 ) {
   const app = new Hono<{
     Bindings: Env;
@@ -82,7 +82,13 @@ export function accessRoutes(
     );
     const configuredUsername =
       c.env.SAFETY_OFFICER_USERNAME?.trim().toLowerCase() ?? '';
-    const safetyRow = rows.results.find((r) => isSafetyOfficerRow(r));
+    const safetyRow = configuredUsername
+      ? rows.results.find(
+          (r) =>
+            isSafetyOfficerRow(r) &&
+            r.username.toLowerCase() === configuredUsername
+        )
+      : rows.results.find((r) => isSafetyOfficerRow(r) && r.is_active === 1);
     const collidingRow = configuredUsername
       ? rows.results.find(
           (r) =>
@@ -171,10 +177,14 @@ export function accessRoutes(
       throw new CommandError(
         'Username must contain 3–64 letters, numbers, dots, dashes or underscores.'
       );
-    const displayName = str(body.displayName),
-      password = str(body.password, 200);
-    if (password.length < 8)
-      throw new CommandError('Use a password of at least 8 characters.');
+    const displayName = str(body.displayName);
+    if (
+      typeof body.password !== 'string' ||
+      body.password.length < 8 ||
+      body.password.length > 200
+    )
+      throw new CommandError('Use a password of 8 to 200 characters.');
+    const password = body.password;
     if (
       await c.env.DB.prepare(
         'SELECT id FROM admin_users WHERE LOWER(username) = ?'
@@ -302,9 +312,13 @@ export function accessRoutes(
       );
     const body = object(await c.req.json());
     exact(body, ['password']);
-    const password = str(body.password, 200);
-    if (password.length < 8)
-      throw new CommandError('Use a password of at least 8 characters.');
+    if (
+      typeof body.password !== 'string' ||
+      body.password.length < 8 ||
+      body.password.length > 200
+    )
+      throw new CommandError('Use a password of 8 to 200 characters.');
+    const password = body.password;
     await c.env.DB.batch([
       c.env.DB.prepare(
         'UPDATE admin_users SET password_hash = ?, updated_at = ? WHERE id = ?'
@@ -428,11 +442,26 @@ export function accessRoutes(
           now
         ),
       ]);
-      if (results[0].meta.changes !== 1)
+      if (results[0].meta.changes !== 1) {
+        const duplicate = await receipt();
+        if (duplicate) {
+          if (duplicate.payload_hash !== hash || duplicate.project_id !== row.id)
+            throw new CommandError(
+              'Operation ID already used with a different request.',
+              409
+            );
+          const current = await assigned(c.env, user, row.id);
+          return c.json({
+            workspace: workspaceDto(current, user),
+            replayed: true,
+            resultVersion: duplicate.result_version,
+          });
+        }
         throw new CommandError(
           'Project changed. Refresh and review your form before submitting again.',
           409
         );
+      }
     } catch (err) {
       if (err instanceof CommandError) throw err;
       const duplicate = await receipt();
@@ -449,7 +478,7 @@ export function accessRoutes(
         resultVersion: duplicate.result_version,
       });
     }
-    await invalidate(c.req.url, row);
+    await invalidate(c.req.url, row, c.env);
     return c.json({
       workspace: workspaceDto(
         {
@@ -500,9 +529,10 @@ export function accessRoutes(
       conditions.push('(created_at < ? OR (created_at = ? AND id < ?))');
       values.push(str(v[0], 40), str(v[0], 40), str(v[1]));
     }
+    const rawLimit = Number(c.req.query('limit'));
     const limit = Math.min(
       100,
-      Math.max(1, Number(c.req.query('limit')) || 30)
+      Math.max(1, Number.isFinite(rawLimit) && rawLimit > 0 ? Math.trunc(rawLimit) : 30)
     );
     const result = await c.env.DB.prepare(
       `SELECT * FROM audit_logs ${conditions.length ? 'WHERE ' + conditions.join(' AND ') : ''} ORDER BY created_at DESC,id DESC LIMIT ?`

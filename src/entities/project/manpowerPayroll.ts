@@ -1,8 +1,6 @@
 import { formatDateWithWeekday } from '@/shared/lib/dateUtils';
 import { todayLocalIso } from '@/shared/lib/dateUtils';
 import {
-  HAULING_CREDIT_BLOCK_KG,
-  HAULING_RATE_PER_BLOCK_PHP,
   computeHaulerCreditLedgers,
   resolveHaulingRateConfig,
 } from './haulingInventory';
@@ -246,7 +244,8 @@ function formatUtcIsoDate(date: Date): string {
 export function addDaysIso(dateStr: string, deltaDays: number): string {
   const parsed = parseIsoDateUtc(dateStr);
   if (!parsed) return dateStr;
-  parsed.setUTCDate(parsed.getUTCDate() + deltaDays);
+  const safeDelta = Number.isFinite(deltaDays) ? Math.trunc(deltaDays) : 0;
+  parsed.setUTCDate(parsed.getUTCDate() + safeDelta);
   return formatUtcIsoDate(parsed);
 }
 
@@ -271,7 +270,7 @@ export function enumerateIsoDates(startDate: string, endDate: string): string[] 
   if (!start || !end || start > end) return [];
   const dates: string[] = [];
   const cursor = new Date(start.getTime());
-  while (cursor <= end && dates.length < 400) {
+  while (cursor <= end && dates.length < 3660) {
     dates.push(formatUtcIsoDate(cursor));
     cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
@@ -519,12 +518,27 @@ export function computeCivilWorksPayrollPreview(
     .sort((a, b) => a.date.localeCompare(b.date));
 
   const datesByMember = new Map<string, Set<string>>();
+  const grossByMember = new Map<string, number>();
+  const memberRateMap = new Map(
+    civilMembers.map((m) => [m.id, Math.max(0, Number(m.dailyRatePhp) || 0)])
+  );
   for (const rec of recordsInRange) {
     for (const memberId of rec.presentMemberIds) {
       if (!datesByMember.has(memberId)) {
         datesByMember.set(memberId, new Set());
       }
-      datesByMember.get(memberId)!.add(rec.date);
+      if (!datesByMember.get(memberId)!.has(rec.date)) {
+        datesByMember.get(memberId)!.add(rec.date);
+        const snapRate = rec.dailyRatesPhp?.[memberId];
+        const dayRate =
+          typeof snapRate === 'number' && Number.isFinite(snapRate) && snapRate >= 0
+            ? snapRate
+            : memberRateMap.get(memberId) ?? 0;
+        grossByMember.set(
+          memberId,
+          round2((grossByMember.get(memberId) ?? 0) + dayRate)
+        );
+      }
     }
   }
 
@@ -536,17 +550,21 @@ export function computeCivilWorksPayrollPreview(
       );
       const daysPresent = datesPresent.length;
       const dailyRatePhp = Math.max(0, Number(m.dailyRatePhp) || 0);
-      const grossPayPhp = round2(daysPresent * dailyRatePhp);
-      const deductionPhp = Math.max(
-        0,
-        round2(Number(deductionsByMember[m.id]) || 0)
+      const grossPayPhp = round2(
+        grossByMember.get(m.id) ?? daysPresent * dailyRatePhp
       );
-      const netPayPhp = round2(grossPayPhp - deductionPhp);
+      const effectiveRatePhp =
+        daysPresent > 0 ? round2(grossPayPhp / daysPresent) : dailyRatePhp;
+      const deductionPhp =
+        daysPresent > 0
+          ? Math.max(0, round2(Number(deductionsByMember[m.id]) || 0))
+          : 0;
+      const netPayPhp = Math.max(0, round2(grossPayPhp - deductionPhp));
       return {
         memberId: m.id,
         name: m.name,
         position: m.position,
-        dailyRatePhp,
+        dailyRatePhp: effectiveRatePhp,
         daysPresent,
         datesPresent,
         grossPayPhp,
@@ -556,16 +574,17 @@ export function computeCivilWorksPayrollPreview(
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 
-  const totalWorkersWithAttendance = rows.filter((r) => r.daysPresent > 0).length;
-  const totalDaysWorked = rows.reduce((sum, r) => sum + r.daysPresent, 0);
+  const activeRows = rows.filter((r) => r.daysPresent > 0);
+  const totalWorkersWithAttendance = activeRows.length;
+  const totalDaysWorked = activeRows.reduce((sum, r) => sum + r.daysPresent, 0);
   const totalGrossPayPhp = round2(
-    rows.reduce((sum, r) => sum + r.grossPayPhp, 0)
+    activeRows.reduce((sum, r) => sum + r.grossPayPhp, 0)
   );
   const totalDeductionPhp = round2(
-    rows.reduce((sum, r) => sum + (r.deductionPhp ?? 0), 0)
+    activeRows.reduce((sum, r) => sum + (r.deductionPhp ?? 0), 0)
   );
   const totalNetPayPhp = round2(
-    rows.reduce((sum, r) => sum + (r.netPayPhp ?? r.grossPayPhp), 0)
+    activeRows.reduce((sum, r) => sum + (r.netPayPhp ?? r.grossPayPhp), 0)
   );
 
   return {
@@ -621,7 +640,8 @@ export function computeHaulerPayrollPreview(
   endDate: string,
   periodType: PayrollPeriodType = 'weekly',
   rateConfig?: Partial<HaulingRateConfig>,
-  deductionsByHauler: Record<string, number | HaulerDeductionInput> = {}
+  deductionsByHauler: Record<string, number | HaulerDeductionInput> = {},
+  haulerPayrollHistory: HaulerPayrollSnapshot[] = []
 ): HaulerPayrollPreview {
   const resolvedRate = resolveHaulingRateConfig(rateConfig);
   const overall = computeHaulerCreditLedgers(
@@ -694,6 +714,13 @@ export function computeHaulerPayrollPreview(
     }
   }
 
+  const snapshotPeriodById = new Map(
+    haulerPayrollHistory.map((s) => [
+      s.id,
+      { startDate: s.startDate, endDate: s.endDate },
+    ])
+  );
+
   const paidInRangeByKey = new Map<string, number>();
   const deductedInRangeByKey = new Map<string, number>();
   const overallPaidByKey = new Map<string, number>();
@@ -706,7 +733,13 @@ export function computeHaulerPayrollPreview(
       payoutDisplayNames.set(key, p.haulerName.trim());
     }
     const amt = Math.max(0, Number(p.amountPhp) || 0);
-    const inRange = p.date >= startDate && p.date <= endDate;
+    const parentSnap = p.payrollSnapshotId
+      ? snapshotPeriodById.get(p.payrollSnapshotId)
+      : undefined;
+    // Linked payouts settle their snapshot's period, not the payday date when payday falls in a later period.
+    const inRange = parentSnap
+      ? parentSnap.startDate <= endDate && parentSnap.endDate >= startDate
+      : p.date >= startDate && p.date <= endDate;
     if (p.kind === 'deduction') {
       overallDeductedByKey.set(
         key,
@@ -768,9 +801,7 @@ export function computeHaulerPayrollPreview(
       const endingExcessKg = pStat?.endingExcessKg ?? 0;
       const hauledKg = pStat?.hauledKg ?? 0;
       const creditsEarned = pStat?.creditsEarned ?? 0;
-      const grossEarnedPhp = round2(
-        creditsEarned * resolvedRate.ratePerBlockPhp
-      );
+      const grossEarnedPhp = round2(pStat?.grossEarnedPhp ?? 0);
       const alreadyPaidInRangePhp = paidInRangeByKey.get(key) ?? 0;
       const alreadyDeductedInRangePhp = deductedInRangeByKey.get(key) ?? 0;
       const settledInRangePhp = round2(
@@ -821,10 +852,7 @@ export function computeHaulerPayrollPreview(
         baseSuggestedPayoutPhp,
         payoutReleasedPhp,
         netBalanceAfterPhp: round2(
-          Math.max(
-            0,
-            overallBalanceDuePhp - (payoutReleasedPhp + deductionPhp)
-          )
+          overallBalanceDuePhp - (payoutReleasedPhp + deductionPhp)
         ),
         overallEarnedPhp,
         overallPaidPhp,
@@ -879,10 +907,19 @@ export function formatCivilPayrollPlainText(
     | 'totalNetPayPhp'
     | 'notes'
   >,
-  project: Pick<MastProjectState, 'projectName' | 'location' | 'preparedBy'>,
+  project: Pick<
+    MastProjectState,
+    'projectName' | 'location' | 'preparedBy' | 'reportDetails'
+  >,
   options?: { includeStatus?: boolean }
 ): string {
   const includeStatus = options?.includeStatus ?? true;
+  const projectName =
+    project.reportDetails?.projectName?.trim() || project.projectName;
+  const projectLocation =
+    project.reportDetails?.projectLocation?.trim() || project.location;
+  const preparedBy =
+    project.reportDetails?.preparedBy?.trim() || project.preparedBy;
   const totalDeduction =
     snapshot.totalDeductionPhp ??
     round2(snapshot.items.reduce((s, i) => s + (i.deductionPhp ?? 0), 0));
@@ -893,15 +930,15 @@ export function formatCivilPayrollPlainText(
 
   const lines: string[] = [
     `CIVIL WORKS PAYROLL — ${snapshot.title}`,
-    `Project: ${project.projectName}`,
-    `Location: ${project.location}`,
+    `Project: ${projectName}`,
+    `Location: ${projectLocation}`,
     `Period: ${snapshot.startDate}${snapshot.startDate !== snapshot.endDate ? ` to ${snapshot.endDate}` : ''} (${snapshot.periodType.toUpperCase()})`,
     ...(includeStatus
       ? [
           `Status: ${snapshot.status === 'paid' ? `PAID${snapshot.paidDate ? ` (${snapshot.paidDate})` : ''}` : 'FOR APPROVAL / PENDING'}`,
         ]
       : []),
-    `Prepared By: ${project.preparedBy}`,
+    `Prepared By: ${preparedBy}`,
     '',
     'WORKERS & PAY:',
   ];
@@ -953,27 +990,38 @@ export function formatHaulerPayrollPlainText(
     | 'ratePerBlockPhp'
     | 'notes'
   >,
-  project: Pick<MastProjectState, 'projectName' | 'location' | 'preparedBy'>,
+  project: Pick<
+    MastProjectState,
+    'projectName' | 'location' | 'preparedBy' | 'reportDetails' | 'haulingRateConfig'
+  >,
   options?: { includeStatus?: boolean }
 ): string {
   const includeStatus = options?.includeStatus ?? true;
-  const creditBlockKg = snapshot.creditBlockKg ?? HAULING_CREDIT_BLOCK_KG;
-  const ratePerBlockPhp = snapshot.ratePerBlockPhp ?? HAULING_RATE_PER_BLOCK_PHP;
+  const resolvedRate = resolveHaulingRateConfig(project.haulingRateConfig);
+  const creditBlockKg = snapshot.creditBlockKg ?? resolvedRate.creditBlockKg;
+  const ratePerBlockPhp =
+    snapshot.ratePerBlockPhp ?? resolvedRate.ratePerBlockPhp;
+  const projectName =
+    project.reportDetails?.projectName?.trim() || project.projectName;
+  const projectLocation =
+    project.reportDetails?.projectLocation?.trim() || project.location;
+  const preparedBy =
+    project.reportDetails?.preparedBy?.trim() || project.preparedBy;
   const totalDeduction =
     snapshot.totalDeductionPhp ??
     round2(snapshot.items.reduce((s, i) => s + (i.deductionPhp ?? 0), 0));
   const lines: string[] = [
     `INDIVIDUAL HAULER PAYROLL — ${snapshot.title}`,
     `Rate: PHP ${ratePerBlockPhp.toLocaleString()} per ${creditBlockKg} kg credit (excess carried over)`,
-    `Project: ${project.projectName}`,
-    `Location: ${project.location}`,
+    `Project: ${projectName}`,
+    `Location: ${projectLocation}`,
     `Period: ${snapshot.startDate}${snapshot.startDate !== snapshot.endDate ? ` to ${snapshot.endDate}` : ''} (${snapshot.periodType.toUpperCase()})`,
     ...(includeStatus
       ? [
           `Status: ${snapshot.status === 'paid' ? `PAID${snapshot.paidDate ? ` (${snapshot.paidDate})` : ''}` : 'FOR APPROVAL / PENDING'}`,
         ]
       : []),
-    `Prepared By: ${project.preparedBy}`,
+    `Prepared By: ${preparedBy}`,
     '',
     'INDIVIDUAL HAULERS:',
   ];

@@ -336,7 +336,7 @@ export function buildOverallProjectStatusReportData(
       totalSteps: steps.length,
       pourDate: f.pourDate,
       completedDate: f.completedDate,
-      notes: f.notes,
+      notes: f.notes ?? '',
     };
   });
 
@@ -1024,8 +1024,10 @@ export function recalculateDailyLogCarryOver(
       });
 
     if (rowsUnchanged) {
-      // Carried-over quantities match what this log already had; downstream logs are already consistent
-      break;
+      // Short-circuit downstream checks only when cascading forward from a specific edited log.
+      // After a deletion (no startAfterId), keep checking subsequent logs across the whole chain.
+      if (startAfterId) break;
+      continue;
     }
 
     const updatedCurr: DailyActivityLogEntry = {

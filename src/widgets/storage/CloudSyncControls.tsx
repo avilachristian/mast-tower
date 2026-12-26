@@ -13,6 +13,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { estimateInlineImagesUsage } from '@/shared/lib/imageUpload';
+import { usePwaStore } from '@/shared/pwa/pwaManager';
 import { useAuthStore } from '@/shared/state/authStore';
 import { useProjectStore } from '@/shared/state/projectStore';
 import {
@@ -49,6 +50,7 @@ function useCloudSyncDisplayState(tickMs: number) {
   const projects = useProjectStore((s) => s.projects);
   const activeProjectId = useProjectStore((s) => s.activeProjectId);
   const offlineCached = useAuthStore((s) => s.offlineCached);
+  const browserOnline = usePwaStore((s) => s.isOnline);
 
   const isSyncing = useCloudSyncStore((s) => s.isSyncing);
   const lastSyncedAt = useCloudSyncStore((s) => s.lastSyncedAt);
@@ -88,8 +90,7 @@ function useCloudSyncDisplayState(tickMs: number) {
     [projects]
   );
 
-  const isOffline =
-    offlineCached || (typeof navigator !== 'undefined' && navigator.onLine === false);
+  const isOffline = offlineCached || !browserOnline;
   const isConflict = activeRecord?.syncStatus === 'conflict';
 
   const remainingMs =

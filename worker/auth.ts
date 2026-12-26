@@ -11,6 +11,10 @@ const LOCKOUT_MS = 15 * 60 * 1000;
 
 export const SAFETY_OFFICER_COMPAT_MARKER = '__safety_officer__';
 
+// Constant valid PBKDF2-SHA256 hash used to equalize authentication timing when username is absent/inactive.
+const DUMMY_PBKDF2_HASH =
+  'pbkdf2_sha256$100000$00112233445566778899aabbccddeeff$00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff';
+
 const seededDbs = new WeakSet<object>();
 const seededSafetyFingerprints = new WeakMap<object, string>();
 
@@ -169,7 +173,10 @@ export async function ensureSeededAdminUser(env: Env): Promise<void> {
   if (!username || !password) return;
 
   const countRow = await env.DB.prepare(
-    'SELECT COUNT(*) AS cnt FROM admin_users'
+    `SELECT COUNT(*) AS cnt
+     FROM admin_users
+     WHERE role != 'safety_officer'
+       AND permissions_json NOT LIKE '%__safety_officer__%'`
   ).first<{ cnt: number }>();
 
   if ((countRow?.cnt ?? 0) > 0) {
@@ -210,13 +217,70 @@ export async function ensureSeededAdminUser(env: Env): Promise<void> {
 export async function ensureSeededSafetyOfficerUser(env: Env): Promise<void> {
   const username = normalizeSafetyOfficerUsername(env.SAFETY_OFFICER_USERNAME);
   const password = normalizeSafetyOfficerPassword(env.SAFETY_OFFICER_PASSWORD);
-  if (!username || !password) return;
+  const dbKey = env.DB as unknown as object;
+
+  if (!username || !password) {
+    if (seededSafetyFingerprints.get(dbKey) === '__unconfigured__') return;
+    // If Safety Officer secrets were removed, deactivate any existing Safety Officer rows and revoke their sessions.
+    const staleRows = await env.DB.prepare(
+      'SELECT id, role, permissions_json, is_active FROM admin_users'
+    ).all<{
+      id: string;
+      role: string;
+      permissions_json: string;
+      is_active: number;
+    }>();
+    const toRevoke = (staleRows.results ?? []).filter((r) =>
+      isSafetyOfficerRow(r)
+    );
+    if (toRevoke.length > 0) {
+      const now = new Date().toISOString();
+      const stmts = toRevoke.flatMap((r) => [
+        env.DB.prepare(
+          'UPDATE admin_users SET is_active = 0, updated_at = ? WHERE id = ?'
+        ).bind(now, r.id),
+        env.DB.prepare('DELETE FROM admin_sessions WHERE user_id = ?').bind(
+          r.id
+        ),
+      ]);
+      await env.DB.batch(stmts);
+    }
+    seededSafetyFingerprints.set(dbKey, '__unconfigured__');
+    return;
+  }
 
   const displayName =
     env.SAFETY_OFFICER_DISPLAY_NAME?.trim() || 'Safety Officer';
-  const dbKey = env.DB as unknown as object;
   const fingerprint = `${username}\u0000${displayName}\u0000${await sha256Hex(password)}`;
   if (seededSafetyFingerprints.get(dbKey) === fingerprint) return;
+
+  const deactivateOtherSafetyRows = async (activeId?: string) => {
+    const allRows = await env.DB.prepare(
+      'SELECT id, username, role, permissions_json FROM admin_users'
+    ).all<{
+      id: string;
+      username: string;
+      role: string;
+      permissions_json: string;
+    }>();
+    const stale = (allRows.results ?? []).filter(
+      (r) =>
+        isSafetyOfficerRow(r) &&
+        (activeId ? r.id !== activeId : r.username.toLowerCase() !== username)
+    );
+    if (stale.length === 0) return;
+    const nowTs = new Date().toISOString();
+    await env.DB.batch(
+      stale.flatMap((r) => [
+        env.DB.prepare(
+          'UPDATE admin_users SET is_active = 0, updated_at = ? WHERE id = ?'
+        ).bind(nowTs, r.id),
+        env.DB.prepare('DELETE FROM admin_sessions WHERE user_id = ?').bind(
+          r.id
+        ),
+      ])
+    );
+  };
 
   const findByUsername = () =>
     env.DB.prepare(
@@ -245,6 +309,7 @@ export async function ensureSeededSafetyOfficerUser(env: Env): Promise<void> {
       )
         .bind(id, username, displayName, passwordHash, now, now)
         .run();
+      await deactivateOtherSafetyRows(id);
       seededSafetyFingerprints.set(dbKey, fingerprint);
       return;
     } catch (err) {
@@ -267,6 +332,7 @@ export async function ensureSeededSafetyOfficerUser(env: Env): Promise<void> {
               JSON.stringify([SAFETY_OFFICER_COMPAT_MARKER])
             )
             .run();
+          await deactivateOtherSafetyRows(id);
           seededSafetyFingerprints.set(dbKey, fingerprint);
           return;
         } catch (compatErr) {
@@ -289,6 +355,7 @@ export async function ensureSeededSafetyOfficerUser(env: Env): Promise<void> {
 
   // Never downgrade or overwrite a super_admin or regular staff user with the same username
   if (!isSafetyOfficerRow(existing)) {
+    await deactivateOtherSafetyRows();
     return;
   }
 
@@ -313,6 +380,7 @@ export async function ensureSeededSafetyOfficerUser(env: Env): Promise<void> {
     }
   }
 
+  await deactivateOtherSafetyRows(existing.id);
   seededSafetyFingerprints.set(dbKey, fingerprint);
 }
 
@@ -449,7 +517,7 @@ export function setSessionCookie(c: WorkerContext, token: string): void {
   setCookie(c, SESSION_COOKIE_NAME, token, {
     path: '/',
     httpOnly: true,
-    sameSite: isHttps ? 'None' : 'Lax',
+    sameSite: 'Lax',
     secure: isHttps,
     maxAge: Math.floor(SESSION_TTL_MS / 1000),
   });
@@ -469,7 +537,7 @@ export async function destroySessionFromRequest(
   deleteCookie(c, SESSION_COOKIE_NAME, {
     path: '/',
     httpOnly: true,
-    sameSite: isHttps ? 'None' : 'Lax',
+    sameSite: 'Lax',
     secure: isHttps,
   });
 }
@@ -490,7 +558,10 @@ export async function authenticateAdminCredentials(
     .bind(username)
     .first<AdminUserRow>();
 
-  if (!user || user.is_active !== 1) return null;
+  if (!user || user.is_active !== 1) {
+    await verifyPassword(password, DUMMY_PBKDF2_HASH);
+    return null;
+  }
   const ok = await verifyPassword(password, user.password_hash);
   if (!ok) return null;
 

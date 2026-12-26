@@ -69,10 +69,25 @@ function pwaOfflinePlugin(): Plugin {
         : '';
       const precacheUrls = selectCorePrecacheUrls(relativeFiles, indexHtml);
 
+      const modelsDir = path.join(outDir, 'models');
+      const modelsHash = crypto.createHash('sha256');
+      if (fs.existsSync(modelsDir)) {
+        const modelFiles = fs
+          .readdirSync(modelsDir)
+          .filter((name) => !name.endsWith('.map'))
+          .sort();
+        for (const name of modelFiles) {
+          modelsHash.update(name);
+          modelsHash.update(fs.readFileSync(path.join(modelsDir, name)));
+        }
+      }
+      const modelsBuildId = modelsHash.digest('hex').slice(0, 10) || 'v1';
+
       const swSource = buildServiceWorkerSource({
         appVersion: APP_VERSION,
         buildId,
         precacheUrls,
+        modelsBuildId,
       });
 
       fs.writeFileSync(path.join(outDir, 'sw.js'), swSource, 'utf8');

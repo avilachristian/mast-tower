@@ -17,7 +17,6 @@ import {
 } from 'lucide-react';
 import {
   computeDailyLogMaterialRemaining,
-  createDefaultDailyLogMaterials,
   findPreviousDailyLogForDraft,
   getDailyLogActivityRows,
   getDailyLogDelayRows,
@@ -63,8 +62,11 @@ import {
   buildDailyLogManpowerFromAttendance,
   getPresentCivilWorksMembersForDate,
 } from '@/entities/project/manpowerPayroll';
-import { useFeedbackStore } from '@/shared/state/feedbackStore';
+import {
+  useFeedbackStore
+} from '@/shared/state/feedbackStore';
 import { useProjectStore } from '@/shared/state/projectStore';
+import { useUiStore } from '@/shared/state/uiStore';
 import {
   DailyLogRowEditorModal,
   type DailyLogModalTarget,
@@ -159,7 +161,6 @@ export function DailyLogsView({
   const activeProjectId = useProjectStore((s) => s.activeProjectId);
   const addDailyLog = useProjectStore((s) => s.addDailyLog);
   const updateDailyLog = useProjectStore((s) => s.updateDailyLog);
-  const updateProjectMeta = useProjectStore((s) => s.updateProjectMeta);
   const showAlert = useFeedbackStore((s) => s.showAlert);
 
   const project = projectProp ?? storeProject;
@@ -240,6 +241,7 @@ export function DailyLogsView({
     createEmptyDocumentation(),
   ]);
   const [activitiesSummary, setActivitiesSummary] = useState('');
+  const [activitiesSummaryEdited, setActivitiesSummaryEdited] = useState(false);
 
   const prevLogForDraft = useMemo(
     () => findPreviousDailyLogForDraft(project.dailyLogs, date, dayNumber),
@@ -349,6 +351,15 @@ export function DailyLogsView({
     setSelectedFoundations([]);
   }, [editingLogId, isVerticalMast]);
 
+  // Clear editingLogId & reset form if the edited daily log is deleted externally
+  useEffect(() => {
+    if (!editingLogId) return;
+    if (!project.dailyLogs.some((l) => l.id === editingLogId)) {
+      resetFormForNewEntry();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingLogId, project.dailyLogs]);
+
   const totalPreviewWorkers = workers.reduce(
     (sum, w) => sum + Math.max(0, w.count),
     0
@@ -364,6 +375,7 @@ export function DailyLogsView({
     setDayNumberTouched(false);
     setMaterialsTouched(false);
     setMetaTouched(false);
+    setActivitiesSummaryEdited(false);
     setProjectName(project.projectName);
     setLocation(project.location);
     setPreparedBy(project.preparedBy);
@@ -414,20 +426,9 @@ export function DailyLogsView({
     setWeatherNotes(log.weatherNotes ?? '');
     setSelectedFoundations([...log.foundationsWorked]);
     setWorkersTouched(true);
-    setWorkers(
-      log.workers.length > 0
-        ? log.workers.map((w) => ({ ...w }))
-        : buildDailyLogManpowerFromAttendance(manpowerSeedProject, log.date, {
-            preparedBy: log.preparedBy ?? project.preparedBy,
-            safetyOfficer: log.safetyOfficer ?? '',
-          })
-    );
+    setWorkers(log.workers.map((w) => ({ ...w })));
     const resolvedMats = getDailyLogMaterialRows(log);
-    setMaterialsOnSite(
-      resolvedMats.length > 0
-        ? resolvedMats.map((m) => ({ ...m }))
-        : createDefaultDailyLogMaterials(project.projectType ?? 'foundation')
-    );
+    setMaterialsOnSite(resolvedMats.map((m) => ({ ...m })));
     const resolvedActs = getDailyLogActivityRows(log);
     setActivities(
       resolvedActs.length > 0
@@ -467,8 +468,22 @@ export function DailyLogsView({
         : [createEmptyDocumentation()]
     );
     setActivitiesSummary(log.activitiesSummary);
+    setActivitiesSummaryEdited(false);
     setMobilePane('form');
   };
+
+  const pendingEditDailyLogId = useUiStore((s) => s.pendingEditDailyLogId);
+  const setPendingEditDailyLogId = useUiStore((s) => s.setPendingEditDailyLogId);
+
+  useEffect(() => {
+    if (!pendingEditDailyLogId) return;
+    const match = project.dailyLogs.find((l) => l.id === pendingEditDailyLogId);
+    setPendingEditDailyLogId(null);
+    if (match) {
+      handleLoadLogForEdit(match);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingEditDailyLogId]);
 
   const handleCopyPreviousCrewAndMaterials = () => {
     const latest = latestLog;
@@ -508,7 +523,7 @@ export function DailyLogsView({
     setWorkersTouched(true);
     setWorkers((prev) => [
       ...prev,
-      { role: isVerticalMast ? 'Skilled' : 'Carpenter', count: 1, names: '', hours: 0 },
+      { role: isVerticalMast ? 'Skilled' : 'Carpenter', count: 1, names: '', hours: 8 },
     ]);
   };
 
@@ -656,17 +671,30 @@ export function DailyLogsView({
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const targetDocId = documentationItems[idx]?.id;
+    const capturedProjectId = activeProjectId;
     try {
       const uploaded = await uploadOrStageProjectImage({
         file,
-        projectId: activeProjectId,
+        projectId: capturedProjectId,
         category: 'daily_log',
       });
-      if (uploaded) {
-        updateDocumentationRow(idx, {
-          photoDataUrl: uploaded.url,
-          photoName: uploaded.name,
-        });
+      if (
+        uploaded &&
+        targetDocId &&
+        useProjectStore.getState().activeProjectId === capturedProjectId
+      ) {
+        setDocumentationItems((prev) =>
+          prev.map((doc) =>
+            doc.id === targetDocId
+              ? {
+                  ...doc,
+                  photoDataUrl: uploaded.url,
+                  photoName: uploaded.name,
+                }
+              : doc
+          )
+        );
       }
     } catch (err) {
       void showAlert({
@@ -691,7 +719,7 @@ export function DailyLogsView({
             role: isVerticalMast ? 'Skilled' : 'Carpenter',
             count: 1,
             names: '',
-            hours: 0,
+            hours: 8,
           },
         });
         break;
@@ -884,15 +912,20 @@ export function DailyLogsView({
       }))
       .filter((a) => a.description.length > 0);
 
-    const derivedSummary =
-      activitiesSummary.trim() ||
+    const autoSummary =
       cleanActivities
         .map(
           (a) =>
             `${a.foundationId ? `[${a.foundationId}] ` : ''}${a.description} (${a.status})`
         )
-        .join('; ') ||
-      'Site monitoring & routine daily check.';
+        .join('; ') || 'Site monitoring & routine daily check.';
+
+    const derivedSummary =
+      activitiesSummaryEdited && activitiesSummary.trim()
+        ? activitiesSummary.trim()
+        : cleanActivities.length > 0
+          ? autoSummary
+          : activitiesSummary.trim() || autoSummary;
 
     const cleanMaterials = materialsOnSite
       .map((m) => {
@@ -972,17 +1005,6 @@ export function DailyLogsView({
     const trimmedProject = projectName.trim() || project.projectName;
     const trimmedLocation = location.trim() || project.location;
     const trimmedPreparedBy = preparedBy.trim() || project.preparedBy;
-    if (
-      trimmedProject !== project.projectName ||
-      trimmedLocation !== project.location ||
-      trimmedPreparedBy !== project.preparedBy
-    ) {
-      updateProjectMeta({
-        projectName: trimmedProject,
-        location: trimmedLocation,
-        preparedBy: trimmedPreparedBy,
-      });
-    }
 
     const payload: Omit<DailyActivityLogEntry, 'id' | 'totalWorkers' | 'totalManHours'> = {
       projectName: trimmedProject,
@@ -1774,6 +1796,7 @@ export function DailyLogsView({
               }}
               safetyLogs={safetyLogs}
               onAddRow={addSafetyRow}
+              onMobileAdd={() => openAddModal('safety')}
               onOpenModal={(item, idx) =>
                 setModalTarget({ kind: 'safety', index: idx, item: { ...item } })
               }
@@ -1784,6 +1807,7 @@ export function DailyLogsView({
             <DailyLogDocumentationSection
               documentationItems={documentationItems}
               onAddRow={addDocumentationRow}
+              onMobileAdd={() => openAddModal('documentation')}
               onOpenModal={(doc, idx) =>
                 setModalTarget({
                   kind: 'documentation',

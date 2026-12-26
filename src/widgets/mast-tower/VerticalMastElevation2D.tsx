@@ -169,7 +169,7 @@ export function VerticalMastElevation2D({
 
   const getAnchorRingGuyState = (
     radiusM: number,
-    side: 'left' | 'right'
+    sideOrSector: 'left' | 'right' | 'I' | 'II' | 'III'
   ): {
     stage: AnchorGuyStage;
     color: string;
@@ -181,19 +181,33 @@ export function VerticalMastElevation2D({
     const layers = verticalMast.guyLayers.filter((g) => g.anchorRadiusM === radiusM);
     const totalGuys = layers.length;
     const sectorKeys: readonly ('I' | 'II' | 'III')[] =
-      side === 'right' ? ['I'] : ['II', 'III'];
+      sideOrSector === 'right'
+        ? ['I']
+        : sideOrSector === 'left'
+          ? ['II', 'III']
+          : [sideOrSector];
 
-    const pulledCount = layers.filter((g) =>
-      sectorKeys.some(
+    const pulledCount = Math.max(
+      0,
+      ...sectorKeys.map(
         (k) =>
-          g.sectors[k].pulled ||
-          g.sectors[k].terminated ||
-          g.sectors[k].tensioned
+          layers.filter(
+            (g) =>
+              g.sectors[k].pulled ||
+              g.sectors[k].terminated ||
+              g.sectors[k].tensioned
+          ).length
       )
-    ).length;
-    const anchoredCount = layers.filter((g) =>
-      sectorKeys.some((k) => g.sectors[k].terminated || g.sectors[k].tensioned)
-    ).length;
+    );
+    const anchoredCount = Math.max(
+      0,
+      ...sectorKeys.map(
+        (k) =>
+          layers.filter(
+            (g) => g.sectors[k].terminated || g.sectors[k].tensioned
+          ).length
+      )
+    );
     const tensionedCount = layers.filter((g) =>
       sectorKeys.every((k) => g.sectors[k].tensioned)
     ).length;
@@ -687,7 +701,7 @@ export function VerticalMastElevation2D({
                     const sec = layer.sectors[secKey];
                     const secRingState = getAnchorRingGuyState(
                       layer.anchorRadiusM,
-                      secKey === 'I' ? 'right' : 'left'
+                      secKey
                     );
                     const dotColor = sec.tensioned
                       ? ANCHOR_GUY_STAGE_META.all_tensioned.color
@@ -1081,20 +1095,23 @@ export function VerticalMastElevation2D({
                 <line x1={12} y1={89} x2={28} y2={89} stroke={ANCHOR_GUY_STAGE_META.pending.color} strokeWidth={1.6} strokeDasharray="3 2" />
                 <text x={33} y={92.5}>{ANCHOR_GUY_STAGE_META.pending.legendLabel}</text>
 
-                <line x1={12} y1={103} x2={28} y2={103} stroke={ANCHOR_GUY_STAGE_META.guy_1.color} strokeWidth={2.4} />
-                <text x={33} y={106.5}>{ANCHOR_GUY_STAGE_META.guy_1.legendLabel}</text>
+                <line x1={12} y1={101} x2={28} y2={101} stroke={ANCHOR_GUY_STAGE_META.pulled.color} strokeWidth={2.0} />
+                <text x={33} y={104.5}>{ANCHOR_GUY_STAGE_META.pulled.legendLabel}</text>
 
-                <line x1={12} y1={117} x2={28} y2={117} stroke={ANCHOR_GUY_STAGE_META.guy_2.color} strokeWidth={2.4} />
-                <text x={33} y={120.5}>{ANCHOR_GUY_STAGE_META.guy_2.legendLabel}</text>
+                <line x1={12} y1={113} x2={28} y2={113} stroke={ANCHOR_GUY_STAGE_META.guy_1.color} strokeWidth={2.4} />
+                <text x={33} y={116.5}>{ANCHOR_GUY_STAGE_META.guy_1.legendLabel}</text>
 
-                <line x1={12} y1={131} x2={28} y2={131} stroke={ANCHOR_GUY_STAGE_META.guy_3.color} strokeWidth={2.4} />
-                <text x={33} y={134.5}>{ANCHOR_GUY_STAGE_META.guy_3.legendLabel}</text>
+                <line x1={12} y1={125} x2={28} y2={125} stroke={ANCHOR_GUY_STAGE_META.guy_2.color} strokeWidth={2.4} />
+                <text x={33} y={128.5}>{ANCHOR_GUY_STAGE_META.guy_2.legendLabel}</text>
 
-                <line x1={12} y1={145} x2={28} y2={145} stroke={ANCHOR_GUY_STAGE_META.guy_4.color} strokeWidth={2.4} />
-                <text x={33} y={148.5}>{ANCHOR_GUY_STAGE_META.guy_4.legendLabel}</text>
+                <line x1={12} y1={137} x2={28} y2={137} stroke={ANCHOR_GUY_STAGE_META.guy_3.color} strokeWidth={2.4} />
+                <text x={33} y={140.5}>{ANCHOR_GUY_STAGE_META.guy_3.legendLabel}</text>
 
-                <line x1={12} y1={159} x2={28} y2={159} stroke={ANCHOR_GUY_STAGE_META.all_tensioned.color} strokeWidth={2.6} />
-                <text x={33} y={162.5}>5. All Cables Tensioned (Verified)</text>
+                <line x1={12} y1={149} x2={28} y2={149} stroke={ANCHOR_GUY_STAGE_META.guy_4.color} strokeWidth={2.4} />
+                <text x={33} y={152.5}>{ANCHOR_GUY_STAGE_META.guy_4.legendLabel}</text>
+
+                <line x1={12} y1={161} x2={28} y2={161} stroke={ANCHOR_GUY_STAGE_META.all_tensioned.color} strokeWidth={2.6} />
+                <text x={33} y={164.5}>5. All Cables Tensioned (Verified)</text>
               </g>
 
               <line x1={12} y1={170} x2={212} y2={170} stroke="#e2e8f0" strokeWidth={0.9} />

@@ -77,8 +77,8 @@ export function computeProjectConflictDiff(
   const cloudLocation = cloudState.reportDetails?.projectLocation?.trim() || cloudState.location;
   addDiff(metaSection, 'Location', localLocation, cloudLocation);
 
-  const localType = localState.projectType ?? 'guyed_mast';
-  const cloudType = cloudState.projectType ?? 'guyed_mast';
+  const localType = localState.projectType ?? 'foundation';
+  const cloudType = cloudState.projectType ?? 'foundation';
   addDiff(metaSection, 'Project Type', localType, cloudType);
 
   sections.push(metaSection);
@@ -127,7 +127,7 @@ export function computeProjectConflictDiff(
 
   if (!foundationsDiffer) {
     foundationSection.diffs.push({
-      label: 'All Foundations (13)',
+      label: `All Foundations (${localFoundations.length})`,
       localVal: 'Identical milestones & checklists',
       cloudVal: 'Identical milestones & checklists',
       isDifferent: false,
@@ -179,13 +179,19 @@ export function computeProjectConflictDiff(
         `Present in cloud (Workers: ${cloudLog.totalWorkers}, Weather: ${cloudLog.weather})`
       );
     } else if (localLog && cloudLog) {
-      const localSummary = `Day #${localLog.dayNumber} · ${localLog.weather} · ${localLog.totalWorkers}w`;
-      const cloudSummary = `Day #${cloudLog.dayNumber} · ${cloudLog.weather} · ${cloudLog.totalWorkers}w`;
+      const localActs = localLog.activities?.length ?? 0;
+      const cloudActs = cloudLog.activities?.length ?? 0;
+      const localPhotos = localLog.documentationItems?.length ?? 0;
+      const cloudPhotos = cloudLog.documentationItems?.length ?? 0;
+      const localSummary = `Day #${localLog.dayNumber} · ${localLog.date} · ${localLog.weather} · ${localLog.totalWorkers}w · ${localActs} acts · ${localPhotos} photos`;
+      const cloudSummary = `Day #${cloudLog.dayNumber} · ${cloudLog.date} · ${cloudLog.weather} · ${cloudLog.totalWorkers}w · ${cloudActs} acts · ${cloudPhotos} photos`;
       if (
         localLog.date !== cloudLog.date ||
         localLog.weather !== cloudLog.weather ||
         localLog.totalWorkers !== cloudLog.totalWorkers ||
-        (localLog.activities?.length ?? 0) !== (cloudLog.activities?.length ?? 0)
+        localActs !== cloudActs ||
+        localPhotos !== cloudPhotos ||
+        (localLog.activitiesSummary ?? '') !== (cloudLog.activitiesSummary ?? '')
       ) {
         logsDiffer = true;
         addDiff(
@@ -246,6 +252,81 @@ export function computeProjectConflictDiff(
   );
 
   sections.push(manpowerSection);
+
+  // 5. Vertical Mast, Weekly Reports, Safety & Site Survey Sections (when present)
+  if (localState.verticalMast || cloudState.verticalMast) {
+    const vmSection: ConflictDiffSection = {
+      title: 'Vertical Mast Erection',
+      diffs: [],
+    };
+    const localInstalled = (localState.verticalMast?.sections ?? []).filter(
+      (s) => s.status === 'plumbed_verified'
+    ).length;
+    const cloudInstalled = (cloudState.verticalMast?.sections ?? []).filter(
+      (s) => s.status === 'plumbed_verified'
+    ).length;
+    addDiff(
+      vmSection,
+      'Installed Sections',
+      `${localInstalled} / ${localState.verticalMast?.sections?.length ?? 0}`,
+      `${cloudInstalled} / ${cloudState.verticalMast?.sections?.length ?? 0}`
+    );
+    const localGuys = (localState.verticalMast?.guyLayers ?? []).filter(
+      (g) => g.status !== 'not_started'
+    ).length;
+    const cloudGuys = (cloudState.verticalMast?.guyLayers ?? []).filter(
+      (g) => g.status !== 'not_started'
+    ).length;
+    addDiff(vmSection, 'Active Guy Layers', `${localGuys}`, `${cloudGuys}`);
+    sections.push(vmSection);
+  }
+
+  if ((localState.weeklyReports?.length ?? 0) > 0 || (cloudState.weeklyReports?.length ?? 0) > 0) {
+    const wrSection: ConflictDiffSection = {
+      title: 'Weekly Progress Reports',
+      diffs: [],
+    };
+    addDiff(
+      wrSection,
+      'Saved Weekly Reports',
+      `${localState.weeklyReports?.length ?? 0} reports`,
+      `${cloudState.weeklyReports?.length ?? 0} reports`
+    );
+    sections.push(wrSection);
+  }
+
+  if (localState.safetyData || cloudState.safetyData) {
+    const safetySection: ConflictDiffSection = {
+      title: 'Safety Officer Reports',
+      diffs: [],
+    };
+    const countSafety = (d: typeof localState.safetyData) =>
+      (d?.hiracReports?.length ?? 0) +
+      (d?.shesReports?.length ?? 0) +
+      (d?.toolboxReports?.length ?? 0) +
+      (d?.incidentReports?.length ?? 0);
+    addDiff(
+      safetySection,
+      'Total Safety Reports',
+      `${countSafety(localState.safetyData)} reports`,
+      `${countSafety(cloudState.safetyData)} reports`
+    );
+    sections.push(safetySection);
+  }
+
+  if (localState.siteSurveyData || cloudState.siteSurveyData) {
+    const surveySection: ConflictDiffSection = {
+      title: 'Site Survey Reports',
+      diffs: [],
+    };
+    addDiff(
+      surveySection,
+      'Survey Reports',
+      `${localState.siteSurveyData?.reports?.length ?? 0} reports`,
+      `${cloudState.siteSurveyData?.reports?.length ?? 0} reports`
+    );
+    sections.push(surveySection);
+  }
 
   return {
     hasDifferences: totalDifferenceCount > 0,

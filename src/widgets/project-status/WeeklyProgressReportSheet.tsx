@@ -887,7 +887,7 @@ export function WeeklyProgressReportSheet({
               <div className="font-bold uppercase text-[10px] tracking-wider text-slate-600">
                 Material Notes / Remarks:
               </div>
-              <div className="text-slate-800 whitespace-pre-line">
+              <div className="text-slate-800 whitespace-pre-line break-words">
                 {report.materialDeliveryNotes.trim()}
               </div>
             </div>
@@ -962,10 +962,10 @@ export function WeeklyProgressReportSheet({
                       <td className="px-2 py-1.5 border-r border-slate-900 text-center font-bold text-slate-700 tabular-nums">
                         {idx + 1}
                       </td>
-                      <td className="px-2 py-1.5 border-r border-slate-900 font-semibold text-slate-800">
+                      <td className="px-2 py-1.5 border-r border-slate-900 font-semibold text-slate-800 break-words">
                         {logItem.location?.trim() || 'Site Wide'}
                       </td>
-                      <td className="px-2 py-1.5 border-r border-slate-900 font-semibold text-slate-900">
+                      <td className="px-2 py-1.5 border-r border-slate-900 font-semibold text-slate-900 break-words">
                         {logItem.logDescription.trim() || 'Felled Logs'}
                       </td>
                       <td className="px-2 py-1.5 border-r border-slate-900">
@@ -981,7 +981,7 @@ export function WeeklyProgressReportSheet({
                           </span>
                         </div>
                       </td>
-                      <td className="px-2 py-1.5 text-[10.5px] text-slate-700">
+                      <td className="px-2 py-1.5 text-[10.5px] text-slate-700 break-words">
                         {logItem.remarks?.trim() || '—'}
                       </td>
                     </tr>

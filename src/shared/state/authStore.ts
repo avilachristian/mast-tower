@@ -1,4 +1,4 @@
-import { invalidateSessionRequests } from '@/shared/api/sessionEpoch';
+import { currentSessionEpoch, invalidateSessionRequests } from '@/shared/api/sessionEpoch';
 import { create } from 'zustand';
 import { ApiError, apiClient, type AdminUserDto } from '@/shared/api/client';
 
@@ -184,6 +184,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   logout: async () => {
     invalidateSessionRequests();
+    const logoutEpoch = currentSessionEpoch();
     writeCachedAdminSession(null);
     set({
       status: 'unauthenticated',
@@ -196,6 +197,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch {
       // Ignore network errors during logout
     }
+    if (logoutEpoch !== currentSessionEpoch()) return;
     writeCachedAdminSession(null);
     set({
       status: 'unauthenticated',
@@ -213,6 +215,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       status: 'unauthenticated',
       user: null,
       offlineCached: false,
+      checking: false,
       errorMessage: 'Your admin session has expired. Please sign in again.',
     });
   },

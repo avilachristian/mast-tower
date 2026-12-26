@@ -7,6 +7,7 @@ import {
   idbGet,
   isIndexedDbAvailable,
   LEGACY_STORAGE_KEY,
+  WORKSPACE_INDEX_STORAGE_KEY,
   WORKSPACE_STORAGE_KEY,
 } from '@/shared/storage/indexedDb';
 
@@ -155,6 +156,7 @@ interface UiState {
   payrollPrintTarget: PayrollPrintTarget | null;
   projectBrowserOpen: boolean;
   dailyLogPrintId: string | null;
+  pendingEditDailyLogId: string | null;
   weeklyReportPrintId: string | null;
   reportOpen: boolean;
   inspectionReportOpen: boolean;
@@ -177,6 +179,7 @@ interface UiState {
   hydrateUiStorage: () => Promise<void>;
   setProjectBrowserOpen: (open: boolean) => void;
   setDailyLogPrintId: (id: string | null) => void;
+  setPendingEditDailyLogId: (id: string | null) => void;
   setWeeklyReportPrintId: (id: string | null) => void;
   setReportOpen: (open: boolean) => void;
   setInspectionReportOpen: (open: boolean) => void;
@@ -207,6 +210,7 @@ export const useUiStore = create<UiState>((set) => ({
     typeof window !== 'undefined' ? window.localStorage : null
   ),
   dailyLogPrintId: null,
+  pendingEditDailyLogId: null,
   weeklyReportPrintId: null,
   reportOpen: false,
   inspectionReportOpen: false,
@@ -242,11 +246,12 @@ export const useUiStore = create<UiState>((set) => ({
         let hasPriorEntry = false;
 
         if (isIndexedDbAvailable()) {
-          const [completed, workspace] = await Promise.all([
+          const [completed, workspace, workspaceIndex] = await Promise.all([
             idbGet<string>(FIRST_LAUNCH_COMPLETED_KEY),
             idbGet<unknown>(WORKSPACE_STORAGE_KEY),
+            idbGet<unknown>(WORKSPACE_INDEX_STORAGE_KEY),
           ]);
-          if (completed || workspace) {
+          if (completed || workspace || workspaceIndex) {
             hasPriorEntry = true;
           }
         }
@@ -290,6 +295,7 @@ export const useUiStore = create<UiState>((set) => ({
     set({ projectBrowserOpen: open });
   },
   setDailyLogPrintId: (id) => set({ dailyLogPrintId: id }),
+  setPendingEditDailyLogId: (id) => set({ pendingEditDailyLogId: id }),
   setWeeklyReportPrintId: (id) => set({ weeklyReportPrintId: id }),
   setReportOpen: (open) => set({ reportOpen: open }),
   setInspectionReportOpen: (open) => set({ inspectionReportOpen: open }),

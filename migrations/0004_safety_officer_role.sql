@@ -2,6 +2,12 @@
 
 PRAGMA defer_foreign_keys = ON;
 
+CREATE TABLE _bak_admin_sessions_v4 AS
+SELECT token_hash, user_id, expires_at, created_at FROM admin_sessions;
+
+CREATE TABLE _bak_admin_user_projects_v4 AS
+SELECT user_id, project_id FROM admin_user_projects;
+
 CREATE TABLE admin_users_v4 (
   id TEXT PRIMARY KEY,
   username TEXT NOT NULL UNIQUE,
@@ -27,3 +33,12 @@ ALTER TABLE admin_users_v4 RENAME TO admin_users;
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_admin_username_unique
   ON admin_users (LOWER(username));
+
+INSERT OR IGNORE INTO admin_sessions (token_hash, user_id, expires_at, created_at)
+SELECT token_hash, user_id, expires_at, created_at FROM _bak_admin_sessions_v4;
+
+INSERT OR IGNORE INTO admin_user_projects (user_id, project_id)
+SELECT user_id, project_id FROM _bak_admin_user_projects_v4;
+
+DROP TABLE _bak_admin_sessions_v4;
+DROP TABLE _bak_admin_user_projects_v4;

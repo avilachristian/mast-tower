@@ -6,6 +6,7 @@ import {
   lazyWithRecovery,
 } from '@/shared/pwa/bundleRecovery';
 import { useAuthStore } from '@/shared/state/authStore';
+import { useFeedbackStore } from '@/shared/state/feedbackStore';
 import {
   useProjectStore,
   clearOwnerWorkspaceMemory,
@@ -15,7 +16,6 @@ import { AppDialogModal } from '@/widgets/common/AppDialogModal';
 import { AppErrorBoundary } from '@/widgets/common/AppErrorBoundary';
 import { ToastBanner } from '@/widgets/common/ToastBanner';
 
-const OWNER_HYDRATION_TIMEOUT_MS = 3000;
 const STUCK_SPINNER_HINT_DELAY_MS = 8000;
 
 const ClientShowcaseView = lazyWithRecovery(() =>
@@ -48,21 +48,17 @@ function OwnerWorkspace() {
   const [ready, setReady] = useState(false);
   useEffect(() => {
     let live = true;
-    const timeoutId = window.setTimeout(() => {
-      if (live) setReady(true);
-    }, OWNER_HYDRATION_TIMEOUT_MS);
 
     void useProjectStore
       .getState()
       .hydrateFromStorage()
       .catch(() => undefined)
       .finally(() => {
-        window.clearTimeout(timeoutId);
         if (live) setReady(true);
       });
     return () => {
       live = false;
-      window.clearTimeout(timeoutId);
+      useFeedbackStore.getState().clearAllFeedback();
       clearOwnerWorkspaceMemory();
       clearOwnerSyncMemory();
     };
@@ -141,6 +137,10 @@ export function App() {
     };
   }, [route.kind, adminUiStyle]);
 
+  useEffect(() => {
+    useFeedbackStore.getState().clearAllFeedback();
+  }, [route.kind, authStatus, user?.id]);
+
   const showAdminBottomNav =
     route.kind === 'admin' &&
     authStatus === 'authenticated' &&
@@ -173,7 +173,7 @@ export function App() {
           ) : user?.role === 'safety_officer' ? (
             <SafetyOfficerWorkspace key={user.id} />
           ) : (
-            <StaffWorkspace key={JSON.stringify(user)} />
+            <StaffWorkspace key={user?.id ?? 'staff'} />
           )}
         </Suspense>
       )}

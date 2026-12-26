@@ -152,11 +152,13 @@ export function HaulerPayrollPanel({
         periodBounds.endDate,
         periodType,
         rateConfig,
-        haulerDeductionMap
+        haulerDeductionMap,
+        project.haulerPayrollHistory
       ),
     [
       project.haulingLogs,
       project.haulerPayouts,
+      project.haulerPayrollHistory,
       roster,
       periodBounds.startDate,
       periodBounds.endDate,
@@ -168,6 +170,15 @@ export function HaulerPayrollPanel({
 
   const periodKey = `${periodType}:${periodBounds.startDate}:${periodBounds.endDate}`;
   const lastInitPeriodKeyRef = useRef<string>('');
+
+  useEffect(() => {
+    setPayoutOverrides({});
+  }, [
+    periodKey,
+    project.haulingLogs,
+    project.haulerPayouts,
+    project.haulerPayrollHistory,
+  ]);
 
   useEffect(() => {
     const periodChanged = lastInitPeriodKeyRef.current !== periodKey;
@@ -292,9 +303,9 @@ export function HaulerPayrollPanel({
     }
     createHaulerPayrollSnapshot(draft);
     setPayrollNotes('');
+    setPayoutOverrides({});
     if (status === 'paid') {
       setDeductionsByHauler({});
-      setPayoutOverrides({});
     }
     pushToast({
       tone: 'success',
@@ -396,6 +407,7 @@ export function HaulerPayrollPanel({
   };
 
   const handleDeleteDirectPayout = async (p: HaulerPayoutRecord) => {
+    if (p.payrollSnapshotId) return;
     const label = p.kind === 'deduction' ? 'Deduction / Cash Advance' : 'Payout';
     const ok = await requestConfirm({
       tone: 'danger',
@@ -564,8 +576,7 @@ export function HaulerPayrollPanel({
                   100,
                   rateConfig.creditBlockKg > 0
                     ? Math.round(
-                        (row.currentOverallExcessKg / rateConfig.creditBlockKg) *
-                          100
+                        (row.endingExcessKg / rateConfig.creditBlockKg) * 100
                       )
                     : 0
                 );
@@ -1161,14 +1172,20 @@ export function HaulerPayrollPanel({
                     >
                       {isDeduction ? '-' : ''}₱{p.amountPhp.toLocaleString()}
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteDirectPayout(p)}
-                      aria-label={`Delete entry for ${p.haulerName}`}
-                      className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {p.payrollSnapshotId ? (
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-500">
+                        Linked payroll
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteDirectPayout(p)}
+                        aria-label={`Delete entry for ${p.haulerName}`}
+                        className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               );

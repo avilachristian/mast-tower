@@ -1,6 +1,12 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertOctagon, Download, RefreshCw, RotateCcw } from 'lucide-react';
-import { idbGet, WORKSPACE_STORAGE_KEY } from '@/shared/storage/indexedDb';
+import {
+  getProjectStorageKey,
+  idbGet,
+  WORKSPACE_INDEX_STORAGE_KEY,
+  WORKSPACE_STORAGE_KEY,
+} from '@/shared/storage/indexedDb';
+import { useProjectStore } from '@/shared/state/projectStore';
 import { todayLocalIso } from '@/shared/lib/dateUtils';
 import {
   attemptAutoBundleRecovery,
@@ -59,8 +65,33 @@ export class AppErrorBoundary extends Component<Props, State> {
   private handleExportBackup = async () => {
     this.setState({ exporting: true, exportError: null });
     try {
-      const rawData = await idbGet(WORKSPACE_STORAGE_KEY);
-      const jsonStr = JSON.stringify(rawData ?? {}, null, 2);
+      const index = (await idbGet(WORKSPACE_INDEX_STORAGE_KEY)) as
+        | { activeProjectId?: string; projectIds?: string[]; version?: number }
+        | null;
+      let backupPayload: unknown = null;
+      if (index && Array.isArray(index.projectIds) && index.projectIds.length > 0) {
+        const projects = (
+          await Promise.all(index.projectIds.map((id) => idbGet(getProjectStorageKey(id))))
+        ).filter(Boolean);
+        backupPayload = {
+          version: index.version ?? 2,
+          activeProjectId: index.activeProjectId ?? null,
+          projects,
+        };
+      } else {
+        const legacyRaw = await idbGet(WORKSPACE_STORAGE_KEY);
+        if (legacyRaw) {
+          backupPayload = legacyRaw;
+        } else {
+          const store = useProjectStore.getState();
+          backupPayload = {
+            version: 2,
+            activeProjectId: store.activeProjectId,
+            projects: store.projects,
+          };
+        }
+      }
+      const jsonStr = JSON.stringify(backupPayload ?? {}, null, 2);
       const blob = new Blob([jsonStr], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');

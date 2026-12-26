@@ -232,7 +232,9 @@ export function OverallProjectStatusSheet({
               <tbody className="divide-y divide-slate-300 text-[11px]">
                 {foundationRows.map((row) => {
                   const dateDisplay = row.completedDate
-                    ? `Done: ${formatDateWithWeekday(row.completedDate)}`
+                    ? row.pourDate
+                      ? `Done: ${formatDateWithWeekday(row.completedDate)} · Pour: ${formatDateWithWeekday(row.pourDate)}`
+                      : `Done: ${formatDateWithWeekday(row.completedDate)}`
                     : row.pourDate
                       ? `Pour: ${formatDateWithWeekday(row.pourDate)}`
                       : '—';
@@ -284,7 +286,7 @@ export function OverallProjectStatusSheet({
                       </td>
                       {!clientSafe && (
                         <td className="px-2 py-1.5 text-[10.5px] text-slate-700">
-                          {row.notes.trim() || '—'}
+                          {(row.notes ?? '').trim() || '—'}
                         </td>
                       )}
                     </tr>

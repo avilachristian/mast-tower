@@ -8,6 +8,8 @@ import {
 import type { MastProjectState } from '@/entities/project/types';
 import {
   PrintModalHeader,
+  releaseReportModalBodyClass,
+  retainReportModalBodyClass,
   usePrintPageSetup,
 } from '@/widgets/report/PrintPageControls';
 import { ReportSignoffOverrideProvider } from '@/widgets/report/ReportSignoffOverrideContext';
@@ -31,20 +33,26 @@ export function SafetyReportPrintModal({
   const sheetRef = useRef<HTMLDivElement>(null);
   const [includePhotos, setIncludePhotos] = useState(true);
 
+  const targetId = target?.report.id ?? null;
+  const targetKind = target?.kind ?? null;
+  const targetShowPhotos = target?.report.showPhotosOnPrint !== false;
+
   useEffect(() => {
-    if (!target) return;
-    setIncludePhotos(target.report.showPhotosOnPrint !== false);
-  }, [target, open]);
+    if (!open || !targetId) return;
+    setIncludePhotos(targetShowPhotos);
+    // Intentionally depend only on report identity + modal open so background sync preserves user toggle
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetKind, targetId, open]);
 
   useEffect(() => {
     if (!open) return;
-    document.body.classList.add('report-modal-open');
+    retainReportModalBodyClass();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.classList.remove('report-modal-open');
+      releaseReportModalBodyClass();
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [open, onClose]);

@@ -15,6 +15,8 @@ import type {
 import { DailyLogPrintSheet } from '@/widgets/daily-logs/DailyLogPrintSheet';
 import {
   PrintModalHeader,
+  releaseReportModalBodyClass,
+  retainReportModalBodyClass,
   usePrintPageSetup,
 } from '@/widgets/report/PrintPageControls';
 
@@ -32,7 +34,7 @@ function resolveDailyHighlightProjectType(
   const workedIds = highlight.foundationsWorked ?? [];
   const hasMastIds = workedIds.some((id) => /^(S|L)\d+$/i.test(id));
   const hasFoundationIds = workedIds.some((id) =>
-    /^(PF-0|GA|(?:I|II|III)-\d+)$/i.test(id)
+    /^(PF-0|GA|(?:I|II|III)-[A-Z0-9]+)$/i.test(id)
   );
   return hasMastIds || (!hasFoundationIds && dto.projectType === 'vertical_mast')
     ? 'vertical_mast'
@@ -76,7 +78,7 @@ export function clientHighlightToDailyLogEntry(
     weatherNotes: highlight.weatherNotes,
     preparedBy: highlight.preparedBy,
     safetyOfficer: highlight.safetyOfficer?.trim() || undefined,
-    activitiesSummary: highlight.activitiesSummary,
+    activitiesSummary: highlight.activitiesSummary ?? '',
     activities: highlight.activities ? [...highlight.activities] : undefined,
     foundationsWorked: [...(highlight.foundationsWorked ?? [])],
     workers,
@@ -162,15 +164,20 @@ export function ClientDailyLogPrintModal({
     });
   }, [open, initialHighlightId, highlights]);
 
+  const copiedTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
     if (!open) return;
-    document.body.classList.add('report-modal-open');
+    retainReportModalBodyClass();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.classList.remove('report-modal-open');
+      releaseReportModalBodyClass();
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [open, onClose]);
@@ -208,7 +215,10 @@ export function ClientDailyLogPrintModal({
       const text = formatDailyLogPlainText(dailyLog, dailyRenderProject);
       await navigator.clipboard.writeText(text);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => setCopied(false), 1800);
     } catch {
       // Fallback if clipboard API unavailable
     }

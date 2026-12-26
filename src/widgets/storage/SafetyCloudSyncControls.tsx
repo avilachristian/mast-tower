@@ -292,7 +292,8 @@ export function SafetyCloudSyncControls() {
             )}
 
             {(totalUnsyncedProjects > 1 ||
-              (totalUnsyncedProjects >= 1 && pendingDeleteIds.length > 0)) && (
+              (totalUnsyncedProjects === 1 && !activeNeedsSync) ||
+              pendingDeleteIds.length > 0) && (
               <button
                 type="button"
                 disabled={isSyncing || isOffline}

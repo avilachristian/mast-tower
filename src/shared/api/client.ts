@@ -105,6 +105,13 @@ export async function requestJson<T>(
     });
     text = await res.text();
   } catch (err) {
+    if (requestEpoch !== currentSessionEpoch()) {
+      throw new ApiError(
+        409,
+        'SESSION_CHANGED',
+        'The signed-in account changed. Please retry in the current session.'
+      );
+    }
     if (timedOut) {
       throw new ApiError(
         408,

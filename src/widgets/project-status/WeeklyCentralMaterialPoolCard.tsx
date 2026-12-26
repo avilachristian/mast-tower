@@ -1,9 +1,61 @@
+import { useEffect, useState } from 'react';
 import { FileDown, Plus, Trash2, Warehouse } from 'lucide-react';
 import type { WeeklyReportCentralMaterialPoolItem } from '@/entities/project/types';
 import {
   countUniqueWeeklyMaterials,
   type CentralMaterialPoolBalance,
 } from '@/entities/project/weeklyReport';
+
+function PoolQtyInput({
+  value,
+  onCommit,
+  ariaLabel,
+  className,
+}: {
+  value: number;
+  onCommit: (next: number) => void;
+  ariaLabel?: string;
+  className: string;
+}) {
+  const [focused, setFocused] = useState(false);
+  const [raw, setRaw] = useState(() => String(value));
+
+  useEffect(() => {
+    if (!focused) {
+      setRaw(String(value));
+    }
+  }, [value, focused]);
+
+  return (
+    <input
+      type="number"
+      min={0}
+      step="any"
+      aria-label={ariaLabel}
+      value={raw}
+      onFocus={() => setFocused(true)}
+      onChange={(e) => {
+        const next = e.target.value;
+        setRaw(next);
+        if (next.trim() === '') {
+          onCommit(0);
+          return;
+        }
+        if (next.endsWith('.')) return;
+        const n = Number(next);
+        if (Number.isFinite(n)) onCommit(Math.max(0, n));
+      }}
+      onBlur={() => {
+        setFocused(false);
+        const n = Number(raw);
+        const clean = raw.trim() !== '' && Number.isFinite(n) ? Math.max(0, n) : 0;
+        onCommit(clean);
+        setRaw(String(clean));
+      }}
+      className={className}
+    />
+  );
+}
 
 interface WeeklyCentralMaterialPoolCardProps {
   pool: readonly WeeklyReportCentralMaterialPoolItem[];
@@ -195,18 +247,10 @@ export function WeeklyCentralMaterialPoolCard({
                       <span className="text-[10px] font-bold uppercase text-slate-500">
                         Stockyard
                       </span>
-                      <input
-                        type="number"
-                        min={0}
-                        step="any"
+                      <PoolQtyInput
                         value={item.stockyardQty}
-                        onChange={(e) =>
-                          onUpdatePoolItem(item.id, {
-                            stockyardQty: Math.max(
-                              0,
-                              Number(e.target.value) || 0
-                            ),
-                          })
+                        onCommit={(next) =>
+                          onUpdatePoolItem(item.id, { stockyardQty: next })
                         }
                         className="w-full h-8 rounded-md border border-slate-300 bg-white px-2 text-xs text-right tabular-nums"
                       />
@@ -215,15 +259,10 @@ export function WeeklyCentralMaterialPoolCard({
                       <span className="text-[10px] font-bold uppercase text-sky-700">
                         On-Site Pool
                       </span>
-                      <input
-                        type="number"
-                        min={0}
-                        step="any"
+                      <PoolQtyInput
                         value={item.siteQty}
-                        onChange={(e) =>
-                          onUpdatePoolItem(item.id, {
-                            siteQty: Math.max(0, Number(e.target.value) || 0),
-                          })
+                        onCommit={(next) =>
+                          onUpdatePoolItem(item.id, { siteQty: next })
                         }
                         className="w-full h-8 rounded-md border border-sky-300 bg-sky-50/40 px-2 text-xs font-bold text-sky-900 text-right tabular-nums"
                       />
@@ -310,34 +349,21 @@ export function WeeklyCentralMaterialPoolCard({
                         />
                       </td>
                       <td className="px-1.5 py-1.5">
-                        <input
-                          type="number"
-                          min={0}
-                          step="any"
-                          aria-label={`Central stockyard quantity ${idx + 1}`}
+                        <PoolQtyInput
+                          ariaLabel={`Central stockyard quantity ${idx + 1}`}
                           value={item.stockyardQty}
-                          onChange={(e) =>
-                            onUpdatePoolItem(item.id, {
-                              stockyardQty: Math.max(
-                                0,
-                                Number(e.target.value) || 0
-                              ),
-                            })
+                          onCommit={(next) =>
+                            onUpdatePoolItem(item.id, { stockyardQty: next })
                           }
                           className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-xs text-right text-slate-800 tabular-nums focus:border-sky-500 focus:outline-none"
                         />
                       </td>
                       <td className="px-1.5 py-1.5">
-                        <input
-                          type="number"
-                          min={0}
-                          step="any"
-                          aria-label={`Central total on-site quantity ${idx + 1}`}
+                        <PoolQtyInput
+                          ariaLabel={`Central total on-site quantity ${idx + 1}`}
                           value={item.siteQty}
-                          onChange={(e) =>
-                            onUpdatePoolItem(item.id, {
-                              siteQty: Math.max(0, Number(e.target.value) || 0),
-                            })
+                          onCommit={(next) =>
+                            onUpdatePoolItem(item.id, { siteQty: next })
                           }
                           className="w-full rounded-md border border-sky-300 bg-sky-50/40 px-2 py-1.5 text-xs text-right font-bold text-sky-900 tabular-nums focus:border-sky-500 focus:outline-none"
                         />

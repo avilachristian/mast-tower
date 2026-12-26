@@ -4,7 +4,9 @@ export type PhotoSourceKind =
   | 'daily_log'
   | 'weekly_report'
   | 'foundation_inspection'
-  | 'vertical_mast_inspection';
+  | 'vertical_mast_inspection'
+  | 'safety_report'
+  | 'site_survey';
 
 export interface GalleryPhotoItem {
   id: string;
@@ -41,6 +43,7 @@ export function isPhotoCloudUploaded(url?: string): boolean {
   return (
     url.startsWith('https://') ||
     url.startsWith('http://') ||
+    url.startsWith('/api/images/') ||
     url.startsWith('/api/uploads/') ||
     url.startsWith('/uploads/')
   );
@@ -160,6 +163,35 @@ export function collectAllProjectPhotos(project: MastProjectState): GalleryPhoto
     }
   }
 
+  // 3b. Vertical Mast Guy-Layer Inspection Photos
+  if (project.verticalMast?.guyLayers) {
+    for (const layer of project.verticalMast.guyLayers) {
+      if (!layer.inspectionChecklist) continue;
+      for (const [key, entry] of Object.entries(layer.inspectionChecklist)) {
+        if (!entry?.photoDataUrl) continue;
+
+        const isCloud = isPhotoCloudUploaded(entry.photoDataUrl);
+        const isStaged = isPhotoStagedOffline(entry.photoDataUrl);
+        const bytes = estimatePhotoSizeBytes(entry.photoDataUrl);
+
+        photos.push({
+          id: `guy-insp-${layer.id}-${key}`,
+          source: 'vertical_mast_inspection',
+          sourceLabel: `Guy Layer ${layer.id} (${layer.elevationM}m)`,
+          photoDataUrl: entry.photoDataUrl,
+          photoName: entry.photoName,
+          description: entry.description || `Guy Layer Inspection: ${key}`,
+          remarks: entry.remarks,
+          date: layer.verifiedDate || layer.installedDate,
+          isCloudUploaded: isCloud,
+          isStagedOffline: isStaged,
+          sizeBytes: bytes,
+          sizeFormatted: formatBytes(bytes),
+        });
+      }
+    }
+  }
+
   // 4. Weekly Progress Report Documentation Photos
   for (const report of project.weeklyReports ?? []) {
     for (let i = 0; i < (report.documentationItems ?? []).length; i++) {
@@ -180,6 +212,106 @@ export function collectAllProjectPhotos(project: MastProjectState): GalleryPhoto
         remarks: doc.remarks,
         date: doc.date || report.weekEndDate,
         foundationId: doc.location || undefined,
+        isCloudUploaded: isCloud,
+        isStagedOffline: isStaged,
+        sizeBytes: bytes,
+        sizeFormatted: formatBytes(bytes),
+      });
+    }
+  }
+
+  // 5. Safety Officer Report Photos
+  const safetyGroups: Array<{
+    label: string;
+    reports: Array<{ id: string; title?: string; photos?: Array<{ id: string; photoDataUrl?: string; photoName?: string; caption?: string; remarks?: string; takenAt?: string }> }> | undefined;
+  }> = [
+    { label: 'HIRAC', reports: project.safetyData?.hiracReports },
+    { label: 'SHES', reports: project.safetyData?.shesReports },
+    { label: 'Toolbox', reports: project.safetyData?.toolboxReports },
+    { label: 'Incident', reports: project.safetyData?.incidentReports },
+  ];
+  for (const grp of safetyGroups) {
+    for (const rpt of grp.reports ?? []) {
+      for (let i = 0; i < (rpt.photos ?? []).length; i++) {
+        const photo = rpt.photos![i];
+        if (!photo.photoDataUrl) continue;
+        const isCloud = isPhotoCloudUploaded(photo.photoDataUrl);
+        const isStaged = isPhotoStagedOffline(photo.photoDataUrl);
+        const bytes = estimatePhotoSizeBytes(photo.photoDataUrl);
+        photos.push({
+          id: photo.id || `safety-${grp.label}-${rpt.id}-${i}`,
+          source: 'safety_report',
+          sourceLabel: `${grp.label}: ${rpt.title || rpt.id}`,
+          photoDataUrl: photo.photoDataUrl,
+          photoName: photo.photoName,
+          description: photo.caption || `${grp.label} Safety Photo`,
+          remarks: photo.remarks,
+          date: photo.takenAt,
+          isCloudUploaded: isCloud,
+          isStagedOffline: isStaged,
+          sizeBytes: bytes,
+          sizeFormatted: formatBytes(bytes),
+        });
+      }
+    }
+  }
+
+  // 6. Site Survey Photos & Sketch
+  for (const rpt of project.siteSurveyData?.reports ?? []) {
+    if (rpt.siteSketchDataUrl) {
+      const isCloud = isPhotoCloudUploaded(rpt.siteSketchDataUrl);
+      const isStaged = isPhotoStagedOffline(rpt.siteSketchDataUrl);
+      const bytes = estimatePhotoSizeBytes(rpt.siteSketchDataUrl);
+      photos.push({
+        id: `survey-sketch-${rpt.id}`,
+        source: 'site_survey',
+        sourceLabel: `Site Survey ${rpt.reportNo || rpt.id}`,
+        photoDataUrl: rpt.siteSketchDataUrl,
+        photoName: rpt.siteSketchName,
+        description: rpt.siteSketchCaption || 'Site Layout Sketch',
+        date: rpt.surveyDate,
+        isCloudUploaded: isCloud,
+        isStagedOffline: isStaged,
+        sizeBytes: bytes,
+        sizeFormatted: formatBytes(bytes),
+      });
+    }
+    for (let i = 0; i < (rpt.hazards ?? []).length; i++) {
+      const hz = rpt.hazards[i];
+      if (!hz.photoDataUrl) continue;
+      const isCloud = isPhotoCloudUploaded(hz.photoDataUrl);
+      const isStaged = isPhotoStagedOffline(hz.photoDataUrl);
+      const bytes = estimatePhotoSizeBytes(hz.photoDataUrl);
+      photos.push({
+        id: hz.id || `survey-hz-${rpt.id}-${i}`,
+        source: 'site_survey',
+        sourceLabel: `Survey Hazard (${rpt.reportNo || rpt.id})`,
+        photoDataUrl: hz.photoDataUrl,
+        photoName: hz.photoName,
+        description: hz.hazardTitle || 'Survey Hazard Photo',
+        remarks: hz.remarks,
+        date: rpt.surveyDate,
+        isCloudUploaded: isCloud,
+        isStagedOffline: isStaged,
+        sizeBytes: bytes,
+        sizeFormatted: formatBytes(bytes),
+      });
+    }
+    for (let i = 0; i < (rpt.photos ?? []).length; i++) {
+      const photo = rpt.photos[i];
+      if (!photo.photoDataUrl) continue;
+      const isCloud = isPhotoCloudUploaded(photo.photoDataUrl);
+      const isStaged = isPhotoStagedOffline(photo.photoDataUrl);
+      const bytes = estimatePhotoSizeBytes(photo.photoDataUrl);
+      photos.push({
+        id: photo.id || `survey-photo-${rpt.id}-${i}`,
+        source: 'site_survey',
+        sourceLabel: `Site Survey (${rpt.reportNo || rpt.id})`,
+        photoDataUrl: photo.photoDataUrl,
+        photoName: photo.photoName,
+        description: photo.caption || 'Site Survey Photo',
+        remarks: photo.remarks || photo.areaViewpoint,
+        date: photo.date || rpt.surveyDate,
         isCloudUploaded: isCloud,
         isStagedOffline: isStaged,
         sizeBytes: bytes,

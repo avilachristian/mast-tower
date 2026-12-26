@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -27,9 +27,29 @@ export function ConflictDiffModal({
   onKeepLocal,
   onClose,
 }: ConflictDiffModalProps) {
+  const [busy, setBusy] = useState(false);
+
   const diffReport = useMemo(() => {
     return computeProjectConflictDiff(localRecord, cloudRecord);
   }, [localRecord, cloudRecord]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [busy, onClose]);
+
+  const handleResolve = async (fn: () => void | Promise<void>) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fn();
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const projectName =
     localRecord.state.reportDetails?.projectName?.trim() ||
@@ -39,7 +59,9 @@ export function ConflictDiffModal({
   return createPortal(
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-3 sm:p-6 backdrop-blur-xs overflow-y-auto"
-      onClick={onClose}
+      onClick={() => {
+        if (!busy) onClose();
+      }}
     >
       <div
         className="relative w-full max-w-4xl bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[92vh] flex flex-col"
@@ -169,8 +191,9 @@ export function ConflictDiffModal({
         <div className="border-t border-slate-200 bg-slate-50 p-4 sm:px-6 flex flex-wrap items-center justify-between gap-3 text-xs">
           <button
             type="button"
+            disabled={busy}
             onClick={onClose}
-            className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold cursor-pointer"
+            className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-semibold cursor-pointer disabled:opacity-50"
           >
             Decide Later
           </button>
@@ -178,16 +201,18 @@ export function ConflictDiffModal({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={onUseCloud}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-800 font-bold cursor-pointer transition shadow-2xs"
+              disabled={busy}
+              onClick={() => void handleResolve(onUseCloud)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-sky-300 bg-sky-50 hover:bg-sky-100 text-sky-800 font-bold cursor-pointer transition shadow-2xs disabled:opacity-50"
             >
               <Cloud className="w-3.5 h-3.5 text-sky-600" />
               <span>Use Cloud Copy</span>
             </button>
             <button
               type="button"
-              onClick={onKeepLocal}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer transition shadow-2xs"
+              disabled={busy}
+              onClick={() => void handleResolve(onKeepLocal)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer transition shadow-2xs disabled:opacity-50"
             >
               <HardDrive className="w-3.5 h-3.5" />
               <span>Keep My Local Copy (Overwrite Cloud)</span>

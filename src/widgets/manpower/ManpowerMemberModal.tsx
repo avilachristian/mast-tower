@@ -11,6 +11,7 @@ import type {
   ManpowerMember,
   WorkerRole,
 } from '@/entities/project/types';
+import { useFeedbackStore } from '@/shared/state/feedbackStore';
 import { useProjectStore } from '@/shared/state/projectStore';
 
 interface ManpowerMemberModalProps {
@@ -34,6 +35,7 @@ export function ManpowerMemberModal({
   const ratePerBlockPhp = useProjectStore(
     (s) => s.project.haulingRateConfig?.ratePerBlockPhp
   );
+  const existingRoster = useProjectStore((s) => s.project.manpowerRoster);
   const rateConfig = resolveHaulingRateConfig({
     creditBlockKg,
     ratePerBlockPhp,
@@ -113,6 +115,22 @@ export function ManpowerMemberModal({
     if (!trimmedName) return;
     const finalCat: ManpowerCategory =
       position === 'Horse Hauler' ? 'hauler' : category;
+    const trimmedKey = trimmedName.toLowerCase();
+    if (
+      finalCat === 'hauler' &&
+      (existingRoster ?? []).some(
+        (m) =>
+          m.id !== editingMember?.id &&
+          m.category === 'hauler' &&
+          m.name.trim().toLowerCase() === trimmedKey
+      )
+    ) {
+      useFeedbackStore.getState().pushToast({
+        tone: 'warning',
+        message: `A hauler named "${trimmedName}" already exists. Use a distinct hauler name.`,
+      });
+      return;
+    }
     onSave(
       {
         name: trimmedName,

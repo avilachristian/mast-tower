@@ -202,7 +202,10 @@ export function getValidShesWairRows(rows: ShesWairRow[] | undefined): ShesWairR
       incidentNo.length > 0 ||
       row.involvedPerson.trim().length > 0 ||
       row.natureOfInjury.trim().length > 0 ||
-      row.rootCause.trim().length > 0;
+      row.rootCause.trim().length > 0 ||
+      (row.classification !== 'Nil / Zero Incident' &&
+        (row.dateTime.trim().length > 0 ||
+          row.doleErsStatus !== 'Not Applicable'));
     return hasContent;
   });
 }
@@ -252,10 +255,11 @@ export function computeShesSummary(report: ShesReportEntry): ShesSummaryMetrics 
     (sum, row) => sum + Math.max(0, Number(row.totalInspected) || 0),
     0
   );
-  const totalPpeGood = validPpe.reduce(
-    (sum, row) => sum + Math.max(0, Number(row.goodCount) || 0),
-    0
-  );
+  const totalPpeGood = validPpe.reduce((sum, row) => {
+    const inspected = Math.max(0, Number(row.totalInspected) || 0);
+    const good = Math.max(0, Math.min(inspected, Number(row.goodCount) || 0));
+    return sum + good;
+  }, 0);
   const totalPpeDamaged = validPpe.reduce(
     (sum, row) => sum + Math.max(0, Number(row.damagedCount) || 0),
     0

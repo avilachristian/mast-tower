@@ -291,11 +291,13 @@ export function compositeWebglSnapshotWithLegend(
 
   const laidOutColumns: Array<{
     x: number;
+    rowIndex: number;
     groupTitle: string;
     rows: Array<Array<{ color: string; label: string; width: number }>>;
+    height: number;
   }> = [];
 
-  let maxColHeight = 0;
+  const rowHeights: number[] = [];
   legendGroups.forEach((group, gIdx) => {
     tempCtx.font = itemFont;
     const rows: Array<Array<{ color: string; label: string; width: number }>> = [[]];
@@ -312,16 +314,24 @@ export function compositeWebglSnapshotWithLegend(
       rowX += itemW + gap;
     }
     const groupH = Math.round(18 * scaleFactor) + rows.length * lineH;
-    maxColHeight = Math.max(maxColHeight, groupH);
+    const colIndex = gIdx % cols;
+    const rowIndex = Math.floor(gIdx / cols);
+    rowHeights[rowIndex] = Math.max(rowHeights[rowIndex] ?? 0, groupH);
     laidOutColumns.push({
-      x: padX + gIdx * (colW + colGap),
+      x: padX + colIndex * (colW + colGap),
+      rowIndex,
       groupTitle: group.title.toUpperCase(),
       rows,
+      height: groupH,
     });
   });
 
+  const rowGap = Math.round(10 * scaleFactor);
+  const totalGridH =
+    rowHeights.reduce((sum, rh) => sum + rh, 0) +
+    Math.max(0, rowHeights.length - 1) * rowGap;
   const headerBarH = headerLabel ? Math.round(24 * scaleFactor) : 0;
-  const footerH = padY * 2 + headerBarH + maxColHeight;
+  const footerH = padY * 2 + headerBarH + totalGridH;
 
   offscreen.width = w;
   offscreen.height = h + footerH;
@@ -349,8 +359,15 @@ export function compositeWebglSnapshotWithLegend(
     cursorY += headerBarH;
   }
 
+  const rowStartYs: number[] = [];
+  let accY = cursorY;
+  for (let r = 0; r < rowHeights.length; r++) {
+    rowStartYs[r] = accY;
+    accY += rowHeights[r] + rowGap;
+  }
+
   for (const col of laidOutColumns) {
-    let y = cursorY;
+    let y = rowStartYs[col.rowIndex] ?? cursorY;
     ctx.font = titleFont;
     ctx.fillStyle = '#64748b';
     ctx.textBaseline = 'top';

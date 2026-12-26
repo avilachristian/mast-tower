@@ -20,16 +20,34 @@ export function createDefaultReportLogos(): ReportLogosMap {
   };
 }
 
+function normalizeDefaultLogoItem(
+  slot: ReportLogoSlot,
+  item: ReportLogoItem | undefined
+): ReportLogoItem {
+  if (item === undefined) {
+    return { ...DEFAULT_REPORT_LOGOS[slot] };
+  }
+  const url = item.dataUrl?.trim() ?? '';
+  const isLegacyBundledDefault =
+    /^\/(?:assets|src\/assets\/defaults)\/(?:GSL|PGPC|GEDI)(?:%20|\s)Logo/i.test(
+      url
+    );
+  if (isLegacyBundledDefault) {
+    return { ...item, dataUrl: DEFAULT_REPORT_LOGOS[slot].dataUrl };
+  }
+  return { ...item };
+}
+
 /**
  * Resolve letterhead logos with GSL (left), PGPC (center), and GEDI (right) defaults
  * whenever a slot is unset, while preserving explicitly cleared slots (`dataUrl: ''`)
- * and user-uploaded overrides.
+ * and user-uploaded overrides (and repairing stale hashed default asset URLs).
  */
 export function resolveReportLogos(logos?: ReportDetailsSpec['logos']): ReportLogosMap {
   return {
-    left: logos?.left !== undefined ? { ...logos.left } : { ...DEFAULT_REPORT_LOGOS.left },
-    center: logos?.center !== undefined ? { ...logos.center } : { ...DEFAULT_REPORT_LOGOS.center },
-    right: logos?.right !== undefined ? { ...logos.right } : { ...DEFAULT_REPORT_LOGOS.right },
+    left: normalizeDefaultLogoItem('left', logos?.left),
+    center: normalizeDefaultLogoItem('center', logos?.center),
+    right: normalizeDefaultLogoItem('right', logos?.right),
   };
 }
 

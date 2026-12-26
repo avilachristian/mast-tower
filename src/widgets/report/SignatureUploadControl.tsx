@@ -27,15 +27,16 @@ export function SignatureUploadControl({
   const activeUrl = value?.trim() || undefined;
   const fallbackUrl = !activeUrl ? inheritedValue?.trim() || undefined : undefined;
 
-  const handleSelectFile = async (file?: File | null) => {
-    if (!file) return;
+  const handleSelectFile = async (file?: File | null): Promise<boolean> => {
+    if (!file) return false;
     const uploaded = await uploadOrStageProjectImage({
       file,
       projectId: useProjectStore.getState().activeProjectId,
       category: 'signature',
     });
-    if (!uploaded) return;
+    if (!uploaded) return false;
     onChange(uploaded.url);
+    return true;
   };
 
   return (

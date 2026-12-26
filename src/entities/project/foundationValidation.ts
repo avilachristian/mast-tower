@@ -20,7 +20,16 @@ export function validateFoundationChecklistToggle(
 ): FoundationChecklistViolation | null {
   const steps = getFoundationChecklistSteps(foundation.type);
   const idx = steps.findIndex((s) => s.key === key);
-  if (idx === -1) return null;
+  if (idx === -1) {
+    return {
+      kind: 'checklist_order_forward',
+      title: 'Unsupported Checklist Step',
+      message: `Activity step "${String(key)}" is not part of the ${foundation.id} sequential checklist.`,
+      detail: 'Use one of the 8 sequential foundation construction checklist steps.',
+      foundationId: foundation.id,
+      requiredStepKey: steps[0].key,
+    };
+  }
 
   const targetStep = steps[idx];
   const nextVal = !Boolean(foundation.checklist[key]);

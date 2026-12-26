@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Copy, Plus, Trash2, Trees } from 'lucide-react';
 import type {
   FoundationRecord,
@@ -12,6 +12,58 @@ import {
   createEmptyWeeklyLogHaulingItem,
   formatMaterialDeliveryPct,
 } from '@/entities/project/weeklyReport';
+
+function LogQtyInput({
+  value,
+  onCommit,
+  ariaLabel,
+  className,
+}: {
+  value: number;
+  onCommit: (next: number) => void;
+  ariaLabel: string;
+  className: string;
+}) {
+  const [focused, setFocused] = useState(false);
+  const [raw, setRaw] = useState(() => (value ? String(value) : ''));
+
+  useEffect(() => {
+    if (!focused) {
+      setRaw(value ? String(value) : '');
+    }
+  }, [value, focused]);
+
+  return (
+    <input
+      type="number"
+      min={0}
+      step="any"
+      aria-label={ariaLabel}
+      value={raw}
+      onFocus={() => setFocused(true)}
+      onChange={(e) => {
+        const next = e.target.value;
+        setRaw(next);
+        if (next.trim() === '') {
+          onCommit(0);
+          return;
+        }
+        if (next.endsWith('.')) return;
+        const n = Number(next);
+        if (Number.isFinite(n)) onCommit(Math.max(0, n));
+      }}
+      onBlur={() => {
+        setFocused(false);
+        const n = Number(raw);
+        const clean = raw.trim() !== '' && Number.isFinite(n) ? Math.max(0, n) : 0;
+        onCommit(clean);
+        setRaw(clean ? String(clean) : '');
+      }}
+      placeholder="0"
+      className={className}
+    />
+  );
+}
 
 const LOG_AREA_PRESETS = [
   'Access Trail',
@@ -71,12 +123,6 @@ export function WeeklyLogHaulingEditor({
 
   const handleRemoveRow = (id: string) => {
     onChangeItems(items.filter((row) => row.id !== id));
-  };
-
-  const parseNonNegNumber = (raw: string): number => {
-    if (raw.trim() === '') return 0;
-    const n = Number(raw);
-    return Number.isFinite(n) ? Math.max(0, n) : 0;
   };
 
   const renderLocationOptions = (currentLocation?: string) => (
@@ -375,18 +421,14 @@ export function WeeklyLogHaulingEditor({
                         <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
                           Felled (Site)
                         </span>
-                        <input
-                          type="number"
-                          min={0}
-                          step="any"
-                          aria-label={`Log batch ${idx + 1} felled on site`}
-                          value={item.felledSiteQty || ''}
-                          onChange={(e) =>
+                        <LogQtyInput
+                          ariaLabel={`Log batch ${idx + 1} felled on site`}
+                          value={item.felledSiteQty}
+                          onCommit={(val) =>
                             handleUpdateRow(item.id, {
-                              felledSiteQty: parseNonNegNumber(e.target.value),
+                              felledSiteQty: val,
                             })
                           }
-                          placeholder="0"
                           className="w-full h-8 rounded-md border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-900 tabular-nums focus:border-emerald-600 focus:outline-none"
                         />
                       </label>
@@ -395,20 +437,14 @@ export function WeeklyLogHaulingEditor({
                         <span className="block text-[10px] font-bold uppercase tracking-wider text-emerald-700">
                           Hauled (Yard)
                         </span>
-                        <input
-                          type="number"
-                          min={0}
-                          step="any"
-                          aria-label={`Log batch ${idx + 1} hauled to stockyard`}
-                          value={item.hauledToStockyardQty || ''}
-                          onChange={(e) =>
+                        <LogQtyInput
+                          ariaLabel={`Log batch ${idx + 1} hauled to stockyard`}
+                          value={item.hauledToStockyardQty}
+                          onCommit={(val) =>
                             handleUpdateRow(item.id, {
-                              hauledToStockyardQty: parseNonNegNumber(
-                                e.target.value
-                              ),
+                              hauledToStockyardQty: val,
                             })
                           }
-                          placeholder="0"
                           className="w-full h-8 rounded-md border border-emerald-300 bg-white px-2 text-xs font-semibold text-emerald-900 tabular-nums focus:border-emerald-600 focus:outline-none"
                         />
                       </label>
@@ -547,38 +583,26 @@ export function WeeklyLogHaulingEditor({
                           </select>
                         </td>
                         <td className="py-1.5 px-1.5">
-                          <input
-                            type="number"
-                            min={0}
-                            step="any"
-                            aria-label={`Log batch ${idx + 1} felled on site`}
-                            value={item.felledSiteQty || ''}
-                            onChange={(e) =>
+                          <LogQtyInput
+                            ariaLabel={`Log batch ${idx + 1} felled on site`}
+                            value={item.felledSiteQty}
+                            onCommit={(val) =>
                               handleUpdateRow(item.id, {
-                                felledSiteQty: parseNonNegNumber(
-                                  e.target.value
-                                ),
+                                felledSiteQty: val,
                               })
                             }
-                            placeholder="0"
                             className="w-full h-8 rounded-md border border-slate-200 bg-white px-2 text-right text-xs font-semibold text-slate-900 tabular-nums focus:border-emerald-600 focus:outline-none"
                           />
                         </td>
                         <td className="py-1.5 px-1.5">
-                          <input
-                            type="number"
-                            min={0}
-                            step="any"
-                            aria-label={`Log batch ${idx + 1} hauled to stockyard`}
-                            value={item.hauledToStockyardQty || ''}
-                            onChange={(e) =>
+                          <LogQtyInput
+                            ariaLabel={`Log batch ${idx + 1} hauled to stockyard`}
+                            value={item.hauledToStockyardQty}
+                            onCommit={(val) =>
                               handleUpdateRow(item.id, {
-                                hauledToStockyardQty: parseNonNegNumber(
-                                  e.target.value
-                                ),
+                                hauledToStockyardQty: val,
                               })
                             }
-                            placeholder="0"
                             className="w-full h-8 rounded-md border border-emerald-200 bg-emerald-50/30 px-2 text-right text-xs font-bold text-emerald-900 tabular-nums focus:border-emerald-600 focus:outline-none"
                           />
                         </td>

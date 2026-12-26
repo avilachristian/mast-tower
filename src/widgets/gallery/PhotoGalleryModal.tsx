@@ -36,7 +36,7 @@ export function PhotoGalleryModal({
   const [statusFilter, setStatusFilter] = useState<'all' | 'staged' | 'cloud'>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | PhotoSourceKind>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [lightboxPhotoId, setLightboxPhotoId] = useState<string | null>(null);
 
   // Collect all photos from project
   const allPhotos = useMemo(() => {
@@ -48,17 +48,19 @@ export function PhotoGalleryModal({
     return computePhotoGalleryStats(allPhotos);
   }, [allPhotos]);
 
-  // Open initial photo if provided
+  // Open initial photo (without resetting when auto-sync refreshes allPhotos)
   useEffect(() => {
-    if (isOpen && initialPhotoId) {
-      const idx = allPhotos.findIndex((p) => p.id === initialPhotoId);
-      if (idx !== -1) {
-        setLightboxIndex(idx);
-      }
-    } else if (isOpen) {
-      setLightboxIndex(null);
+    if (!isOpen) {
+      setLightboxPhotoId(null);
+      return;
     }
-  }, [isOpen, initialPhotoId, allPhotos]);
+    if (initialPhotoId) {
+      setStatusFilter('all');
+      setSourceFilter('all');
+      setSearchQuery('');
+      setLightboxPhotoId(initialPhotoId);
+    }
+  }, [isOpen, initialPhotoId]);
 
   // Filtered photos
   const filteredPhotos = useMemo(() => {
@@ -77,35 +79,40 @@ export function PhotoGalleryModal({
     });
   }, [allPhotos, statusFilter, sourceFilter, searchQuery]);
 
+  const lightboxIndex = useMemo(() => {
+    if (!lightboxPhotoId) return -1;
+    return filteredPhotos.findIndex((p) => p.id === lightboxPhotoId);
+  }, [lightboxPhotoId, filteredPhotos]);
+
   // Keyboard navigation for lightbox
   useEffect(() => {
-    if (lightboxIndex === null) return;
+    if (lightboxIndex === -1) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        setLightboxIndex(null);
+        setLightboxPhotoId(null);
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
-        setLightboxIndex((prev) =>
-          prev !== null && prev > 0 ? prev - 1 : filteredPhotos.length - 1
-        );
+        if (filteredPhotos.length === 0) return;
+        const prevIdx = lightboxIndex > 0 ? lightboxIndex - 1 : filteredPhotos.length - 1;
+        setLightboxPhotoId(filteredPhotos[prevIdx]?.id ?? null);
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        setLightboxIndex((prev) =>
-          prev !== null && prev < filteredPhotos.length - 1 ? prev + 1 : 0
-        );
+        if (filteredPhotos.length === 0) return;
+        const nextIdx = lightboxIndex < filteredPhotos.length - 1 ? lightboxIndex + 1 : 0;
+        setLightboxPhotoId(filteredPhotos[nextIdx]?.id ?? null);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [lightboxIndex, filteredPhotos.length]);
+  }, [lightboxIndex, filteredPhotos]);
 
   if (!isOpen) return null;
 
   const activeLightboxPhoto =
-    lightboxIndex !== null ? filteredPhotos[lightboxIndex] : null;
+    lightboxIndex >= 0 ? filteredPhotos[lightboxIndex] : null;
 
   const handleDownloadPhoto = (photo: GalleryPhotoItem) => {
     const link = document.createElement('a');
@@ -312,11 +319,11 @@ export function PhotoGalleryModal({
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-              {filteredPhotos.map((photo, index) => {
+              {filteredPhotos.map((photo) => {
                 return (
                   <div
                     key={photo.id}
-                    onClick={() => setLightboxIndex(index)}
+                    onClick={() => setLightboxPhotoId(photo.id)}
                     className="group bg-white rounded-lg border border-slate-200 shadow-2xs hover:shadow-md hover:border-sky-300 transition-all flex flex-col overflow-hidden cursor-pointer"
                   >
                     {/* Thumbnail Image Container */}
@@ -402,14 +409,14 @@ export function PhotoGalleryModal({
           aria-label="Photo Viewer"
           className="fixed inset-0 z-60 bg-black/90 backdrop-blur-sm flex flex-col animate-in fade-in duration-100"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setLightboxIndex(null);
+            if (e.target === e.currentTarget) setLightboxPhotoId(null);
           }}
         >
           {/* Lightbox Header */}
           <div className="px-4 py-3 bg-black/50 text-white flex items-center justify-between shrink-0">
             <div className="flex items-center gap-3">
               <span className="text-xs font-mono text-slate-400">
-                {lightboxIndex! + 1} / {filteredPhotos.length}
+                {lightboxIndex + 1} / {filteredPhotos.length}
               </span>
               <h3 className="text-sm font-semibold text-white truncate max-w-md">
                 {activeLightboxPhoto.description}
@@ -437,7 +444,7 @@ export function PhotoGalleryModal({
               </button>
               <button
                 type="button"
-                onClick={() => setLightboxIndex(null)}
+                onClick={() => setLightboxPhotoId(null)}
                 className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
                 aria-label="Close photo viewer"
               >
@@ -451,11 +458,11 @@ export function PhotoGalleryModal({
             {/* Prev button */}
             <button
               type="button"
-              onClick={() =>
-                setLightboxIndex((prev) =>
-                  prev !== null && prev > 0 ? prev - 1 : filteredPhotos.length - 1
-                )
-              }
+              onClick={() => {
+                if (filteredPhotos.length === 0) return;
+                const prevIdx = lightboxIndex > 0 ? lightboxIndex - 1 : filteredPhotos.length - 1;
+                setLightboxPhotoId(filteredPhotos[prevIdx]?.id ?? null);
+              }}
               className="absolute left-4 p-3 rounded-full bg-black/40 hover:bg-black/70 text-white transition cursor-pointer z-10"
               aria-label="Previous photo"
             >
@@ -472,11 +479,11 @@ export function PhotoGalleryModal({
             {/* Next button */}
             <button
               type="button"
-              onClick={() =>
-                setLightboxIndex((prev) =>
-                  prev !== null && prev < filteredPhotos.length - 1 ? prev + 1 : 0
-                )
-              }
+              onClick={() => {
+                if (filteredPhotos.length === 0) return;
+                const nextIdx = lightboxIndex < filteredPhotos.length - 1 ? lightboxIndex + 1 : 0;
+                setLightboxPhotoId(filteredPhotos[nextIdx]?.id ?? null);
+              }}
               className="absolute right-4 p-3 rounded-full bg-black/40 hover:bg-black/70 text-white transition cursor-pointer z-10"
               aria-label="Next photo"
             >

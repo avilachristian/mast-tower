@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarPlus,
   ClipboardList,
@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatDateWithWeekday } from '@/shared/lib/dateUtils';
+import { useFeedbackStore } from '@/shared/state/feedbackStore';
 import type {
   DailyActivityLogEntry,
   FoundationRecord,
@@ -88,6 +89,46 @@ function AutoGrowTextarea({
   );
 }
 
+function DayDateInput({
+  value,
+  onCommit,
+  ariaLabel,
+  className,
+}: {
+  value: string;
+  onCommit: (nextDate: string) => void;
+  ariaLabel: string;
+  className: string;
+}) {
+  const [focused, setFocused] = useState(false);
+  const [draft, setDraft] = useState(value);
+
+  useEffect(() => {
+    if (!focused) setDraft(value);
+  }, [value, focused]);
+
+  return (
+    <input
+      type="date"
+      aria-label={ariaLabel}
+      value={draft}
+      onFocus={() => setFocused(true)}
+      onChange={(e) => {
+        const next = e.target.value;
+        setDraft(next);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(next)) {
+          onCommit(next);
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        setDraft(value);
+      }}
+      className={className}
+    />
+  );
+}
+
 interface WeeklyActivitiesPerDayEditorProps {
   activities: readonly WeeklyReportActivityItem[];
   weekStartDate: string;
@@ -119,6 +160,7 @@ export function WeeklyActivitiesPerDayEditor({
 }: WeeklyActivitiesPerDayEditorProps) {
   const inputRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map());
   const pendingFocusIdRef = useRef<string | null>(null);
+  const [keepEmptyUndated, setKeepEmptyUndated] = useState(false);
 
   useEffect(() => {
     const id = pendingFocusIdRef.current;
@@ -130,8 +172,12 @@ export function WeeklyActivitiesPerDayEditor({
     }
   }, [activities]);
 
-  // Treat purely blank undated placeholders as empty so the clean prompt shows initially
+  // Treat purely blank undated placeholders as empty initially, but never unmount
+  // an active undated card while the user is clearing/editing its text.
   const visibleActivities = useMemo(() => {
+    if (keepEmptyUndated && activities.length > 0) {
+      return activities;
+    }
     const hasMeaningfulOrDated = activities.some(
       (a) =>
         (a.date ?? '').trim().length > 0 ||
@@ -139,7 +185,7 @@ export function WeeklyActivitiesPerDayEditor({
         (a.remarks ?? '').trim().length > 0
     );
     return hasMeaningfulOrDated ? activities : [];
-  }, [activities]);
+  }, [activities, keepEmptyUndated]);
 
   const dayGroups = useMemo(
     () => groupWeeklyActivitiesByDate(visibleActivities),
@@ -166,6 +212,7 @@ export function WeeklyActivitiesPerDayEditor({
     );
     const created = createEmptyWeeklyActivity('', nextDate);
     pendingFocusIdRef.current = created.id;
+    setKeepEmptyUndated(true);
     onChangeActivities([...visibleActivities, created]);
   };
 
@@ -188,6 +235,20 @@ export function WeeklyActivitiesPerDayEditor({
   const handleChangeGroupDate = (oldDate: string, nextDate: string) => {
     const normalizedOld = oldDate.trim();
     const normalizedNext = nextDate.trim();
+    if (!normalizedNext || !/^\d{4}-\d{2}-\d{2}$/.test(normalizedNext)) {
+      return;
+    }
+    if (normalizedNext === normalizedOld) return;
+    const collides = visibleActivities.some(
+      (item) => (item.date ?? '').trim() === normalizedNext
+    );
+    if (collides) {
+      useFeedbackStore.getState().pushToast({
+        tone: 'warning',
+        message: `${formatDateWithWeekday(normalizedNext)} already has its own activity card. Pick a different date or add items directly in that card.`,
+      });
+      return;
+    }
     const updated = visibleActivities.map((item) =>
       (item.date ?? '').trim() === normalizedOld
         ? { ...item, date: normalizedNext }
@@ -200,6 +261,9 @@ export function WeeklyActivitiesPerDayEditor({
 
   const handleRemoveDay = (dateKey: string) => {
     const normalized = dateKey.trim();
+    if (!normalized) {
+      setKeepEmptyUndated(false);
+    }
     onChangeActivities(
       visibleActivities.filter((item) => (item.date ?? '').trim() !== normalized)
     );
@@ -209,6 +273,7 @@ export function WeeklyActivitiesPerDayEditor({
     id: string,
     patch: Partial<WeeklyReportActivityItem>
   ) => {
+    setKeepEmptyUndated(true);
     onChangeActivities(
       visibleActivities.map((item) =>
         item.id === id ? { ...item, ...patch } : item
@@ -427,12 +492,11 @@ export function WeeklyActivitiesPerDayEditor({
                   {/* Day Header */}
                   <div className="px-3 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2 min-w-0">
-                      <input
-                        type="date"
-                        aria-label={`Activity date for day ${dayIdx + 1}`}
+                      <DayDateInput
+                        ariaLabel={`Activity date for day ${dayIdx + 1}`}
                         value={group.date}
-                        onChange={(e) =>
-                          handleChangeGroupDate(group.date, e.target.value)
+                        onCommit={(nextDate) =>
+                          handleChangeGroupDate(group.date, nextDate)
                         }
                         className="h-7 rounded-md border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-900 focus:border-sky-500 focus:outline-none max-w-full"
                       />

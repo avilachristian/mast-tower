@@ -101,6 +101,10 @@ export function GlobalSearchModal({
           setSelectedIndex((prev) => (prev - 1 + filteredResults.length) % filteredResults.length);
         }
       } else if (e.key === 'Enter') {
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag === 'BUTTON' || activeTag === 'A') {
+          return;
+        }
         e.preventDefault();
         if (filteredResults[selectedIndex]) {
           onSelectResult(filteredResults[selectedIndex]);

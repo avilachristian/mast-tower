@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   CheckCheck,
   ImagePlus,
@@ -74,6 +74,12 @@ export function VerticalMastInspectionView() {
   const holder = isSection ? section : guyLayer;
   const activeId = holder?.id ?? selectedMastTarget.id;
 
+  useEffect(() => {
+    setAddingItem(false);
+    setNewDescription('');
+    setNewPlanMeasurement('');
+  }, [activeId, selectedMastTarget.kind]);
+
   const allRows = useMemo(
     () => buildVerticalMastInspectionRows(selectedMastTarget.kind, section, guyLayer),
     [selectedMastTarget.kind, section, guyLayer]
@@ -120,7 +126,7 @@ export function VerticalMastInspectionView() {
       });
     }
     updateMastInspectionMeta(selectedMastTarget.kind, activeId, {
-      overallStatus: 'Passed',
+      overallStatus: undefined,
     });
   };
 
@@ -481,7 +487,7 @@ export function VerticalMastInspectionView() {
             )}
 
             <div className="divide-y divide-slate-200">
-              {reportableInspections.map((item, idx) => {
+              {allRows.map((item, idx) => {
                 const defaultItem = defaultItemByKey.get(item.key);
                 return (
                   <div key={item.key} className="p-3.5 space-y-2.5 text-xs">

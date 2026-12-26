@@ -58,6 +58,9 @@ export async function clearPwaAssetCachesAndUnregister(): Promise<void> {
 
 export function canAttemptAutoBundleRecovery(nowMs = Date.now()): boolean {
   if (typeof window === 'undefined') return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return false;
+  }
   try {
     const raw = window.sessionStorage.getItem(RECOVERY_STORAGE_KEY);
     if (!raw) return true;

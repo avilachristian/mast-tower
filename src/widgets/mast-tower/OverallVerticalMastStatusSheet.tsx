@@ -305,12 +305,16 @@ export function OverallVerticalMastStatusSheet({
                       </span>
                     </td>
                     <td className="px-2 py-1 text-[10px] text-slate-700">
-                      {g.verifiedDate
-                        ? `Done: ${formatDateWithWeekday(g.verifiedDate)}`
-                        : g.installedDate
-                          ? `Installed: ${formatDateWithWeekday(g.installedDate)}`
-                          : ''}
-                      {g.notes ? ` · ${g.notes}` : !g.verifiedDate && !g.installedDate ? '—' : ''}
+                      {[
+                        g.verifiedDate
+                          ? `Done: ${formatDateWithWeekday(g.verifiedDate)}`
+                          : g.installedDate
+                            ? `Installed: ${formatDateWithWeekday(g.installedDate)}`
+                            : '',
+                        !clientSafe ? g.notes?.trim() : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || '—'}
                     </td>
                   </tr>
                 );
@@ -370,7 +374,7 @@ export function OverallVerticalMastStatusSheet({
                           {sec.verticalityMm || '—'}
                         </td>
                         <td className="px-1.5 py-1 text-slate-600 truncate max-w-[160px]">
-                          {sec.notes.trim() ||
+                          {(!clientSafe && (sec.notes ?? '').trim()) ||
                             (sec.hasPlatform
                               ? '7m Platform'
                               : sec.hasLightningRod

@@ -33,89 +33,94 @@ function extractProxyData(api, modelID, flatMesh) {
   for (let i = 0; i < flatMesh.geometries.size(); i++) {
     const pg = flatMesh.geometries.get(i);
     const geom = api.GetGeometry(modelID, pg.geometryExpressID);
-    const verts = api.GetVertexArray(geom.GetVertexData(), geom.GetVertexDataSize());
-    const indices = api.GetIndexArray(geom.GetIndexData(), geom.GetIndexDataSize());
-    const mat = Array.from(pg.flatTransformation);
+    try {
+      const verts = api.GetVertexArray(geom.GetVertexData(), geom.GetVertexDataSize());
+      const indices = api.GetIndexArray(geom.GetIndexData(), geom.GetIndexDataSize());
+      const mat = Array.from(pg.flatTransformation);
 
-    // Normal 3x3 cofactor/inverse-transpose (uniform 0.001 orthogonal axis permutation)
-    const det =
-      mat[0] * (mat[5] * mat[10] - mat[6] * mat[9]) -
-      mat[4] * (mat[1] * mat[10] - mat[2] * mat[9]) +
-      mat[8] * (mat[1] * mat[6] - mat[2] * mat[5]);
-    const flipWinding = det < 0;
+      // Normal 3x3 cofactor/inverse-transpose (uniform 0.001 orthogonal axis permutation)
+      const det =
+        mat[0] * (mat[5] * mat[10] - mat[6] * mat[9]) -
+        mat[4] * (mat[1] * mat[10] - mat[2] * mat[9]) +
+        mat[8] * (mat[1] * mat[6] - mat[2] * mat[5]);
+      const flipWinding = det < 0;
 
-    let pMinX = Infinity;
-    let pMaxX = -Infinity;
-    let pMinY = Infinity;
-    let pMaxY = -Infinity;
-    let pMinZ = Infinity;
-    let pMaxZ = -Infinity;
+      let pMinX = Infinity;
+      let pMaxX = -Infinity;
+      let pMinY = Infinity;
+      let pMaxY = -Infinity;
+      let pMinZ = Infinity;
+      let pMaxZ = -Infinity;
 
-    const worldPositions = new Float32Array((verts.length / 6) * 3);
-    const worldNormals = new Float32Array((verts.length / 6) * 3);
+      const worldPositions = new Float32Array((verts.length / 6) * 3);
+      const worldNormals = new Float32Array((verts.length / 6) * 3);
 
-    for (let v = 0, dst = 0; v < verts.length; v += 6, dst += 3) {
-      const x = verts[v];
-      const y = verts[v + 1];
-      const z = verts[v + 2];
-      const nx = verts[v + 3];
-      const ny = verts[v + 4];
-      const nz = verts[v + 5];
+      for (let v = 0, dst = 0; v < verts.length; v += 6, dst += 3) {
+        const x = verts[v];
+        const y = verts[v + 1];
+        const z = verts[v + 2];
+        const nx = verts[v + 3];
+        const ny = verts[v + 4];
+        const nz = verts[v + 5];
 
-      const wx = mat[0] * x + mat[4] * y + mat[8] * z + mat[12];
-      const wy = mat[1] * x + mat[5] * y + mat[9] * z + mat[13];
-      const wz = mat[2] * x + mat[6] * y + mat[10] * z + mat[14];
+        const wx = mat[0] * x + mat[4] * y + mat[8] * z + mat[12];
+        const wy = mat[1] * x + mat[5] * y + mat[9] * z + mat[13];
+        const wz = mat[2] * x + mat[6] * y + mat[10] * z + mat[14];
 
-      worldPositions[dst] = wx;
-      worldPositions[dst + 1] = wy;
-      worldPositions[dst + 2] = wz;
+        worldPositions[dst] = wx;
+        worldPositions[dst + 1] = wy;
+        worldPositions[dst + 2] = wz;
 
-      // Orthogonal rotation+scale matrix -> transform direction and re-normalize
-      let wnx = mat[0] * nx + mat[4] * ny + mat[8] * nz;
-      let wny = mat[1] * nx + mat[5] * ny + mat[9] * nz;
-      let wnz = mat[2] * nx + mat[6] * ny + mat[10] * nz;
-      const nLen = Math.hypot(wnx, wny, wnz) || 1;
-      wnx /= nLen;
-      wny /= nLen;
-      wnz /= nLen;
+        // Orthogonal rotation+scale matrix -> transform direction and re-normalize
+        let wnx = mat[0] * nx + mat[4] * ny + mat[8] * nz;
+        let wny = mat[1] * nx + mat[5] * ny + mat[9] * nz;
+        let wnz = mat[2] * nx + mat[6] * ny + mat[10] * nz;
+        const nLen = Math.hypot(wnx, wny, wnz) || 1;
+        wnx /= nLen;
+        wny /= nLen;
+        wnz /= nLen;
 
-      worldNormals[dst] = wnx;
-      worldNormals[dst + 1] = wny;
-      worldNormals[dst + 2] = wnz;
+        worldNormals[dst] = wnx;
+        worldNormals[dst + 1] = wny;
+        worldNormals[dst + 2] = wnz;
 
-      if (wx < pMinX) pMinX = wx;
-      if (wx > pMaxX) pMaxX = wx;
-      if (wy < pMinY) pMinY = wy;
-      if (wy > pMaxY) pMaxY = wy;
-      if (wz < pMinZ) pMinZ = wz;
-      if (wz > pMaxZ) pMaxZ = wz;
-    }
-
-    if (pMinY < minY) minY = pMinY;
-    if (pMaxY > maxY) maxY = pMaxY;
-
-    const copyIndices = new Uint32Array(indices.length);
-    for (let k = 0; k < indices.length; k += 3) {
-      if (flipWinding) {
-        copyIndices[k] = indices[k];
-        copyIndices[k + 1] = indices[k + 2];
-        copyIndices[k + 2] = indices[k + 1];
-      } else {
-        copyIndices[k] = indices[k];
-        copyIndices[k + 1] = indices[k + 1];
-        copyIndices[k + 2] = indices[k + 2];
+        if (wx < pMinX) pMinX = wx;
+        if (wx > pMaxX) pMaxX = wx;
+        if (wy < pMinY) pMinY = wy;
+        if (wy > pMaxY) pMaxY = wy;
+        if (wz < pMinZ) pMinZ = wz;
+        if (wz > pMaxZ) pMaxZ = wz;
       }
+
+      if (worldPositions.length > 0 && indices.length > 0) {
+        if (pMinY < minY) minY = pMinY;
+        if (pMaxY > maxY) maxY = pMaxY;
+
+        const copyIndices = new Uint32Array(indices.length);
+        for (let k = 0; k < indices.length; k += 3) {
+          if (flipWinding) {
+            copyIndices[k] = indices[k];
+            copyIndices[k + 1] = indices[k + 2];
+            copyIndices[k + 2] = indices[k + 1];
+          } else {
+            copyIndices[k] = indices[k];
+            copyIndices[k + 1] = indices[k + 1];
+            copyIndices[k + 2] = indices[k + 2];
+          }
+        }
+
+        parts.push({
+          positions: worldPositions,
+          normals: worldNormals,
+          indices: copyIndices,
+          bounds: { pMinX, pMaxX, pMinY, pMaxY, pMinZ, pMaxZ },
+        });
+      }
+    } finally {
+      geom.delete();
     }
-
-    parts.push({
-      positions: worldPositions,
-      normals: worldNormals,
-      indices: copyIndices,
-      bounds: { pMinX, pMaxX, pMinY, pMaxY, pMinZ, pMaxZ },
-    });
-
-    geom.delete();
   }
+  flatMesh.geometries?.delete?.();
 
   return {
     expressID: flatMesh.expressID,
@@ -462,12 +467,17 @@ async function main() {
   const api = new WebIFC.IfcAPI();
   await api.Init();
   const modelID = api.OpenModel(ifcBytes);
-
   const sections = [];
-  api.StreamAllMeshes(modelID, (flatMesh) => {
-    sections.push(extractProxyData(api, modelID, flatMesh));
-  });
-  api.CloseModel(modelID);
+  try {
+    api.StreamAllMeshes(modelID, (flatMesh) => {
+      const proxy = extractProxyData(api, modelID, flatMesh);
+      if (proxy.parts.length > 0 && Number.isFinite(proxy.minY) && Number.isFinite(proxy.maxY)) {
+        sections.push(proxy);
+      }
+    });
+  } finally {
+    api.CloseModel(modelID);
+  }
 
   if (sections.length === 0) {
     throw new Error('No meshes extracted from IFC file');

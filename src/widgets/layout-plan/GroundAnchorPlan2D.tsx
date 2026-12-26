@@ -638,6 +638,7 @@ export function GroundAnchorPlan2D({
               (
                 [
                   'pending',
+                  'pulled',
                   'guy_1',
                   'guy_2',
                   'guy_3',
@@ -645,7 +646,7 @@ export function GroundAnchorPlan2D({
                   'all_tensioned',
                 ] as AnchorGuyStage[]
               ).map((stage, idx) => {
-                const sy = 37 + idx * 21;
+                const sy = 35 + idx * 19;
                 const meta = ANCHOR_GUY_STAGE_META[stage];
                 return (
                   <g key={stage} transform={`translate(12, ${sy})`}>

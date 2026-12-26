@@ -1,8 +1,14 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { MastProjectState } from '@/entities/project/types';
+import { buildVerticalMastOverviewData } from '@/entities/project/verticalMastCalculations';
 import type { MastSelectionTarget } from '@/shared/state/uiStore';
-import { PrintModalHeader, usePrintPageSetup } from '@/widgets/report/PrintPageControls';
+import {
+  PrintModalHeader,
+  releaseReportModalBodyClass,
+  retainReportModalBodyClass,
+  usePrintPageSetup,
+} from '@/widgets/report/PrintPageControls';
 import { resolveMatchingPreparedSignature } from '@/widgets/report/ReportLetterhead';
 import { ReportSignoffOverrideProvider } from '@/widgets/report/ReportSignoffOverrideContext';
 import { VerticalMastInspectionSheet } from './VerticalMastInspectionSheet';
@@ -23,24 +29,24 @@ export function VerticalMastInspectionPrintModal({
 
   useEffect(() => {
     if (!open) return;
-    document.body.classList.add('report-modal-open');
+    retainReportModalBodyClass();
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.classList.remove('report-modal-open');
+      releaseReportModalBodyClass();
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [open, onClose]);
 
   if (!open) return null;
 
-  const vm = project.verticalMast;
+  const { vm } = buildVerticalMastOverviewData(project);
   const holder =
     target.kind === 'section'
-      ? vm?.sections.find((s) => s.id === target.id)
-      : vm?.guyLayers.find((g) => g.id === target.id);
+      ? vm.sections.find((s) => s.id === target.id) ?? vm.sections[0]
+      : vm.guyLayers.find((g) => g.id === target.id) ?? vm.guyLayers[0];
   const meta = holder?.inspectionMeta;
 
   const docTitle = `Tower & Guying Inspection Report - ${target.id} - ${

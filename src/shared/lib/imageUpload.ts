@@ -11,6 +11,17 @@ import { canAcceptUpload, formatStorageBytes } from '@/shared/storage/r2Quota';
 
 export { replaceInlineImageUrlsInState, type InlineImageCapableState };
 
+const additionalStagedBytesProviders = new Set<() => number>();
+
+export function registerAdditionalStagedBytesProvider(
+  provider: () => number
+): () => void {
+  additionalStagedBytesProviders.add(provider);
+  return () => {
+    additionalStagedBytesProviders.delete(provider);
+  };
+}
+
 /**
  * Reads an uploaded image File and downscales it (max 960px dimension) into a
  * compressed JPEG data URL so inspection photos print sharply while staying lightweight in storage.
@@ -44,6 +55,8 @@ export function readAndResizeImageFile(
           resolve(rawUrl);
           return;
         }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
         resolve(canvas.toDataURL('image/jpeg', quality));
       };
@@ -68,7 +81,10 @@ export function resizeLogoFileToDataUrl(file: File): Promise<string> {
         reject(new Error('Please select a valid image file (PNG, JPG, or WebP).'));
         return;
       }
-      if (file.type === 'image/svg+xml') {
+      if (
+        file.type === 'image/svg+xml' ||
+        rawUrl.startsWith('data:image/svg+xml')
+      ) {
         reject(new Error('SVG format is not supported. Please upload a PNG, JPG, or WebP image.'));
         return;
       }
@@ -86,8 +102,16 @@ export function resizeLogoFileToDataUrl(file: File): Promise<string> {
           resolve(rawUrl);
           return;
         }
+        const keepPng =
+          file.type === 'image/png' ||
+          file.type === 'image/webp' ||
+          rawUrl.startsWith('data:image/png') ||
+          rawUrl.startsWith('data:image/webp');
+        if (!keepPng) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, targetW, targetH);
+        }
         ctx.drawImage(img, 0, 0, targetW, targetH);
-        const keepPng = file.type === 'image/png' || file.type === 'image/webp';
         resolve(canvas.toDataURL(keepPng ? 'image/png' : 'image/jpeg', 0.88));
       };
       img.onerror = () => reject(new Error('Unsupported or corrupted image format.'));
@@ -195,10 +219,13 @@ export async function uploadOrStageProjectImage(params: {
 
   if (quotaStore.status) {
     const projects = useProjectStore.getState().projects;
-    const stagedBytesTotal = projects.reduce(
+    let stagedBytesTotal = projects.reduce(
       (sum, p) => sum + estimateInlineImagesUsage(p.state).estimatedBytes,
       0
     );
+    for (const provider of additionalStagedBytesProviders) {
+      stagedBytesTotal += provider();
+    }
     const check = canAcceptUpload(
       quotaStore.status.usedBytes + stagedBytesTotal,
       blob.size,

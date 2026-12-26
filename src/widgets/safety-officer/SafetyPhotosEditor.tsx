@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { Camera, ImagePlus, Plus, Trash2 } from 'lucide-react';
 import type { SafetyReportPhotoItem } from '@/entities/project/types';
 import { createEmptySafetyPhoto } from '@/entities/project/safetyReports';
@@ -20,26 +21,39 @@ export function SafetyPhotosEditor({
   defaultDate?: string;
   hint?: string;
 }) {
+  const photosRef = useRef(photos);
+  photosRef.current = photos;
+  const projectIdRef = useRef(projectId);
+  projectIdRef.current = projectId;
+
+  const commitPhotos = (next: SafetyReportPhotoItem[]) => {
+    photosRef.current = next;
+    onChangePhotos(next);
+  };
+
   const handleAdd = () => {
-    onChangePhotos([...photos, createEmptySafetyPhoto(defaultDate)]);
+    commitPhotos([...photosRef.current, createEmptySafetyPhoto(defaultDate)]);
   };
 
   const handleUpdate = (id: string, patch: Partial<SafetyReportPhotoItem>) => {
-    onChangePhotos(photos.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+    commitPhotos(
+      photosRef.current.map((p) => (p.id === id ? { ...p, ...patch } : p))
+    );
   };
 
   const handleRemove = (id: string) => {
-    onChangePhotos(photos.filter((p) => p.id !== id));
+    commitPhotos(photosRef.current.filter((p) => p.id !== id));
   };
 
   const handleUpload = async (id: string, file?: File | null) => {
     if (!file) return;
+    const capturedProjectId = projectId;
     const uploaded = await uploadOrStageProjectImage({
       file,
-      projectId,
+      projectId: capturedProjectId,
       category: 'safety_report',
     });
-    if (!uploaded) return;
+    if (!uploaded || projectIdRef.current !== capturedProjectId) return;
     handleUpdate(id, {
       photoDataUrl: uploaded.url,
       photoName: uploaded.name,

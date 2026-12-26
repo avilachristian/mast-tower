@@ -34,6 +34,7 @@ export function toClientRenderProjectState(
     },
     foundations: dto.foundations.map((f) => ({
       ...f,
+      customSpecs: f.resolvedDims ? { ...f.resolvedDims } : undefined,
       checklist: checklistFromStatus(f.status),
       actualCementBagsUsed: 0,
       actualSandBagsUsed: 0,

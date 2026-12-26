@@ -66,9 +66,10 @@ export function DailyLogBatchPrintModal({
   return (
     <ReportSignoffOverrideProvider
       project={project}
-      defaultIncludeSafetyOfficer={project.dailyLogs.some((l) =>
-        Boolean(l.safetyOfficer?.trim())
-      )}
+      defaultIncludeSafetyOfficer={
+        project.dailyLogs.some((l) => Boolean(l.safetyOfficer?.trim())) ||
+        Boolean(defaultSafetyOfficer)
+      }
       defaults={{
         preparedBy,
         preparedSignatureUrl: resolveMatchingPreparedSignature(project, preparedBy),

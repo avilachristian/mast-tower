@@ -111,15 +111,17 @@ function Section({
   title,
   subtitle,
   actions,
+  className = '',
   children,
 }: {
   title: string;
   subtitle?: string;
   actions?: ReactNode;
+  className?: string;
   children: ReactNode;
 }) {
   return (
-    <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-2xs space-y-4">
+    <section className={`bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-2xs space-y-4 ${className}`}>
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
         <div className="min-w-0">
           <h2 className="text-sm sm:text-base font-bold text-slate-900">
@@ -279,7 +281,7 @@ export function StaffWorkspace() {
     } catch (e) {
       handleError(e);
       setMessage('Changes have not been confirmed as saved.');
-      if (e instanceof ApiError && e.status < 500) setPending(null);
+      if (e instanceof ApiError && e.status < 500 && e.status !== 408) setPending(null);
       else setPending(command);
       return false;
     } finally {
@@ -623,7 +625,8 @@ function Manpower({
         end,
         periodType,
         w.haulingRateConfig,
-        deductions
+        deductions,
+        w.haulerPayrollHistory
       );
 
   const reportProject = {
@@ -676,16 +679,17 @@ function Manpower({
         },
       });
     } else {
-      const items = hauler.rows.map((r) => ({
-        ...r,
-        payoutReleasedPhp: payouts[r.haulerName] ?? r.payoutReleasedPhp,
-        netBalanceAfterPhp: Math.max(
-          0,
-          r.overallBalanceDuePhp -
-            (payouts[r.haulerName] ?? r.payoutReleasedPhp) -
-            (r.deductionPhp ?? 0)
-        ),
-      }));
+      const items = hauler.rows.map((r) => {
+        const payoutPhp = payouts[r.haulerName] ?? r.payoutReleasedPhp;
+        return {
+          ...r,
+          payoutReleasedPhp: payoutPhp,
+          netBalanceAfterPhp:
+            Math.round(
+              (r.overallBalanceDuePhp - payoutPhp - (r.deductionPhp ?? 0)) * 100
+            ) / 100,
+        };
+      });
       setSheet({
         kind: 'hauler',
         snapshot: {
@@ -1145,6 +1149,7 @@ function Manpower({
 
         <form
           onSubmit={(e) => {
+            const form = e.currentTarget;
             const v = values(e);
             if (isRangeInverted) return;
             void submit('payroll.create', {
@@ -1156,6 +1161,12 @@ function Manpower({
               notes: v.notes,
               deductions,
               payouts,
+            }).then((ok) => {
+              if (ok) {
+                setDeductions({});
+                setPayouts({});
+                form.reset();
+              }
             });
           }}
           className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end pt-1"
@@ -1284,6 +1295,7 @@ function Manpower({
         <form
           key={payout?.id ?? 'new'}
           onSubmit={(e) => {
+            const form = e.currentTarget;
             const v = values(e);
             void submit('payout.save', {
               ...(payout ? { id: payout.id } : {}),
@@ -1293,7 +1305,10 @@ function Manpower({
               kind: v.kind,
               notes: v.notes,
             }).then((ok) => {
-              if (ok) setPayout(null);
+              if (ok) {
+                setPayout(null);
+                form.reset();
+              }
             });
           }}
           className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
@@ -1310,9 +1325,20 @@ function Manpower({
             </span>
             <select
               name="haulerName"
-              defaultValue={payout?.haulerName}
+              defaultValue={payout?.haulerName ?? ''}
+              required
               className={INPUT_CLASS}
             >
+              {!payout?.haulerName && (
+                <option value="" disabled>
+                  Select hauler...
+                </option>
+              )}
+              {payout?.haulerName && !w.haulerNames.includes(payout.haulerName) && (
+                <option value={payout.haulerName}>
+                  {payout.haulerName} (Inactive)
+                </option>
+              )}
               {w.haulerNames.map((n) => (
                 <option key={n}>{n}</option>
               ))}
@@ -1621,9 +1647,20 @@ function Hauling({
               </span>
               <select
                 name="haulerName"
-                defaultValue={trip?.haulerName}
+                defaultValue={trip?.haulerName ?? ''}
+                required
                 className={INPUT_CLASS}
               >
+                {!trip?.haulerName && (
+                  <option value="" disabled>
+                    Select hauler...
+                  </option>
+                )}
+                {trip?.haulerName && !w.haulerNames.includes(trip.haulerName) && (
+                  <option value={trip.haulerName}>
+                    {trip.haulerName} (Inactive)
+                  </option>
+                )}
                 {w.haulerNames.map((n) => (
                   <option key={n}>{n}</option>
                 ))}
@@ -1635,9 +1672,20 @@ function Hauling({
               </span>
               <select
                 name="materialId"
-                defaultValue={trip?.materialId}
+                defaultValue={trip?.materialId ?? ''}
+                required
                 className={INPUT_CLASS}
               >
+                {!trip?.materialId && (
+                  <option value="" disabled>
+                    Select material...
+                  </option>
+                )}
+                {trip?.materialId && !materials.some((m) => m.id === trip.materialId) && (
+                  <option value={trip.materialId}>
+                    {trip.itemLabel ?? trip.materialId} (Removed)
+                  </option>
+                )}
                 {materials.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name} ({m.unit})
@@ -1860,6 +1908,7 @@ function Hauling({
           <form
             key={material?.id ?? 'new'}
             onSubmit={(e) => {
+              const form = e.currentTarget;
               const v = values(e);
               void submit('material.save', {
                 ...(material ?? {}),
@@ -1873,7 +1922,10 @@ function Hauling({
                 defaultKgPerUnit: Number(v.defaultKgPerUnit),
                 remarks: v.remarks,
               }).then((ok) => {
-                if (ok) setMaterial(null);
+                if (ok) {
+                  setMaterial(null);
+                  form.reset();
+                }
               });
             }}
             className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end"
@@ -1977,6 +2029,7 @@ function Hauling({
       <Section
         title="Hauling Rates"
         subtitle="Configure completed weight block and rate per credit block for hauler payroll"
+        className="print:hidden"
       >
         <form
           key={JSON.stringify(w.haulingRateConfig)}

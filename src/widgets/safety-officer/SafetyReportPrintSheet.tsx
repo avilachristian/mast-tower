@@ -31,6 +31,10 @@ import {
   ReportLetterhead,
   ReportSignoffFooter,
 } from '@/widgets/report/ReportLetterhead';
+import {
+  applySignoffOverridesToDetails,
+  useReportSignoffOverrides,
+} from '@/widgets/report/ReportSignoffOverrideContext';
 
 export type SafetyPrintReportTarget =
   | { kind: 'hirac'; report: HiracReportEntry }
@@ -158,7 +162,22 @@ export function SafetyReportPrintSheet({
   target: SafetyPrintReportTarget;
   includePhotosOverride?: boolean;
 }) {
-  const resolved = resolveSafetyReportPrintDetails(project, target);
+  const signoffOverrides = useReportSignoffOverrides();
+  const baseResolved = resolveSafetyReportPrintDetails(project, target);
+  const resolvedDetails =
+    applySignoffOverridesToDetails(
+      baseResolved.reportDetails,
+      signoffOverrides,
+      baseResolved.resolvedPreparedBy
+    ) ?? baseResolved.reportDetails;
+  const resolved = {
+    ...baseResolved,
+    reportDetails: resolvedDetails,
+    resolvedPreparedBy:
+      signoffOverrides?.prepared?.name !== undefined
+        ? signoffOverrides.prepared.name.trim()
+        : baseResolved.resolvedPreparedBy,
+  };
 
   if (target.kind === 'hirac') {
     const report = target.report;
@@ -796,9 +815,15 @@ export function SafetyReportPrintSheet({
                 <tr>
                   <td
                     colSpan={7}
-                    className="border border-slate-300 px-2 py-3 text-center text-emerald-700 font-semibold"
+                    className={`border border-slate-300 px-2 py-3 text-center font-semibold ${
+                      summary.totalIncidentsCount > 0
+                        ? 'text-amber-800 bg-amber-50'
+                        : 'text-emerald-700'
+                    }`}
                   >
-                    NIL — Zero Work-Related Accidents or Occupational Illnesses
+                    {summary.totalIncidentsCount > 0
+                      ? `Section A reports ${summary.totalIncidentsCount} incident/injury/illness case(s) — itemized WAIR rows pending entry`
+                      : 'NIL — Zero Work-Related Accidents or Occupational Illnesses'}
                   </td>
                 </tr>
               ) : (

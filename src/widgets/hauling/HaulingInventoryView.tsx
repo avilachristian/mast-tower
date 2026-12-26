@@ -549,7 +549,11 @@ export function HaulingInventoryView() {
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
-                        {row.stillNeededOnSiteQty > 0 ? (
+                        {item.targetQty <= 0 ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-bold">
+                            No Target
+                          </span>
+                        ) : row.stillNeededOnSiteQty > 0 ? (
                           <span className="px-2 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold">
                             Need {formatNum(row.stillNeededOnSiteQty)} {item.unit}
                             {row.stillNeededCuM !== null ? ` (${row.stillNeededCuM} cu.m)` : ''}
@@ -829,7 +833,11 @@ export function HaulingInventoryView() {
                         </span>
                       </td>
                       <td className="px-3 py-2 text-right">
-                        {row.stillNeededOnSiteQty > 0 ? (
+                        {item.targetQty <= 0 ? (
+                          <span className="inline-flex items-center gap-1 rounded bg-slate-100 border border-slate-200 px-2 py-0.5 font-bold text-slate-600">
+                            No Target
+                          </span>
+                        ) : row.stillNeededOnSiteQty > 0 ? (
                           <div>
                             <span className="inline-block rounded bg-amber-50 border border-amber-200 px-2 py-0.5 font-bold text-amber-800">
                               {formatNum(row.stillNeededOnSiteQty)} {item.unit}

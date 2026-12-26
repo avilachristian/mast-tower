@@ -129,7 +129,7 @@ export interface SignaturePadModalProps {
   title?: string;
   defaultTypedName?: string;
   onClose: () => void;
-  onSave: (file: File) => Promise<void> | void;
+  onSave: (file: File) => Promise<boolean | void> | boolean | void;
 }
 
 export function SignaturePadModal({
@@ -151,9 +151,12 @@ export function SignaturePadModal({
   const typedPreviewCanvasRef = useRef<HTMLCanvasElement>(null);
   const activeStrokeRef = useRef<Stroke | null>(null);
   const drawingPointerIdRef = useRef<number | null>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!open || wasOpen) return;
     setMode('draw');
     setStrokes([]);
     activeStrokeRef.current = null;
@@ -166,11 +169,12 @@ export function SignaturePadModal({
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !saving) {
+        e.stopPropagation();
         onClose();
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keydown', handleKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
   }, [open, saving, onClose]);
 
   const redrawCanvas = useCallback(
@@ -235,6 +239,7 @@ export function SignaturePadModal({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (drawingPointerIdRef.current !== null) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     drawingPointerIdRef.current = e.pointerId;
     const pt = getCanvasPoint(e);
@@ -305,8 +310,10 @@ export function SignaturePadModal({
       const file = new File([blob], 'drawn-signature.png', {
         type: 'image/png',
       });
-      await onSave(file);
-      onClose();
+      const result = await onSave(file);
+      if (result !== false) {
+        onClose();
+      }
     } finally {
       setSaving(false);
     }
@@ -316,7 +323,7 @@ export function SignaturePadModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-[70] print:hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
       onClick={() => {
         if (!saving) onClose();
       }}
@@ -424,7 +431,8 @@ export function SignaturePadModal({
                   onPointerMove={handlePointerMove}
                   onPointerUp={finishActiveStroke}
                   onPointerCancel={finishActiveStroke}
-                  className="block w-full h-44 sm:h-48 touch-none cursor-crosshair bg-white"
+                  style={{ aspectRatio: `${LOGICAL_WIDTH} / ${LOGICAL_HEIGHT}` }}
+                  className="block w-full h-auto max-h-48 touch-none cursor-crosshair bg-white"
                 />
                 <div className="pointer-events-none absolute inset-x-6 bottom-6 border-b border-slate-300/80" />
                 {strokes.length === 0 && (

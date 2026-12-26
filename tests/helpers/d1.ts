@@ -19,10 +19,18 @@ export function createTestD1(options?: { maxMigration?: string }) {
   const statement = (sql: string, args: unknown[] = []) => {
     const exec = () => {
       queryCount++;
+      if (args.length > 100) {
+        throw new Error('D1_ERROR: too many SQL variables');
+      }
+      for (let i = 0; i < args.length; i++) {
+        if (args[i] === undefined) {
+          throw new TypeError(
+            `D1_TYPE_ERROR: Type 'undefined' not supported for value at bind index ${i + 1}`
+          );
+        }
+      }
       const prepared = sqlite.prepare(sql);
-      const params = args.map((v) => (v === undefined ? null : v)) as (
-        string | number | null | Uint8Array
-      )[];
+      const params = args as (string | number | null | Uint8Array)[];
       if (prepared.columns().length) {
         const results = prepared.all(...params);
         return { results, success: true, meta: { changes: 0 } };
@@ -42,8 +50,16 @@ export function createTestD1(options?: { maxMigration?: string }) {
       all: async () => exec(),
       run: async () => exec(),
       first: async (column?: string) => {
-        const row = exec().results[0] as Record<string, unknown> | undefined;
-        return column ? (row?.[column] ?? null) : (row ?? null);
+        const res = exec();
+        const row = res.results[0] as Record<string, unknown> | undefined;
+        if (!row) return null;
+        if (column !== undefined) {
+          if (!Object.prototype.hasOwnProperty.call(row, column)) {
+            throw new Error(`D1_ERROR: no such column: ${column}`);
+          }
+          return row[column] ?? null;
+        }
+        return row;
       },
       _exec: exec,
     };

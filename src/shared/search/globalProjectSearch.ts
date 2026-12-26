@@ -15,6 +15,7 @@ export interface SearchNavigationTarget {
   phase?: 'foundation' | 'vertical_mast';
   foundationId?: string;
   dailyLogId?: string;
+  mastTarget?: { kind: 'section' | 'guy_layer'; id: string };
   manpowerSubTab?: 'roster' | 'payment';
   manpowerMode?: 'civil_works' | 'hauler';
   photoId?: string;
@@ -269,6 +270,7 @@ export function searchProject(
           navigation: {
             tab: 'inspection',
             phase: 'vertical_mast',
+            mastTarget: { kind: 'section', id: sec.id },
           },
         });
       }
@@ -439,7 +441,7 @@ export function searchProject(
   // 5. Search Photos & Documentation
   for (const log of project.dailyLogs ?? []) {
     for (const doc of log.documentationItems ?? []) {
-      if (!doc.photoDataUrl && !doc.description && !doc.remarks) continue;
+      if (!doc.photoDataUrl) continue;
       const normalizedName = (doc.photoName ?? '').replace(/[_-]/g, ' ');
       const photoStr = `${doc.photoName ?? ''} ${normalizedName} ${doc.description ?? ''} ${doc.remarks ?? ''} day ${log.dayNumber} ${log.date}`;
       if (photoStr.toLowerCase().includes(trimmed)) {

@@ -31,6 +31,8 @@ export interface ReportPrintResult {
  * Save as PDF dialog without forcing a `@page` orientation override, while
  * reporting completion or failure (including blocked/unsupported WebViews).
  */
+let activePrintCleanup: (() => void) | null = null;
+
 export function triggerReportPrint(
   documentTitle?: string,
   onResult?: (result: ReportPrintResult) => void,
@@ -66,11 +68,16 @@ export function triggerReportPrint(
   let blockedTimer: number | null = null;
   let mediaQueryList: MediaQueryList | null = null;
 
+  activePrintCleanup?.();
+
   const restoreTitle = () => {
     document.title = previousTitle;
   };
 
   const cleanup = () => {
+    if (activePrintCleanup === cleanup) {
+      activePrintCleanup = null;
+    }
     if (blockedTimer !== null) {
       window.clearTimeout(blockedTimer);
       blockedTimer = null;
@@ -82,6 +89,7 @@ export function triggerReportPrint(
     }
     restoreTitle();
   };
+  activePrintCleanup = cleanup;
 
   const finishCompleted = () => {
     if (finished) return;
@@ -154,7 +162,7 @@ export function triggerReportPrint(
   // Some desktop browsers fire `afterprint` asynchronously on the next task;
   // restricted embedded WebViews may ignore `window.print()` with no events.
   if (!finished && !printSessionSeen) {
-    const timeoutMs = options?.blockedTimeoutMs ?? 650;
+    const timeoutMs = options?.blockedTimeoutMs ?? 1500;
     blockedTimer = window.setTimeout(() => {
       if (!finished && !printSessionSeen) {
         finishFailed(

@@ -22,7 +22,12 @@ import type {
 } from '@/entities/project/types';
 import { useFeedbackStore } from '@/shared/state/feedbackStore';
 import { useUiStore } from '@/shared/state/uiStore';
-import { PrintModalHeader, usePrintPageSetup } from '@/widgets/report/PrintPageControls';
+import {
+  PrintModalHeader,
+  releaseReportModalBodyClass,
+  retainReportModalBodyClass,
+  usePrintPageSetup,
+} from '@/widgets/report/PrintPageControls';
 import {
   ReportLetterhead,
   ReportSignoffFooter,
@@ -910,14 +915,23 @@ function PayrollPrintModalContent({
   const setPayrollShowStatus = useUiStore((s) => s.setPayrollShowStatus);
   const pushToast = useFeedbackStore((s) => s.pushToast);
   const sheetRef = useRef<HTMLDivElement>(null);
+  const copiedTimerRef = useRef<number | null>(null);
   const { dialogMaxWidthClass, sheetWidthPx } = usePrintPageSetup(true);
 
   useEffect(() => {
-    document.body.classList.add('report-modal-open');
-    return () => {
-      document.body.classList.remove('report-modal-open');
+    retainReportModalBodyClass();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
     };
-  }, []);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      releaseReportModalBodyClass();
+    };
+  }, [onClose]);
 
   const isCivil = data.kind === 'civil';
   const snapshot = data.snapshot;
@@ -949,7 +963,10 @@ function PayrollPrintModalContent({
         message: 'Payroll summary copied to clipboard.',
         durationMs: 3000,
       });
-      window.setTimeout(() => setCopied(false), 1800);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => setCopied(false), 1800);
     } catch {
       pushToast({
         tone: 'error',

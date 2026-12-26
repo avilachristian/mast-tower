@@ -252,7 +252,8 @@ export function WeeklyLookaheadPlanEditor({
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
             {days.map((day, dayIdx) => {
-              const nonEmptyCount = day.activities.filter(
+              const dayActivities = day.activities ?? [];
+              const nonEmptyCount = dayActivities.filter(
                 (a) => a.trim().length > 0
               ).length;
               const weekdayLabel = day.date.trim()
@@ -304,10 +305,10 @@ export function WeeklyLookaheadPlanEditor({
                   {/* Planned Activities List */}
                   <div className="p-2.5 space-y-1.5 flex-1">
                     <ul className="space-y-1.5">
-                      {day.activities.map((activity, actIdx) => {
+                      {dayActivities.map((activity, actIdx) => {
                         const refKey = `${day.id}:${actIdx}`;
                         const canRemoveRow =
-                          day.activities.length > 1 ||
+                          dayActivities.length > 1 ||
                           activity.trim().length > 0;
 
                         return (

@@ -18,6 +18,22 @@ const DEFAULT_PREVIEW_WIDTH_PX = 900;
  * while clearing any stale dynamic `@page` orientation overrides so the
  * browser print dialog controls Portrait / Landscape layout natively.
  */
+let reportModalOpenCount = 0;
+
+export function retainReportModalBodyClass(): void {
+  if (typeof document === 'undefined') return;
+  reportModalOpenCount += 1;
+  document.body.classList.add('report-modal-open');
+}
+
+export function releaseReportModalBodyClass(): void {
+  if (typeof document === 'undefined') return;
+  reportModalOpenCount = Math.max(0, reportModalOpenCount - 1);
+  if (reportModalOpenCount === 0) {
+    document.body.classList.remove('report-modal-open');
+  }
+}
+
 export function usePrintPageSetup(active = true) {
   useEffect(() => {
     if (!active) return;
@@ -35,11 +51,20 @@ function useReportPrintFeedback(documentTitle: string) {
   const showAlert = useFeedbackStore((s) => s.showAlert);
   const [statusResult, setStatusResult] = useState<ReportPrintResult | null>(null);
   const [isPrinting, setIsPrinting] = useState(false);
+  const mountedRef = useState(() => ({ current: true }))[0];
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, [mountedRef]);
 
   const handlePrint = () => {
     setIsPrinting(true);
     setStatusResult(null);
     triggerReportPrint(documentTitle, (result) => {
+      if (!mountedRef.current) return;
       setIsPrinting(false);
       setStatusResult(result);
       if (result.status === 'completed') {

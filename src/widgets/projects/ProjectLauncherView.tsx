@@ -244,7 +244,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
       let isMulti = false;
       try {
         const parsed = JSON.parse(text);
-        if (Array.isArray(parsed?.projects) || (Array.isArray(parsed) && parsed.length > 1)) {
+        if (Array.isArray(parsed?.projects) || (Array.isArray(parsed) && parsed.length >= 1)) {
           isMulti = true;
         }
       } catch {

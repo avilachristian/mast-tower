@@ -57,6 +57,7 @@ function openDatabase(): Promise<IDBDatabase> {
   }
   if (dbPromise) return dbPromise;
 
+  let timedOut = false;
   const rawOpen = new Promise<IDBDatabase>((resolve, reject) => {
     try {
       const request = window.indexedDB.open(DB_NAME, DB_VERSION);
@@ -68,8 +69,16 @@ function openDatabase(): Promise<IDBDatabase> {
       };
       request.onsuccess = () => {
         const db = request.result;
+        if (timedOut) {
+          db.close();
+          reject(new Error('IndexedDB open resolved after timeout.'));
+          return;
+        }
         db.onversionchange = () => {
           db.close();
+          dbPromise = null;
+        };
+        db.onclose = () => {
           dbPromise = null;
         };
         resolve(db);
@@ -89,51 +98,73 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 
   dbPromise = withIdbTimeout(rawOpen, 'database open', IDB_OPERATION_TIMEOUT_MS, () => {
+    timedOut = true;
     dbPromise = null;
   });
 
   return dbPromise;
 }
 
+function isClosedConnectionError(err: unknown): boolean {
+  const msg = err instanceof Error ? `${err.name} ${err.message}` : String(err ?? '');
+  return /InvalidStateError|closing|closed/i.test(msg);
+}
+
+async function withDbRetry<T>(fn: (db: IDBDatabase) => Promise<T>): Promise<T> {
+  try {
+    const db = await openDatabase();
+    return await fn(db);
+  } catch (err) {
+    if (!isClosedConnectionError(err)) throw err;
+    dbPromise = null;
+    const db = await openDatabase();
+    return await fn(db);
+  }
+}
+
 export async function idbGet<T = unknown>(key: string): Promise<T | undefined> {
   if (!isIndexedDbAvailable()) return undefined;
-  const db = await openDatabase();
-  const raw = new Promise<T | undefined>((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readonly');
-    const store = tx.objectStore(STORE_NAME);
-    const req = store.get(key);
-    req.onsuccess = () => resolve(req.result as T | undefined);
-    req.onerror = () => reject(req.error ?? new Error(`IndexedDB get failed for "${key}".`));
+  return withDbRetry((db) => {
+    const raw = new Promise<T | undefined>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.get(key);
+      req.onsuccess = () => resolve(req.result as T | undefined);
+      req.onerror = () => reject(req.error ?? new Error(`IndexedDB get failed for "${key}".`));
+      tx.onabort = () => reject(tx.error ?? new Error(`IndexedDB get aborted for "${key}".`));
+    });
+    return withIdbTimeout(raw, `get("${key}")`);
   });
-  return withIdbTimeout(raw, `get("${key}")`);
 }
 
 export async function idbSet<T = unknown>(key: string, value: T): Promise<void> {
   if (!isIndexedDbAvailable()) return;
-  const db = await openDatabase();
-  const raw = new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    const store = tx.objectStore(STORE_NAME);
-    store.put(value, key);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error(`IndexedDB set failed for "${key}".`));
-    tx.onabort = () => reject(tx.error ?? new Error(`IndexedDB transaction aborted for "${key}".`));
+  return withDbRetry((db) => {
+    const raw = new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      store.put(value, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error(`IndexedDB set failed for "${key}".`));
+      tx.onabort = () => reject(tx.error ?? new Error(`IndexedDB transaction aborted for "${key}".`));
+    });
+    return withIdbTimeout(raw, `set("${key}")`);
   });
-  return withIdbTimeout(raw, `set("${key}")`);
 }
 
 export async function idbDelete(key: string): Promise<void> {
   if (!isIndexedDbAvailable()) return;
-  const db = await openDatabase();
-  const raw = new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    const store = tx.objectStore(STORE_NAME);
-    store.delete(key);
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error ?? new Error(`IndexedDB delete failed for "${key}".`));
-    tx.onabort = () => reject(tx.error ?? new Error(`IndexedDB delete aborted for "${key}".`));
+  return withDbRetry((db) => {
+    const raw = new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      store.delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error(`IndexedDB delete failed for "${key}".`));
+      tx.onabort = () => reject(tx.error ?? new Error(`IndexedDB delete aborted for "${key}".`));
+    });
+    return withIdbTimeout(raw, `delete("${key}")`);
   });
-  return withIdbTimeout(raw, `delete("${key}")`);
 }
 
 /**
@@ -146,15 +177,17 @@ export function createCoalescedIdbWriter<T>(
 ): {
   enqueue: (value: T) => void;
   flush: () => Promise<void>;
+  cancel: () => Promise<void>;
 } {
   const debounceMs = Math.max(0, options.debounceMs ?? 0);
   let pendingValue: T | undefined;
   let hasPending = false;
+  let cancelled = false;
   let activePromise: Promise<void> | null = null;
   let timerId: ReturnType<typeof setTimeout> | null = null;
 
   const pump = async () => {
-    while (hasPending) {
+    while (hasPending && !cancelled) {
       const next = pendingValue as T;
       hasPending = false;
       pendingValue = undefined;
@@ -167,10 +200,10 @@ export function createCoalescedIdbWriter<T>(
   };
 
   const ensureRunning = () => {
-    if (!activePromise) {
+    if (!activePromise && !cancelled) {
       activePromise = pump().finally(() => {
         activePromise = null;
-        if (hasPending) {
+        if (hasPending && !cancelled) {
           ensureRunning();
         }
       });
@@ -180,6 +213,7 @@ export function createCoalescedIdbWriter<T>(
   return {
     enqueue: (value: T) => {
       if (!isIndexedDbAvailable()) return;
+      cancelled = false;
       pendingValue = value;
       hasPending = true;
       if (debounceMs > 0) {
@@ -199,8 +233,20 @@ export function createCoalescedIdbWriter<T>(
         clearTimeout(timerId);
         timerId = null;
       }
-      if (hasPending) {
+      if (hasPending && !cancelled) {
         ensureRunning();
+      }
+      while (activePromise) {
+        await activePromise;
+      }
+    },
+    cancel: async () => {
+      cancelled = true;
+      hasPending = false;
+      pendingValue = undefined;
+      if (timerId !== null) {
+        clearTimeout(timerId);
+        timerId = null;
       }
       while (activePromise) {
         await activePromise;

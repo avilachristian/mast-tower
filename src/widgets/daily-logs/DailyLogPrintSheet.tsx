@@ -126,7 +126,7 @@ export function DailyLogPrintSheet({
               Tower Layout — Current Work (
               {workedIds.length === 0
                 ? 'General Site'
-                : workedIds.length >= project.foundations.length
+                : workedIds.length >= project.foundations.length && !verticalMastView
                   ? `All ${workedIds.length} Foundations`
                   : workedIds.join(', ')}
               )
@@ -547,10 +547,14 @@ function DailyLogFooterWithSafetyOfficer({
   const showSafetyOfficer = hasExplicitOverrideToggle
     ? Boolean(signoffOverrides.includeSafetyOfficer)
     : Boolean(safetyOfficer);
+  const hasExplicitBlankProjectOfficer =
+    project.reportDetails?.safetyOfficerBy !== undefined &&
+    project.reportDetails.safetyOfficerBy.trim() === '';
   const effectiveSafetyOfficer =
     safetyOfficer ||
     (signoffOverrides?.includeSafetyOfficer === true
-      ? effectiveDetails.safetyOfficerBy?.trim() || DEFAULT_SAFETY_OFFICER_NAME
+      ? effectiveDetails.safetyOfficerBy?.trim() ||
+        (hasExplicitBlankProjectOfficer ? '' : DEFAULT_SAFETY_OFFICER_NAME)
       : '');
   const matchingSafetySig = effectiveSafetyOfficer
     ? resolveMatchingSafetyOfficerSignature(project, effectiveSafetyOfficer)

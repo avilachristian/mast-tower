@@ -286,17 +286,29 @@ export function applyCommand(
       )
         throw new CommandError('A worker with that name already exists.');
       const old = roster.find((m) => m.id === id);
-      if (
-        old &&
-        old.category !== category &&
-        (s.haulingLogs.some((l) => l.haulerName === old.name) ||
+      if (old && old.category !== category) {
+        const oldNameLower = old.name.toLowerCase();
+        const hasRecords =
+          s.haulingLogs.some(
+            (l) => l.haulerName.toLowerCase() === oldNameLower
+          ) ||
+          (s.haulerPayouts ?? []).some(
+            (p) => p.haulerName.toLowerCase() === oldNameLower
+          ) ||
+          (s.haulerPayrollHistory ?? []).some((snap) =>
+            snap.items.some(
+              (item) => item.haulerName.toLowerCase() === oldNameLower
+            )
+          ) ||
           (s.civilAttendance ?? []).some((a) =>
             a.presentMemberIds.includes(id)
-          ))
-      )
-        throw new CommandError(
-          'Cannot change category of a worker with attendance or hauling records.'
-        );
+          );
+        if (hasRecords) {
+          throw new CommandError(
+            'Cannot change category of a worker with attendance or hauling records.'
+          );
+        }
+      }
       const member: ManpowerMember = {
         id,
         name,
@@ -313,16 +325,25 @@ export function applyCommand(
         .filter((m) => m.category === 'hauler' && m.active)
         .map((m) => m.name);
       if (old?.category === 'hauler' && old.name !== name) {
+        const oldLower = old.name.toLowerCase();
         s.haulingLogs = s.haulingLogs.map((l) =>
-          l.haulerName.toLowerCase() === old.name.toLowerCase()
+          l.haulerName.toLowerCase() === oldLower
             ? { ...l, haulerName: name }
             : l
         );
         s.haulerPayouts = (s.haulerPayouts ?? []).map((l) =>
-          l.haulerName.toLowerCase() === old.name.toLowerCase()
+          l.haulerName.toLowerCase() === oldLower
             ? { ...l, haulerName: name }
             : l
         );
+        s.haulerPayrollHistory = (s.haulerPayrollHistory ?? []).map((snap) => ({
+          ...snap,
+          items: snap.items.map((item) =>
+            item.haulerName.toLowerCase() === oldLower
+              ? { ...item, haulerName: name }
+              : item
+          ),
+        }));
       }
       break;
     }
@@ -428,12 +449,11 @@ export function applyCommand(
         'weather',
         'remarks',
       ]);
-      const haulerName = str(p.haulerName);
-      if (
-        !resolveKnownHaulerNames(s).some(
-          (n) => n.toLowerCase() === haulerName.toLowerCase()
-        )
-      )
+      const rawHaulerName = str(p.haulerName);
+      const haulerName = resolveKnownHaulerNames(s).find(
+        (n) => n.toLowerCase() === rawHaulerName.toLowerCase()
+      );
+      if (!haulerName)
         throw new CommandError(
           'Select an existing hauler. Ask the Site Engineer to add one if needed.'
         );
@@ -499,8 +519,11 @@ export function applyCommand(
     }
     case 'payout.save': {
       exact(p, ['id', 'date', 'haulerName', 'amountPhp', 'kind', 'notes']);
-      const haulerName = str(p.haulerName);
-      if (!resolveKnownHaulerNames(s).includes(haulerName))
+      const rawHaulerName = str(p.haulerName);
+      const haulerName = resolveKnownHaulerNames(s).find(
+        (n) => n.toLowerCase() === rawHaulerName.toLowerCase()
+      );
+      if (!haulerName)
         throw new CommandError('Unknown hauler.');
       if (
         (s.haulerPayouts ?? []).some((r) => r.id === id && r.payrollSnapshotId)
@@ -689,8 +712,9 @@ export function applyCommand(
           );
           for (const i of record.items) {
             const balance =
-              current.rows.find((r) => r.haulerName === i.haulerName)
-                ?.overallBalanceDuePhp ?? 0;
+              current.rows.find(
+                (r) => r.haulerName.toLowerCase() === i.haulerName.toLowerCase()
+              )?.overallBalanceDuePhp ?? 0;
             if (i.payoutReleasedPhp + (i.deductionPhp ?? 0) > balance + 0.01)
               throw new CommandError(
                 'Hauler balance changed. Review payroll before marking paid.',

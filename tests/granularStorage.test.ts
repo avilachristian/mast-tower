@@ -85,5 +85,24 @@ describe('granular storage & calculations optimization (B1, B2, B6)', () => {
     expect(result).toHaveLength(3);
     expect(result[1].materialsOnSite?.[0].onSiteQty).toBe(120);
     expect(result[2].materialsOnSite?.[0].onSiteQty).toBe(100);
+
+    // When log 1 remaining changes, downstream logs cascade accurately
+    const editedLogs = logs.map((l) =>
+      l.id === 'log-1'
+        ? {
+            ...l,
+            materialsOnSite: l.materialsOnSite!.map((m) => ({
+              ...m,
+              deliveredQty: 80,
+              remainingQty: 150,
+            })),
+          }
+        : l
+    );
+    const cascaded = recalculateDailyLogCarryOver(editedLogs, 'log-1');
+    expect(cascaded[1].materialsOnSite?.[0].onSiteQty).toBe(150);
+    expect(cascaded[1].materialsOnSite?.[0].remainingQty).toBe(130);
+    expect(cascaded[2].materialsOnSite?.[0].onSiteQty).toBe(130);
+    expect(cascaded[2].materialsOnSite?.[0].remainingQty).toBe(120);
   });
 });

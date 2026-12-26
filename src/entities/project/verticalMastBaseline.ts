@@ -576,7 +576,12 @@ export function normalizeVerticalMastState(vm: VerticalMastState): VerticalMastS
         ? 'plumbed_verified'
         : 'not_started';
 
-    if (baseUpdated.status === normalizedStatus && baseUpdated === sec) {
+    if (
+      baseUpdated.status === normalizedStatus &&
+      Boolean(baseUpdated.checklist?.plumbedAndInspected) ===
+        (normalizedStatus === 'plumbed_verified') &&
+      baseUpdated === sec
+    ) {
       return sec;
     }
 

@@ -61,12 +61,8 @@ export function SiteSurveyWorkspaceView({
 
   const printReport = useMemo<SiteSurveyReportEntry | null>(() => {
     if (!printReportId) return null;
-    return (
-      surveyData.reports.find((r) => r.id === printReportId) ??
-      selectedReport ??
-      null
-    );
-  }, [printReportId, surveyData.reports, selectedReport]);
+    return surveyData.reports.find((r) => r.id === printReportId) ?? null;
+  }, [printReportId, surveyData.reports]);
 
   const handleCreateReport = (includeSampleData = false) => {
     const entry = createEmptySiteSurveyReport({

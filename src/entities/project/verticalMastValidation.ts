@@ -61,36 +61,37 @@ export function validateTowerSectionUpdate(
         blockingSectionId: firstIncomplete.id,
       };
     }
-    return null;
   }
 
-  // Downward revert to Pending: check sections above target and attached guy layers
-  const installedAbove = vm.sections
-    .filter((s) => s.sectionNo > target.sectionNo && s.status !== 'not_started')
-    .sort((a, b) => a.sectionNo - b.sectionNo);
+  // Any non-completed status (Pending or intermediate stage) must also preserve top-down order & guy dependencies
+  if (nextStatus !== 'plumbed_verified') {
+    const installedAbove = vm.sections
+      .filter((s) => s.sectionNo > target.sectionNo && s.status !== 'not_started')
+      .sort((a, b) => a.sectionNo - b.sectionNo);
 
-  if (installedAbove.length > 0) {
-    const topInstalled = installedAbove[installedAbove.length - 1];
-    return {
-      kind: 'section_top_down_revert',
-      title: 'Upper Sections Still Installed',
-      message: `Cannot revert ${target.id} to "Pending / Not Started" while upper section${installedAbove.length > 1 ? 's' : ''} ${formatSectionRange(installedAbove)} remain marked installed.`,
-      detail: `Revert erected sections from the top down starting at ${topInstalled.id}, or use "Apply Range" in Mast Tower Status to clear ${target.id}–${topInstalled.id}.`,
-      blockingSectionId: topInstalled.id,
-    };
-  }
+    if (installedAbove.length > 0) {
+      const topInstalled = installedAbove[installedAbove.length - 1];
+      return {
+        kind: 'section_top_down_revert',
+        title: 'Upper Sections Still Installed',
+        message: `Cannot revert ${target.id} while upper section${installedAbove.length > 1 ? 's' : ''} ${formatSectionRange(installedAbove)} remain marked installed.`,
+        detail: `Revert erected sections from the top down starting at ${topInstalled.id}, or use "Apply Range" in Mast Tower Status to clear ${target.id}–${topInstalled.id}.`,
+        blockingSectionId: topInstalled.id,
+      };
+    }
 
-  const activeGuys = vm.guyLayers.filter(
-    (g) => g.sectionId === target.id && g.status !== 'not_started'
-  );
-  if (activeGuys.length > 0) {
-    return {
-      kind: 'section_has_active_guys',
-      title: 'Attached Guy Layer Still Marked Installed',
-      message: `Cannot revert ${target.id} to "Pending / Not Started" while attached guy layer ${activeGuys.map((g) => g.id).join(', ')} is still marked installed or tensioned.`,
-      detail: `Reset ${activeGuys.map((g) => g.id).join(', ')} back to "Pending / Not Installed" before reverting ${target.id}.`,
-      blockingSectionId: target.id,
-    };
+    const activeGuys = vm.guyLayers.filter(
+      (g) => g.sectionId === target.id && g.status !== 'not_started'
+    );
+    if (activeGuys.length > 0) {
+      return {
+        kind: 'section_has_active_guys',
+        title: 'Attached Guy Layer Still Marked Installed',
+        message: `Cannot revert ${target.id} while attached guy layer ${activeGuys.map((g) => g.id).join(', ')} is still marked installed or tensioned.`,
+        detail: `Reset ${activeGuys.map((g) => g.id).join(', ')} back to "Pending / Not Installed" before reverting ${target.id}.`,
+        blockingSectionId: target.id,
+      };
+    }
   }
 
   return null;
@@ -126,44 +127,57 @@ export function validateTowerSectionRangeUpdate(
         blockingSectionId: firstIncomplete.id,
       };
     }
-    return null;
+
+    if (hi > lo && nextStatus !== 'plumbed_verified') {
+      const firstLoId = `S${String(lo).padStart(2, '0')}`;
+      const nextId = `S${String(lo + 1).padStart(2, '0')}`;
+      return {
+        kind: 'section_bottom_up',
+        title: 'Bottom-Up Erection Order Required',
+        message: `Cannot apply partial stage "${TOWER_SECTION_STATUS_META[nextStatus].label}" across multiple sections (${firstLoId}–S${String(hi).padStart(2, '0')}) at once.`,
+        detail: `Each lower section must reach "Tower Leg Installed" before advancing ${nextId} above it.`,
+        blockingSectionId: firstLoId,
+      };
+    }
   }
 
-  const installedAbove = vm.sections
-    .filter((s) => s.sectionNo > hi && s.status !== 'not_started')
-    .sort((a, b) => a.sectionNo - b.sectionNo);
+  if (nextStatus !== 'plumbed_verified') {
+    const installedAbove = vm.sections
+      .filter((s) => s.sectionNo > hi && s.status !== 'not_started')
+      .sort((a, b) => a.sectionNo - b.sectionNo);
 
-  if (installedAbove.length > 0) {
-    const topInstalled = installedAbove[installedAbove.length - 1];
-    const loId = `S${String(lo).padStart(2, '0')}`;
-    const hiId = `S${String(hi).padStart(2, '0')}`;
-    const rangeLabel = lo === hi ? loId : `${loId}–${hiId}`;
-    return {
-      kind: 'section_top_down_revert',
-      title: 'Upper Sections Still Installed',
-      message: `Cannot revert ${rangeLabel} to "Pending / Not Started" while upper section${installedAbove.length > 1 ? 's' : ''} ${formatSectionRange(installedAbove)} remain marked installed.`,
-      detail: `Extend your revert range up to ${topInstalled.id} so sections are cleared from the top down.`,
-      blockingSectionId: topInstalled.id,
-    };
-  }
+    if (installedAbove.length > 0) {
+      const topInstalled = installedAbove[installedAbove.length - 1];
+      const loId = `S${String(lo).padStart(2, '0')}`;
+      const hiId = `S${String(hi).padStart(2, '0')}`;
+      const rangeLabel = lo === hi ? loId : `${loId}–${hiId}`;
+      return {
+        kind: 'section_top_down_revert',
+        title: 'Upper Sections Still Installed',
+        message: `Cannot revert ${rangeLabel} while upper section${installedAbove.length > 1 ? 's' : ''} ${formatSectionRange(installedAbove)} remain marked installed.`,
+        detail: `Extend your revert range up to ${topInstalled.id} so sections are cleared from the top down.`,
+        blockingSectionId: topInstalled.id,
+      };
+    }
 
-  const sectionIdsInRange = new Set(
-    vm.sections
-      .filter((s) => s.sectionNo >= lo && s.sectionNo <= hi)
-      .map((s) => s.id)
-  );
-  const activeGuysInRange = vm.guyLayers.filter(
-    (g) => sectionIdsInRange.has(g.sectionId) && g.status !== 'not_started'
-  );
-  if (activeGuysInRange.length > 0) {
-    const firstGuy = activeGuysInRange[0];
-    return {
-      kind: 'section_has_active_guys',
-      title: 'Attached Guy Layers Still Marked Installed',
-      message: `Cannot revert sections containing installed/tensioned guy cables (${activeGuysInRange.map((g) => g.id).join(', ')}).`,
-      detail: `Reset guy layer ${firstGuy.id} back to "Pending / Not Installed" first before clearing ${firstGuy.sectionId}.`,
-      blockingSectionId: firstGuy.sectionId,
-    };
+    const sectionIdsInRange = new Set(
+      vm.sections
+        .filter((s) => s.sectionNo >= lo && s.sectionNo <= hi)
+        .map((s) => s.id)
+    );
+    const activeGuysInRange = vm.guyLayers.filter(
+      (g) => sectionIdsInRange.has(g.sectionId) && g.status !== 'not_started'
+    );
+    if (activeGuysInRange.length > 0) {
+      const firstGuy = activeGuysInRange[0];
+      return {
+        kind: 'section_has_active_guys',
+        title: 'Attached Guy Layers Still Marked Installed',
+        message: `Cannot revert sections containing installed/tensioned guy cables (${activeGuysInRange.map((g) => g.id).join(', ')}).`,
+        detail: `Reset guy layer ${firstGuy.id} back to "Pending / Not Installed" first before clearing ${firstGuy.sectionId}.`,
+        blockingSectionId: firstGuy.sectionId,
+      };
+    }
   }
 
   return null;
@@ -186,15 +200,25 @@ export function validateGuyLayerUpdate(
   if (!guyLayer) return null;
 
   const hostSection = vm.sections.find((s) => s.id === guyLayer.sectionId);
-  if (hostSection && hostSection.status !== 'plumbed_verified') {
-    const incompleteUpToHost = vm.sections
-      .filter((s) => s.sectionNo <= hostSection.sectionNo && s.status !== 'plumbed_verified')
-      .sort((a, b) => a.sectionNo - b.sectionNo);
-    const firstIncomplete = incompleteUpToHost[0] ?? hostSection;
+  if (!hostSection) {
+    return {
+      kind: 'guy_requires_section',
+      title: `Host Tower Section ${guyLayer.sectionId} Missing`,
+      message: `Cannot update guy layer ${guyLayer.id} (+${guyLayer.elevationM.toFixed(1)} m) because host section ${guyLayer.sectionId} is missing.`,
+      detail: 'Restore missing tower sections before updating guy layers.',
+      blockingSectionId: guyLayer.sectionId,
+    };
+  }
+
+  const incompleteUpToHost = vm.sections
+    .filter((s) => s.sectionNo <= hostSection.sectionNo && s.status !== 'plumbed_verified')
+    .sort((a, b) => a.sectionNo - b.sectionNo);
+  if (incompleteUpToHost.length > 0) {
+    const firstIncomplete = incompleteUpToHost[0];
     return {
       kind: 'guy_requires_section',
       title: `Host Tower Section ${hostSection.id} Not Completed`,
-      message: `Cannot update guy layer ${guyLayer.id} (+${guyLayer.elevationM.toFixed(1)} m) before host tower section ${hostSection.id} is marked "Tower Leg Installed".`,
+      message: `Cannot update guy layer ${guyLayer.id} (+${guyLayer.elevationM.toFixed(1)} m) before host tower section ${hostSection.id} and all lower sections are marked "Tower Leg Installed".`,
       detail: `Erect lower tower sections bottom-up (${formatSectionRange(incompleteUpToHost)}) starting at ${firstIncomplete.id} before installing or tensioning ${guyLayer.id} guy cables.`,
       blockingSectionId: firstIncomplete.id,
     };

@@ -197,29 +197,35 @@ export function resolveFoundationSpec(
     (overburdenDepthM + thicknessM + leanThicknessM).toFixed(3)
   );
 
-  const volRatio =
-    defaults.structuralConcreteCuM > 0
+  const totalDefaultsVol =
+    defaults.structuralConcreteCuM + defaults.leanConcreteCuM;
+  const volRatio = structuralDimsChanged
+    ? defaults.structuralConcreteCuM > 0
       ? structuralConcreteCuM / defaults.structuralConcreteCuM
+      : 1
+    : totalDefaultsVol > 0
+      ? totalConcreteCuM / totalDefaultsVol
       : 1;
+  const concreteDimsChanged = structuralDimsChanged || leanDimsChanged;
 
-  const cementBags =
-    custom?.cementBags !== undefined
-      ? Math.round(finiteNonNegative(custom.cementBags, defaults.cementBags))
-      : structuralDimsChanged
-        ? Math.round(defaults.cementBags * volRatio)
-        : defaults.cementBags;
-  const sandBags =
-    custom?.sandBags !== undefined
-      ? Math.round(finiteNonNegative(custom.sandBags, defaults.sandBags))
-      : structuralDimsChanged
-        ? Math.round(defaults.sandBags * volRatio)
-        : defaults.sandBags;
-  const gravelBags =
-    custom?.gravelBags !== undefined
-      ? Math.round(finiteNonNegative(custom.gravelBags, defaults.gravelBags))
-      : structuralDimsChanged
-        ? Math.round(defaults.gravelBags * volRatio)
-        : defaults.gravelBags;
+  const isFiniteCustom = (v: number | undefined): v is number =>
+    typeof v === 'number' && Number.isFinite(v);
+
+  const cementBags = isFiniteCustom(custom?.cementBags)
+    ? Math.round(finiteNonNegative(custom.cementBags, defaults.cementBags))
+    : concreteDimsChanged
+      ? Math.round(defaults.cementBags * volRatio)
+      : defaults.cementBags;
+  const sandBags = isFiniteCustom(custom?.sandBags)
+    ? Math.round(finiteNonNegative(custom.sandBags, defaults.sandBags))
+    : concreteDimsChanged
+      ? Math.round(defaults.sandBags * volRatio)
+      : defaults.sandBags;
+  const gravelBags = isFiniteCustom(custom?.gravelBags)
+    ? Math.round(finiteNonNegative(custom.gravelBags, defaults.gravelBags))
+    : concreteDimsChanged
+      ? Math.round(defaults.gravelBags * volRatio)
+      : defaults.gravelBags;
 
   const rebarM02Count = Math.round(
     finiteNonNegative(custom?.rebarM02Count, defaults.rebarM02Count)

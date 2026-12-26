@@ -395,12 +395,25 @@ export function computeHaulerCreditLedgers(
 
   const tripsChronological: HaulingTripSummary[] = sortedRawTrips.map((group) => {
     const hKey = normalizeKey(group.haulerName);
-    const totalKg = round2(group.items.reduce((sum, i) => sum + (Number(i.totalKg) || 0), 0));
+    const totalKg = round2(
+      group.items.reduce((sum, i) => sum + Math.max(0, Number(i.totalKg) || 0), 0)
+    );
+    const firstWithRate = group.items.find(
+      (i) =>
+        typeof i.effectiveCreditBlockKg === 'number' &&
+        Number.isFinite(i.effectiveCreditBlockKg) &&
+        i.effectiveCreditBlockKg > 0 &&
+        typeof i.effectiveRatePerBlockPhp === 'number' &&
+        Number.isFinite(i.effectiveRatePerBlockPhp) &&
+        i.effectiveRatePerBlockPhp >= 0
+    );
+    const tripBlockKg = firstWithRate?.effectiveCreditBlockKg ?? creditBlockKg;
+    const tripRatePhp = firstWithRate?.effectiveRatePerBlockPhp ?? ratePerBlockPhp;
     const priorExcessKg = excessByHauler.get(hKey) ?? 0;
     const effectiveKg = round2(totalKg + priorExcessKg);
-    const creditsEarned = computeHaulingBlockCredits(effectiveKg, creditBlockKg);
-    const payoutEarnedPhp = round2(creditsEarned * ratePerBlockPhp);
-    const excessAfterKg = round2(effectiveKg - creditsEarned * creditBlockKg);
+    const creditsEarned = computeHaulingBlockCredits(effectiveKg, tripBlockKg);
+    const payoutEarnedPhp = round2(creditsEarned * tripRatePhp);
+    const excessAfterKg = round2(effectiveKg - creditsEarned * tripBlockKg);
 
     excessByHauler.set(hKey, excessAfterKg);
 
@@ -422,7 +435,7 @@ export function computeHaulerCreditLedgers(
     st.totalHauledKg = round2(st.totalHauledKg + totalKg);
     st.totalCredits += creditsEarned;
     st.currentExcessKg = excessAfterKg;
-    st.grossEarnedPhp += payoutEarnedPhp;
+    st.grossEarnedPhp = round2(st.grossEarnedPhp + payoutEarnedPhp);
 
     for (const item of group.items) {
       const matched = matchHaulingEntryToCentralMaterial(item, centralMaterials);
@@ -469,14 +482,34 @@ export function computeHaulerCreditLedgers(
 
   const paidByHauler = new Map<string, number>();
   const deductedByHauler = new Map<string, number>();
+  const payoutDisplayNames = new Map<string, string>();
   for (const p of payouts) {
     const hKey = normalizeKey(p.haulerName);
     if (!hKey) continue;
+    if (!payoutDisplayNames.has(hKey) && p.haulerName.trim()) {
+      payoutDisplayNames.set(hKey, p.haulerName.trim());
+    }
     const amt = Math.max(0, Number(p.amountPhp) || 0);
     if (p.kind === 'deduction') {
       deductedByHauler.set(hKey, round2((deductedByHauler.get(hKey) ?? 0) + amt));
     } else {
       paidByHauler.set(hKey, round2((paidByHauler.get(hKey) ?? 0) + amt));
+    }
+  }
+
+  // Ensure haulers with cash advances or payouts (and zero trips yet) still appear in ledgers & totals
+  for (const [hKey, displayName] of payoutDisplayNames.entries()) {
+    if (!haulerStats.has(hKey)) {
+      haulerStats.set(hKey, {
+        displayName,
+        dates: new Set(),
+        tripsCompleted: 0,
+        totalHauledKg: 0,
+        totalCredits: 0,
+        currentExcessKg: 0,
+        grossEarnedPhp: 0,
+        materials: new Map(),
+      });
     }
   }
 
@@ -570,19 +603,39 @@ export function computeCentralMaterialStatuses(
     );
   }
 
-  const usedById = new Map<string, number>();
-  const usedByName = new Map<string, number>();
+  const materialById = new Map(materials.map((m) => [m.id, m]));
+  const materialByName = new Map(
+    materials.map((m) => [normalizeKey(m.name), m])
+  );
+  const usedByCentralId = new Map<string, number>();
+
   for (const dl of project.dailyLogs) {
-    for (const mat of dl.materialsOnSite ?? []) {
+    const rows =
+      dl.materialsOnSite && dl.materialsOnSite.length > 0
+        ? dl.materialsOnSite
+        : [
+            ...(Number(dl.cementUsedBags) > 0
+              ? [{ id: 'mat-cement', name: 'Cement', usedTodayQty: dl.cementUsedBags }]
+              : []),
+            ...(Number(dl.sandUsedBags) > 0
+              ? [{ id: 'mat-sand', name: 'Sand', usedTodayQty: dl.sandUsedBags }]
+              : []),
+            ...(Number(dl.gravelUsedBags) > 0
+              ? [{ id: 'mat-gravel', name: 'Gravel', usedTodayQty: dl.gravelUsedBags }]
+              : []),
+          ];
+
+    for (const mat of rows) {
       const used = Math.max(0, Number(mat.usedTodayQty) || 0);
       if (used <= 0) continue;
-      if (mat.id) {
-        usedById.set(mat.id, round2((usedById.get(mat.id) ?? 0) + used));
-      }
-      const nameKey = normalizeKey(mat.name);
-      if (nameKey) {
-        usedByName.set(nameKey, round2((usedByName.get(nameKey) ?? 0) + used));
-      }
+      const matched =
+        (mat.id ? materialById.get(mat.id) : undefined) ??
+        materialByName.get(normalizeKey(mat.name));
+      if (!matched) continue;
+      usedByCentralId.set(
+        matched.id,
+        round2((usedByCentralId.get(matched.id) ?? 0) + used)
+      );
     }
   }
 
@@ -594,9 +647,7 @@ export function computeCentralMaterialStatuses(
     const onSiteOpeningQty = round2(item.onSiteOpeningQty ?? 0);
     const totalDeliveredToSiteQty = round2(onSiteOpeningQty + hauledQty);
 
-    const usedFromId = usedById.get(item.id);
-    const usedFromName = usedByName.get(normalizeKey(item.name));
-    const usedOnSiteQty = round2(usedFromId ?? usedFromName ?? 0);
+    const usedOnSiteQty = round2(usedByCentralId.get(item.id) ?? 0);
 
     const onSiteRemainingQty = Math.max(
       0,
@@ -687,16 +738,27 @@ export function buildCentralizedDailyLogMaterials(
     if (k) prevByName.set(k, r);
   }
 
-  // If there is no previous Daily Log yet, count opening on-site + trips hauled strictly before `date`
-  const priorHauledById = new Map<string, number>();
-  if (!prevLog) {
-    for (const log of project.haulingLogs) {
-      if ((log.date || '') >= date) continue;
-      const matched = matchHaulingEntryToCentralMaterial(log, central);
-      if (!matched) continue;
-      priorHauledById.set(
+  // Count prior hauling before `date`:
+  // - If no prevLog exists (or a row had no prior match), sum all trips strictly before `date`
+  // - If prevLog exists, also sum any gap-day hauling trips strictly between prevLog.date and `date`
+  const priorHauledBeforeDateById = new Map<string, number>();
+  const gapHauledById = new Map<string, number>();
+  const prevDate = prevLog?.date || '';
+  for (const log of project.haulingLogs) {
+    const logDate = log.date || '';
+    if (logDate >= date) continue;
+    const matched = matchHaulingEntryToCentralMaterial(log, central);
+    if (!matched) continue;
+    const qty = Number(log.quantity) || 0;
+    if (qty <= 0) continue;
+    priorHauledBeforeDateById.set(
+      matched.id,
+      round2((priorHauledBeforeDateById.get(matched.id) ?? 0) + qty)
+    );
+    if (prevLog && logDate > prevDate) {
+      gapHauledById.set(
         matched.id,
-        round2((priorHauledById.get(matched.id) ?? 0) + (Number(log.quantity) || 0))
+        round2((gapHauledById.get(matched.id) ?? 0) + qty)
       );
     }
   }
@@ -711,8 +773,11 @@ export function buildCentralizedDailyLogMaterials(
 
     const prevMatch = prevById.get(item.id) ?? prevByName.get(k);
     const onSiteQty = prevMatch
-      ? computeRemaining(prevMatch)
-      : round2((item.onSiteOpeningQty ?? 0) + (priorHauledById.get(item.id) ?? 0));
+      ? round2(computeRemaining(prevMatch) + (gapHauledById.get(item.id) ?? 0))
+      : round2(
+          (item.onSiteOpeningQty ?? 0) +
+            (priorHauledBeforeDateById.get(item.id) ?? 0)
+        );
     const deliveredQty =
       deliveries.byId.get(item.id) ?? deliveries.byName.get(k) ?? 0;
 

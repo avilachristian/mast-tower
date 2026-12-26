@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
   Circle,
@@ -25,6 +25,62 @@ import { useProjectStore } from '@/shared/state/projectStore';
 import { useUiStore } from '@/shared/state/uiStore';
 import { GroundAnchorPlan2D } from '@/widgets/layout-plan/GroundAnchorPlan2D';
 import { ActivityReportSheet } from './ActivityReportSheet';
+
+function SpecNumericInput({
+  value,
+  min = 0,
+  step = 'any',
+  integer = false,
+  onCommit,
+  className,
+}: {
+  value: number;
+  min?: number;
+  step?: string;
+  integer?: boolean;
+  onCommit: (raw: string) => void;
+  className: string;
+}) {
+  const [focused, setFocused] = useState(false);
+  const [raw, setRaw] = useState(() => String(value));
+
+  useEffect(() => {
+    if (!focused) {
+      setRaw(String(value));
+    }
+  }, [value, focused]);
+
+  return (
+    <input
+      type="number"
+      step={step}
+      min={min}
+      value={raw}
+      onFocus={() => setFocused(true)}
+      onChange={(e) => {
+        const next = e.target.value;
+        setRaw(next);
+        if (next.trim() === '' || next.endsWith('.')) return;
+        const parsed = integer ? Number.parseInt(next, 10) : Number.parseFloat(next);
+        if (Number.isFinite(parsed) && parsed >= min) {
+          onCommit(next);
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        const parsed = integer ? Number.parseInt(raw, 10) : Number.parseFloat(raw);
+        if (Number.isFinite(parsed)) {
+          const clamped = Math.max(min, parsed);
+          onCommit(String(clamped));
+          setRaw(String(clamped));
+        } else {
+          setRaw(String(value));
+        }
+      }}
+      className={className}
+    />
+  );
+}
 
 export function FoundationActivityReportView({
   project,
@@ -338,13 +394,12 @@ export function FoundationActivityReportView({
                         <span className="text-[11px] font-medium text-slate-600">
                           Length (m)
                         </span>
-                        <input
-                          type="number"
-                          step="0.05"
-                          min="0.1"
+                        <SpecNumericInput
+                          step="any"
+                          min={0.1}
                           value={resolvedSpec.lengthM}
-                          onChange={(e) =>
-                            handleNumericDimensionChange('lengthM', e.target.value)
+                          onCommit={(val) =>
+                            handleNumericDimensionChange('lengthM', val)
                           }
                           className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 tabular-nums focus:border-sky-500 focus:outline-none"
                         />
@@ -353,13 +408,12 @@ export function FoundationActivityReportView({
                         <span className="text-[11px] font-medium text-slate-600">
                           Width (m)
                         </span>
-                        <input
-                          type="number"
-                          step="0.05"
-                          min="0.1"
+                        <SpecNumericInput
+                          step="any"
+                          min={0.1}
                           value={resolvedSpec.widthM}
-                          onChange={(e) =>
-                            handleNumericDimensionChange('widthM', e.target.value)
+                          onCommit={(val) =>
+                            handleNumericDimensionChange('widthM', val)
                           }
                           className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 tabular-nums focus:border-sky-500 focus:outline-none"
                         />
@@ -368,13 +422,12 @@ export function FoundationActivityReportView({
                         <span className="text-[11px] font-medium text-slate-600">
                           Pad Depth (m)
                         </span>
-                        <input
-                          type="number"
-                          step="0.05"
-                          min="0.1"
+                        <SpecNumericInput
+                          step="any"
+                          min={0.1}
                           value={resolvedSpec.thicknessM}
-                          onChange={(e) =>
-                            handleNumericDimensionChange('thicknessM', e.target.value)
+                          onCommit={(val) =>
+                            handleNumericDimensionChange('thicknessM', val)
                           }
                           className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 tabular-nums focus:border-sky-500 focus:outline-none"
                         />
@@ -383,16 +436,12 @@ export function FoundationActivityReportView({
                         <span className="text-[11px] font-medium text-slate-600">
                           Overburden (m)
                         </span>
-                        <input
-                          type="number"
-                          step="0.05"
-                          min="0"
+                        <SpecNumericInput
+                          step="any"
+                          min={0}
                           value={resolvedSpec.overburdenDepthM}
-                          onChange={(e) =>
-                            handleNumericDimensionChange(
-                              'overburdenDepthM',
-                              e.target.value
-                            )
+                          onCommit={(val) =>
+                            handleNumericDimensionChange('overburdenDepthM', val)
                           }
                           className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 tabular-nums focus:border-sky-500 focus:outline-none"
                         />
@@ -401,13 +450,12 @@ export function FoundationActivityReportView({
                         <span className="text-[11px] font-medium text-slate-600">
                           Lean Concrete (m)
                         </span>
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
+                        <SpecNumericInput
+                          step="any"
+                          min={0}
                           value={resolvedSpec.leanThicknessM}
-                          onChange={(e) =>
-                            handleNumericDimensionChange('leanThicknessM', e.target.value)
+                          onCommit={(val) =>
+                            handleNumericDimensionChange('leanThicknessM', val)
                           }
                           className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 tabular-nums focus:border-sky-500 focus:outline-none"
                         />
@@ -416,13 +464,12 @@ export function FoundationActivityReportView({
                         <span className="text-[11px] font-medium text-slate-600">
                           Cover (mm)
                         </span>
-                        <input
-                          type="number"
-                          step="5"
-                          min="0"
+                        <SpecNumericInput
+                          step="any"
+                          min={0}
                           value={resolvedSpec.concreteCoverMm}
-                          onChange={(e) =>
-                            handleNumericDimensionChange('concreteCoverMm', e.target.value)
+                          onCommit={(val) =>
+                            handleNumericDimensionChange('concreteCoverMm', val)
                           }
                           className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 tabular-nums focus:border-sky-500 focus:outline-none"
                         />
@@ -440,12 +487,12 @@ export function FoundationActivityReportView({
                         <span className="text-[11px] font-medium text-slate-600">
                           Cement (bags)
                         </span>
-                        <input
-                          type="number"
-                          min="0"
+                        <SpecNumericInput
+                          min={0}
+                          integer
                           value={resolvedSpec.cementBags}
-                          onChange={(e) =>
-                            handleCountOverrideChange('cementBags', e.target.value)
+                          onCommit={(val) =>
+                            handleCountOverrideChange('cementBags', val)
                           }
                           className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 tabular-nums focus:border-sky-500 focus:outline-none"
                         />
@@ -454,12 +501,12 @@ export function FoundationActivityReportView({
                         <span className="text-[11px] font-medium text-slate-600">
                           Sand (bags)
                         </span>
-                        <input
-                          type="number"
-                          min="0"
+                        <SpecNumericInput
+                          min={0}
+                          integer
                           value={resolvedSpec.sandBags}
-                          onChange={(e) =>
-                            handleCountOverrideChange('sandBags', e.target.value)
+                          onCommit={(val) =>
+                            handleCountOverrideChange('sandBags', val)
                           }
                           className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 tabular-nums focus:border-sky-500 focus:outline-none"
                         />
@@ -468,12 +515,12 @@ export function FoundationActivityReportView({
                         <span className="text-[11px] font-medium text-slate-600">
                           Gravel (bags)
                         </span>
-                        <input
-                          type="number"
-                          min="0"
+                        <SpecNumericInput
+                          min={0}
+                          integer
                           value={resolvedSpec.gravelBags}
-                          onChange={(e) =>
-                            handleCountOverrideChange('gravelBags', e.target.value)
+                          onCommit={(val) =>
+                            handleCountOverrideChange('gravelBags', val)
                           }
                           className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 tabular-nums focus:border-sky-500 focus:outline-none"
                         />
@@ -482,12 +529,12 @@ export function FoundationActivityReportView({
                         <span className="text-[11px] font-medium text-slate-600">
                           Main Rebar (pcs)
                         </span>
-                        <input
-                          type="number"
-                          min="0"
+                        <SpecNumericInput
+                          min={0}
+                          integer
                           value={resolvedSpec.rebarM02Count}
-                          onChange={(e) =>
-                            handleCountOverrideChange('rebarM02Count', e.target.value)
+                          onCommit={(val) =>
+                            handleCountOverrideChange('rebarM02Count', val)
                           }
                           className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 tabular-nums focus:border-sky-500 focus:outline-none"
                         />
@@ -496,12 +543,12 @@ export function FoundationActivityReportView({
                         <span className="text-[11px] font-medium text-slate-600">
                           Chair Bar (pcs)
                         </span>
-                        <input
-                          type="number"
-                          min="0"
+                        <SpecNumericInput
+                          min={0}
+                          integer
                           value={resolvedSpec.rebarM26Count}
-                          onChange={(e) =>
-                            handleCountOverrideChange('rebarM26Count', e.target.value)
+                          onCommit={(val) =>
+                            handleCountOverrideChange('rebarM26Count', val)
                           }
                           className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 tabular-nums focus:border-sky-500 focus:outline-none"
                         />
@@ -510,12 +557,12 @@ export function FoundationActivityReportView({
                         <span className="text-[11px] font-medium text-slate-600">
                           Phenolic (pcs)
                         </span>
-                        <input
-                          type="number"
-                          min="0"
+                        <SpecNumericInput
+                          min={0}
+                          integer
                           value={resolvedSpec.phenolicBoards}
-                          onChange={(e) =>
-                            handleCountOverrideChange('phenolicBoards', e.target.value)
+                          onCommit={(val) =>
+                            handleCountOverrideChange('phenolicBoards', val)
                           }
                           className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 tabular-nums focus:border-sky-500 focus:outline-none"
                         />

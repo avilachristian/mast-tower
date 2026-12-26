@@ -84,6 +84,7 @@ import {
   type WeeklyFoundationMaterialGroup,
 } from '@/entities/project/weeklyReport';
 import { uploadOrStageProjectImage } from '@/shared/lib/imageUpload';
+import { usePwaStore } from '@/shared/pwa/pwaManager';
 import { useAuthStore } from '@/shared/state/authStore';
 import { useFeedbackStore } from '@/shared/state/feedbackStore';
 import { useProjectStore } from '@/shared/state/projectStore';
@@ -133,7 +134,7 @@ function toDraft(entry: WeeklyProgressReportEntry): WeeklyReportDraft {
       ...d,
       activities: d.activities.length > 0 ? [...d.activities] : [''],
     })),
-    activities: entry.activities.map((a) => ({ ...a })),
+    activities: (entry.activities ?? []).map((a) => ({ ...a })),
     delayItems: (entry.delayItems ?? []).map((d) => ({ ...d })),
     centralMaterialPool: pool,
     materialDeliveryItems: syncedMaterials,
@@ -144,7 +145,7 @@ function toDraft(entry: WeeklyProgressReportEntry): WeeklyReportDraft {
     showLogHaulingOnPrint: entry.showLogHaulingOnPrint !== false,
     showIndividualFoundationStatusOnPrint:
       entry.showIndividualFoundationStatusOnPrint !== false,
-    documentationItems: entry.documentationItems.map((d) => ({ ...d })),
+    documentationItems: (entry.documentationItems ?? []).map((d) => ({ ...d })),
   };
 }
 
@@ -194,23 +195,38 @@ export function WeeklyProgressReportView({
   const [activeSection, setActiveSection] =
     useState<WeeklyReportSectionTab>('details');
   const [showSavedHistory, setShowSavedHistory] = useState(false);
-  const [uploadingDocIdx, setUploadingDocIdx] = useState<number | null>(null);
+  const [uploadingDocId, setUploadingDocId] = useState<string | null>(null);
   const [selectedMaterialFoundation, setSelectedMaterialFoundation] =
     useState<string>('__all__');
   const [customMaterialRowIds, setCustomMaterialRowIds] = useState<
     Record<string, boolean>
   >({});
   const validationBannerRef = useRef<HTMLDivElement>(null);
+  const sessionRef = useRef({ activeProjectId, selectedReportId });
+  sessionRef.current = { activeProjectId, selectedReportId };
 
   // Reset editor selection cleanly when switching active projects
   useEffect(() => {
     const latest = sortWeeklyReportsNewestFirst(project.weeklyReports)[0] ?? null;
     setSelectedReportId(latest?.id ?? null);
     setExplicitNewDraft(false);
+    setSelectedMaterialFoundation('__all__');
+    setCustomMaterialRowIds({});
+    setUploadingDocId(null);
+    setIsSyncingSave(false);
     setDraft(latest ? toDraft(latest) : createDefaultWeeklyReportDraft(project));
     setIsDirty(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeProjectId]);
+
+  // Keep clean loaded draft in sync when saved report updates externally (e.g., R2 photo URL conversion or cloud pull)
+  useEffect(() => {
+    if (!selectedReportId || isDirty) return;
+    const saved = sortedReports.find((r) => r.id === selectedReportId);
+    if (saved) {
+      setDraft(toDraft(saved));
+    }
+  }, [sortedReports, selectedReportId, isDirty]);
 
   // When project state finishes hydrating from IndexedDB / Cloud Sync after initial mount,
   // automatically load the newest saved weekly report if the user hasn't started editing a new draft.
@@ -268,9 +284,21 @@ export function WeeklyProgressReportView({
     [draft.activities]
   );
 
-  const materialSummary = useMemo(
-    () => computeWeeklyMaterialDeliverySummary(draft.materialDeliveryItems),
+  const nonEmptyMaterialItems = useMemo(
+    () =>
+      (draft.materialDeliveryItems ?? []).filter(
+        (m) =>
+          m.materialName.trim().length > 0 ||
+          (Number(m.estimatedRequiredQty) || 0) > 0 ||
+          (Number(m.stockyardQty) || 0) > 0 ||
+          (Number(m.siteQty) || 0) > 0
+      ),
     [draft.materialDeliveryItems]
+  );
+
+  const materialSummary = useMemo(
+    () => computeWeeklyMaterialDeliverySummary(nonEmptyMaterialItems),
+    [nonEmptyMaterialItems]
   );
 
   const materialGroupsAll = useMemo(
@@ -436,7 +464,20 @@ export function WeeklyProgressReportView({
     }
   };
 
-  const handleSelectSavedReport = (id: string) => {
+  const confirmDiscardIfDirty = async (): Promise<boolean> => {
+    if (!isDirty) return true;
+    return requestConfirm({
+      tone: 'warning',
+      title: 'Discard Unsaved Weekly Report Edits?',
+      message:
+        'You have unsaved changes in the current weekly progress report. Switching reports now will discard those edits.',
+      confirmLabel: 'Discard Changes',
+    });
+  };
+
+  const handleSelectSavedReport = async (id: string) => {
+    if (id !== '__new__' && id === selectedReportId) return;
+    if (!(await confirmDiscardIfDirty())) return;
     if (id === '__new__') {
       startFreshWeeklyDraft(false);
       return;
@@ -451,7 +492,8 @@ export function WeeklyProgressReportView({
     setIsDirty(false);
   };
 
-  const handleStartNewWeek = () => {
+  const handleStartNewWeek = async () => {
+    if (!(await confirmDiscardIfDirty())) return;
     startFreshWeeklyDraft(true);
   };
 
@@ -663,16 +705,19 @@ export function WeeklyProgressReportView({
 
     // Also push the saved weekly report to cloud immediately when online & signed in as super_admin
     const auth = useAuthStore.getState();
-    const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+    const isOnline = usePwaStore.getState().isOnline;
+    const syncProjectId = activeProjectId;
     if (
-      activeProjectId &&
+      syncProjectId &&
       isOnline &&
       auth.status === 'authenticated' &&
       auth.user?.role === 'super_admin'
     ) {
       setIsSyncingSave(true);
-      void syncSingleProjectToCloud(activeProjectId).finally(() => {
-        setIsSyncingSave(false);
+      void syncSingleProjectToCloud(syncProjectId).finally(() => {
+        if (sessionRef.current.activeProjectId === syncProjectId) {
+          setIsSyncingSave(false);
+        }
       });
     }
 
@@ -964,7 +1009,10 @@ export function WeeklyProgressReportView({
     } else {
       patchDraft({
         extendToSunday: false,
-        ...(satEnd && sunEnd && draft.weekEndDate === sunEnd
+        ...(satEnd &&
+        sunEnd &&
+        draft.weekEndDate === sunEnd &&
+        satEnd >= draft.weekStartDate
           ? { weekEndDate: satEnd }
           : {}),
       });
@@ -1361,23 +1409,40 @@ export function WeeklyProgressReportView({
   };
 
   const handleUploadDocPhoto = async (
-    idx: number,
+    docId: string,
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setUploadingDocIdx(idx);
+    const capturedProjectId = activeProjectId;
+    const capturedReportId = selectedReportId;
+    setUploadingDocId(docId);
     try {
       const uploaded = await uploadOrStageProjectImage({
         file,
-        projectId: activeProjectId,
+        projectId: capturedProjectId,
         category: 'weekly_report',
       });
       if (!uploaded) return;
-      handleUpdateDocRow(idx, {
-        photoDataUrl: uploaded.url,
-        photoName: uploaded.name,
-      });
+      if (
+        sessionRef.current.activeProjectId !== capturedProjectId ||
+        sessionRef.current.selectedReportId !== capturedReportId
+      ) {
+        return;
+      }
+      setDraft((prev) => ({
+        ...prev,
+        documentationItems: prev.documentationItems.map((row) =>
+          row.id === docId
+            ? {
+                ...row,
+                photoDataUrl: uploaded.url,
+                photoName: uploaded.name,
+              }
+            : row
+        ),
+      }));
+      setIsDirty(true);
     } catch (err) {
       pushToast({
         tone: 'error',
@@ -1387,7 +1452,7 @@ export function WeeklyProgressReportView({
             : 'Failed to process photo upload.',
       });
     } finally {
-      setUploadingDocIdx(null);
+      setUploadingDocId((curr) => (curr === docId ? null : curr));
       e.target.value = '';
     }
   };
@@ -1413,7 +1478,7 @@ export function WeeklyProgressReportView({
             <select
               aria-label="Select saved weekly progress report"
               value={selectedReportId ?? '__new__'}
-              onChange={(e) => handleSelectSavedReport(e.target.value)}
+              onChange={(e) => void handleSelectSavedReport(e.target.value)}
               className="h-9 rounded-lg border border-slate-300 bg-slate-50 hover:bg-white px-2.5 text-xs font-semibold text-slate-800 focus:border-sky-500 focus:outline-none cursor-pointer max-w-[260px]"
             >
               {!selectedReportId && (
@@ -1430,7 +1495,7 @@ export function WeeklyProgressReportView({
 
             <button
               type="button"
-              onClick={handleStartNewWeek}
+              onClick={() => void handleStartNewWeek()}
               className="inline-flex items-center gap-1 h-9 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-sky-50 hover:border-sky-300 text-xs font-semibold text-slate-700 hover:text-sky-700 transition cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -3367,7 +3432,7 @@ export function WeeklyProgressReportView({
               ) : (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                   {draft.documentationItems.map((doc, idx) => {
-                    const isUploading = uploadingDocIdx === idx;
+                    const isUploading = uploadingDocId === doc.id;
                     return (
                       <div
                         key={doc.id}
@@ -3412,7 +3477,7 @@ export function WeeklyProgressReportView({
                                       type="file"
                                       accept="image/*"
                                       onChange={(e) =>
-                                        void handleUploadDocPhoto(idx, e)
+                                        void handleUploadDocPhoto(doc.id, e)
                                       }
                                       className="hidden"
                                     />
@@ -3456,7 +3521,7 @@ export function WeeklyProgressReportView({
                                   accept="image/*"
                                   aria-label={`Upload photo for documentation ${idx + 1}`}
                                   onChange={(e) =>
-                                    void handleUploadDocPhoto(idx, e)
+                                    void handleUploadDocPhoto(doc.id, e)
                                   }
                                   className="hidden"
                                 />
@@ -3684,7 +3749,7 @@ export function WeeklyProgressReportView({
                     >
                       <button
                         type="button"
-                        onClick={() => handleSelectSavedReport(item.id)}
+                        onClick={() => void handleSelectSavedReport(item.id)}
                         className="flex-1 min-w-0 text-left cursor-pointer"
                       >
                         <div className="flex flex-wrap items-center gap-2">
@@ -3714,8 +3779,13 @@ export function WeeklyProgressReportView({
                         <button
                           type="button"
                           onClick={() => {
-                            handleSelectSavedReport(item.id);
-                            setWeeklyReportPrintId(item.id);
+                            if (item.id === selectedReportId) {
+                              handleOpenPrintModal();
+                            } else {
+                              void handleSelectSavedReport(item.id).then(() => {
+                                setWeeklyReportPrintId(item.id);
+                              });
+                            }
                           }}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 bg-white hover:bg-sky-50 hover:border-sky-300 text-[11px] font-semibold text-slate-700 hover:text-sky-700 cursor-pointer"
                         >

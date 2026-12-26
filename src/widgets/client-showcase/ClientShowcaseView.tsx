@@ -169,6 +169,7 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
   }, []);
 
   const lastFetchAtRef = useRef<number>(0);
+  const fetchSeqRef = useRef<number>(0);
   const lastCachedSigRef = useRef<string | null>(null);
   const lastSyncedDiagramRef = useRef<{
     id: string;
@@ -178,6 +179,7 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
 
   const loadProjects = useCallback(
     async (isManualRefresh = false, silent = false) => {
+      const reqSeq = ++fetchSeqRef.current;
       lastFetchAtRef.current = Date.now();
       if (!silent) {
         if (isManualRefresh) {
@@ -189,8 +191,8 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
       setError(null);
 
       const cacheKey = slug
-        ? `${CLIENT_SHOWCASE_CACHE_KEY}:${slug}`
-        : CLIENT_SHOWCASE_CACHE_KEY;
+        ? `${CLIENT_SHOWCASE_CACHE_KEY}:slug:${slug}`
+        : `${CLIENT_SHOWCASE_CACHE_KEY}:root`;
 
       try {
         let list: ClientProjectShowcaseDto[] = [];
@@ -222,6 +224,8 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
           }));
         }
 
+        if (reqSeq !== fetchSeqRef.current) return;
+
         setProjects(list);
         setAvailableProjects(avail);
         setUsingCachedSnapshot(false);
@@ -237,16 +241,20 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
           }).catch(() => undefined);
         }
       } catch (err) {
+        if (reqSeq !== fetchSeqRef.current) return;
         let cached: CachedShowcaseSnapshot | undefined;
         try {
           cached =
             (await idbGet<CachedShowcaseSnapshot>(cacheKey)) ??
             (slug
-              ? await idbGet<CachedShowcaseSnapshot>(CLIENT_SHOWCASE_CACHE_KEY)
+              ? await idbGet<CachedShowcaseSnapshot>(
+                  `${CLIENT_SHOWCASE_CACHE_KEY}:root`
+                )
               : undefined);
         } catch {
           cached = undefined;
         }
+        if (reqSeq !== fetchSeqRef.current) return;
         const cachedList = Array.isArray(cached?.projects) ? cached.projects : [];
         const matchedList =
           slug && cachedList.length > 0
@@ -269,6 +277,7 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
           setUsingCachedSnapshot(true);
           setCachedAt(cached?.updatedAt ?? null);
         } else if (!silent) {
+          setProjects([]);
           const message =
             err instanceof ApiError
               ? err.message
@@ -276,7 +285,7 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
           setError(message);
         }
       } finally {
-        if (!silent) {
+        if (reqSeq === fetchSeqRef.current && !silent) {
           setLoading(false);
           setRefreshing(false);
         }
@@ -402,15 +411,15 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
   const galleryPhotos = useMemo<GalleryPhotoItem[]>(() => {
     if (!activeDto || !activeDto.settings.showPhotos) return [];
     const items: GalleryPhotoItem[] = [];
-    for (const highlight of activeDto.highlights) {
-      for (const photo of highlight.photos) {
+    for (const highlight of activeDto.highlights ?? []) {
+      for (const photo of highlight.photos ?? []) {
         items.push({
           id: `${highlight.id}-${photo.id}`,
           url: photo.url,
-          description: photo.description || highlight.activitiesSummary,
+          description: photo.description || (highlight.activitiesSummary ?? ''),
           date: highlight.date,
           dayNumber: highlight.dayNumber,
-          summary: highlight.activitiesSummary,
+          summary: highlight.activitiesSummary ?? '',
         });
       }
     }
@@ -435,7 +444,7 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lightboxIndex, galleryPhotos.length]);
+  }, [lightboxIndex, galleryPhotos]);
 
   const selectedFoundation = useMemo(
     () =>
@@ -727,7 +736,7 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
       )}
 
       {/* Option 2 · Swiss Drafting Index Architectural Layout */}
-      {!loading && activeDto && renderProject && civilOverview && vmOverview && (
+      {!loading && !error && activeDto && renderProject && civilOverview && vmOverview && (
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 items-start">
           {/* Sticky Left Architectural Dossier Rail */}
           <aside className="lg:col-span-3 bg-[#F2F0EA] border-b lg:border-b-0 lg:border-r border-stone-300 lg:sticky lg:top-0 lg:h-dvh lg:overflow-y-auto p-6 sm:p-8 flex flex-col justify-between gap-8">

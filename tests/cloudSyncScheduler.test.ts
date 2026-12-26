@@ -58,6 +58,23 @@ describe('Auto-Sync Schedule & Deferred Staging', () => {
     });
   });
 
+  afterEach(() => {
+    stopCloudSyncSchedulerForTest();
+    useAuthStore.setState({
+      status: 'unknown',
+      user: null,
+      offlineCached: false,
+      checking: false,
+      errorMessage: null,
+    });
+    useProjectStore.setState({
+      projects: [],
+      activeProjectId: '',
+    });
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
   it('normalizes editable auto-sync interval with 30 min default and 1..240 bounds', () => {
     expect(normalizeAutoSyncConfig()).toEqual({
       autoSyncEnabled: true,

@@ -32,6 +32,22 @@ import {
   ToolboxReportEditor,
 } from './ToolboxAndIncidentEditors';
 
+function nextSequentialReportIndex(
+  existingDocNos: readonly (string | undefined)[]
+): number {
+  let maxNo = existingDocNos.length;
+  for (const raw of existingDocNos) {
+    const match = raw?.match(/(\d+)\s*$/);
+    if (match) {
+      const parsed = Number.parseInt(match[1], 10);
+      if (Number.isFinite(parsed) && parsed > maxNo) {
+        maxNo = parsed;
+      }
+    }
+  }
+  return maxNo + 1;
+}
+
 export type SafetyModuleTab =
   | 'hirac'
   | 'shes'
@@ -124,7 +140,9 @@ export function SafetyOfficerReportsView({
 
   const handleCreateHirac = (includeStarterRows: boolean) => {
     const entry = createEmptyHiracReport({
-      index: safetyData.hiracReports.length + 1,
+      index: nextSequentialReportIndex(
+        safetyData.hiracReports.map((r) => r.documentNo)
+      ),
       locationArea: defaultLocation,
       includeStarterRows,
     });
@@ -138,7 +156,9 @@ export function SafetyOfficerReportsView({
 
   const handleCreateShes = () => {
     const entry = createEmptyShesReport({
-      index: safetyData.shesReports.length + 1,
+      index: nextSequentialReportIndex(
+        safetyData.shesReports.map((r) => r.reportNo)
+      ),
     });
     onUpdateSafetyData((curr) => ({
       ...curr,
@@ -150,7 +170,9 @@ export function SafetyOfficerReportsView({
 
   const handleCreateTbm = () => {
     const entry = createEmptyToolboxReport({
-      index: safetyData.toolboxReports.length + 1,
+      index: nextSequentialReportIndex(
+        safetyData.toolboxReports.map((r) => r.tbmNo)
+      ),
       location: defaultLocation,
     });
     onUpdateSafetyData((curr) => ({
@@ -163,7 +185,9 @@ export function SafetyOfficerReportsView({
 
   const handleCreateIncident = () => {
     const entry = createEmptyIncidentReport({
-      index: safetyData.incidentReports.length + 1,
+      index: nextSequentialReportIndex(
+        safetyData.incidentReports.map((r) => r.reportNo)
+      ),
       location: defaultLocation,
     });
     onUpdateSafetyData((curr) => ({
@@ -354,6 +378,7 @@ export function SafetyOfficerReportsView({
 
                 {activeHirac ? (
                   <HiracReportEditor
+                    key={activeHirac.id}
                     project={project}
                     projectId={projectId}
                     report={activeHirac}
@@ -448,6 +473,7 @@ export function SafetyOfficerReportsView({
 
                 {activeShes ? (
                   <ShesReportEditor
+                    key={activeShes.id}
                     project={project}
                     projectId={projectId}
                     report={activeShes}
@@ -528,6 +554,7 @@ export function SafetyOfficerReportsView({
 
                 {activeTbm ? (
                   <ToolboxReportEditor
+                    key={activeTbm.id}
                     project={project}
                     projectId={projectId}
                     report={activeTbm}
@@ -613,6 +640,7 @@ export function SafetyOfficerReportsView({
 
                 {activeIncident ? (
                   <IncidentWairReportEditor
+                    key={activeIncident.id}
                     project={project}
                     projectId={projectId}
                     report={activeIncident}

@@ -273,12 +273,22 @@ export async function reconcileR2BucketUsage(env: Env): Promise<R2StorageStatus>
     cursor = listing.truncated ? listing.cursor : undefined;
   } while (cursor);
 
-  const existingRows = await env.DB.prepare(
-    'SELECT object_key, size_bytes FROM media_objects'
-  ).all<{ object_key: string; size_bytes: number }>();
+  const [existingRows, projectRows] = await Promise.all([
+    env.DB.prepare('SELECT object_key, size_bytes FROM media_objects').all<{
+      object_key: string;
+      size_bytes: number;
+    }>(),
+    env.DB.prepare('SELECT id, state_json FROM projects').all<{
+      id: string;
+      state_json: string;
+    }>(),
+  ]);
 
   const existingMap = new Map(
     (existingRows.results ?? []).map((r) => [r.object_key, r.size_bytes])
+  );
+  const validProjectIds = new Set(
+    (projectRows.results ?? []).map((r) => r.id)
   );
 
   const statements: ReturnType<Env['DB']['prepare']>[] = [];
@@ -295,7 +305,9 @@ export async function reconcileR2BucketUsage(env: Env): Promise<R2StorageStatus>
     const knownSize = existingMap.get(key);
     if (knownSize === undefined) {
       const parts = key.split('/');
-      const projectId = parts[0] === 'projects' && parts[1] ? parts[1] : null;
+      const rawProjectId = parts[0] === 'projects' && parts[1] ? parts[1] : null;
+      const projectId =
+        rawProjectId && validProjectIds.has(rawProjectId) ? rawProjectId : null;
       const category = parts[2] || 'daily_log';
       statements.push(
         env.DB.prepare(
@@ -316,7 +328,30 @@ export async function reconcileR2BucketUsage(env: Env): Promise<R2StorageStatus>
     await env.DB.batch(batch);
   }
 
-  // Sweep stale unlinked uploads older than 24h (never referenced by project_media)
+  // Backfill project_media links from live project states before sweeping unlinked objects
+  const linkStatements: ReturnType<Env['DB']['prepare']>[] = [];
+  for (const projRow of projectRows.results ?? []) {
+    try {
+      const parsedState = JSON.parse(projRow.state_json) as MastProjectState;
+      const keys = extractMediaKeysFromProjectState(parsedState);
+      for (const chunk of chunkArray(Array.from(keys), 70)) {
+        const placeholders = chunk.map(() => '?').join(', ');
+        linkStatements.push(
+          env.DB.prepare(
+            `INSERT OR IGNORE INTO project_media (project_id, object_key)
+             SELECT ?, object_key FROM media_objects WHERE object_key IN (${placeholders})`
+          ).bind(projRow.id, ...chunk)
+        );
+      }
+    } catch {
+      // skip malformed legacy JSON
+    }
+  }
+  for (const batch of chunkArray(linkStatements, D1_BATCH_CHUNK_SIZE)) {
+    await env.DB.batch(batch);
+  }
+
+  // Sweep stale unlinked uploads older than 7 days (never referenced by project_media)
   const cutoffIso = new Date(Date.now() - ORPHAN_UNLINKED_TTL_MS).toISOString();
   const staleRows = await env.DB.prepare(
     `SELECT m.object_key
@@ -364,9 +399,9 @@ export async function uploadImageToR2(
   sizeBytes: number;
   storage: R2StorageStatus;
 }> {
-  const normalizedMime = params.contentType.split(';')[0].trim().toLowerCase();
-  const ext = MIME_TO_EXT[normalizedMime];
-  if (!ext) {
+  const rawMime = params.contentType.split(';')[0].trim().toLowerCase();
+  const normalizedMime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+  if (normalizedMime && !MIME_TO_EXT[normalizedMime]) {
     throw new R2UploadRejectedError(
       415,
       'UNSUPPORTED_IMAGE_TYPE',
@@ -376,13 +411,24 @@ export async function uploadImageToR2(
 
   const uint8 = params.bytes instanceof Uint8Array ? params.bytes : new Uint8Array(params.bytes);
   const magic = validateImageMagicBytes(uint8);
-  if (!magic.valid) {
+  if (!magic.valid || !magic.detectedMime) {
     throw new R2UploadRejectedError(
       415,
       'INVALID_IMAGE_SIGNATURE',
       'Uploaded file content does not match a valid JPEG, PNG, or WebP image signature.'
     );
   }
+
+  if (normalizedMime && normalizedMime !== magic.detectedMime) {
+    throw new R2UploadRejectedError(
+      415,
+      'INVALID_IMAGE_SIGNATURE',
+      'Uploaded image file content does not match its declared MIME type.'
+    );
+  }
+
+  const canonicalMime = magic.detectedMime;
+  const ext = MIME_TO_EXT[canonicalMime] || 'jpg';
 
   const sizeBytes = params.bytes.byteLength;
   if (sizeBytes <= 0) {
@@ -421,7 +467,7 @@ export async function uploadImageToR2(
 
   await env.IMAGES_BUCKET.put(objectKey, params.bytes, {
     httpMetadata: {
-      contentType: normalizedMime === 'image/jpg' ? 'image/jpeg' : normalizedMime,
+      contentType: canonicalMime,
       cacheControl: 'public, max-age=31536000, immutable',
     },
   });
@@ -442,7 +488,7 @@ export async function uploadImageToR2(
         objectKey,
         projectExists ? safeProjectId : null,
         params.category,
-        normalizedMime,
+        canonicalMime,
         sizeBytes,
         params.originalName?.slice(0, 180) ?? null,
         now
@@ -474,7 +520,7 @@ export async function uploadImageToR2(
 
 /**
  * Deletes candidate R2 objects only when zero remaining projects reference their key in project_media,
- * safely preserving shared assets across duplicated projects using indexed queries and batched deletes.
+ * safely preserving shared assets across duplicated projects using atomic conditional deletes.
  */
 export async function cleanupOrphanedMediaKeys(
   env: Env,
@@ -483,67 +529,75 @@ export async function cleanupOrphanedMediaKeys(
   const uniqueKeys = Array.from(new Set(Array.from(candidateKeys).filter(Boolean)));
   if (uniqueKeys.length === 0) return 0;
 
-  const referencedKeys = new Set<string>();
-  for (const chunk of chunkArray(uniqueKeys, SQL_IN_CHUNK_SIZE)) {
-    const placeholders = chunk.map(() => '?').join(', ');
-    const rows = await env.DB.prepare(
-      `SELECT DISTINCT object_key FROM project_media WHERE object_key IN (${placeholders})`
-    )
-      .bind(...chunk)
-      .all<{ object_key: string }>();
-    for (const r of rows.results ?? []) {
-      referencedKeys.add(r.object_key);
+  const deletedTrackedKeys: string[] = [];
+  for (const batch of chunkArray(uniqueKeys, D1_BATCH_CHUNK_SIZE)) {
+    const stmts = batch.map((key) =>
+      env.DB.prepare(
+        `DELETE FROM media_objects
+         WHERE object_key = ?
+           AND NOT EXISTS (
+             SELECT 1 FROM project_media pm WHERE pm.object_key = media_objects.object_key
+           )`
+      ).bind(key)
+    );
+    const results = await env.DB.batch(stmts);
+    for (let i = 0; i < batch.length; i += 1) {
+      if ((results[i]?.meta?.changes ?? 0) > 0) {
+        deletedTrackedKeys.push(batch[i]);
+      }
     }
   }
 
-  const orphanKeys = uniqueKeys.filter((k) => !referencedKeys.has(k));
-  if (orphanKeys.length === 0) return 0;
+  // Also allow deleting untracked R2 keys (not in media_objects AND not in project_media)
+  const trackedOrDeletedSet = new Set(deletedTrackedKeys);
+  const remainingToCheck = uniqueKeys.filter((k) => !trackedOrDeletedSet.has(k));
+  const untrackedOrphanKeys: string[] = [];
 
-  let freedBytes = 0;
-  let trackedRowsCount = 0;
-  for (const chunk of chunkArray(orphanKeys, SQL_IN_CHUNK_SIZE)) {
-    const placeholders = chunk.map(() => '?').join(', ');
-    const sizeRows = await env.DB.prepare(
-      `SELECT object_key, size_bytes FROM media_objects WHERE object_key IN (${placeholders})`
-    )
-      .bind(...chunk)
-      .all<{ object_key: string; size_bytes: number }>();
-    for (const r of sizeRows.results ?? []) {
-      freedBytes += Number(r.size_bytes ?? 0);
-      trackedRowsCount += 1;
+  if (remainingToCheck.length > 0) {
+    const stillReferencedOrTracked = new Set<string>();
+    for (const chunk of chunkArray(remainingToCheck, SQL_IN_CHUNK_SIZE)) {
+      const placeholders = chunk.map(() => '?').join(', ');
+      const [pmRows, moRows] = await Promise.all([
+        env.DB.prepare(
+          `SELECT DISTINCT object_key FROM project_media WHERE object_key IN (${placeholders})`
+        )
+          .bind(...chunk)
+          .all<{ object_key: string }>(),
+        env.DB.prepare(
+          `SELECT DISTINCT object_key FROM media_objects WHERE object_key IN (${placeholders})`
+        )
+          .bind(...chunk)
+          .all<{ object_key: string }>(),
+      ]);
+      for (const r of pmRows.results ?? []) stillReferencedOrTracked.add(r.object_key);
+      for (const r of moRows.results ?? []) stillReferencedOrTracked.add(r.object_key);
+    }
+    for (const k of remainingToCheck) {
+      if (!stillReferencedOrTracked.has(k)) {
+        const head = await env.IMAGES_BUCKET.get(k);
+        if (head) {
+          const bodyStream = head.body as unknown as {
+            cancel?: () => Promise<void>;
+          } | null;
+          if (bodyStream && typeof bodyStream.cancel === 'function') {
+            void bodyStream.cancel().catch(() => undefined);
+          }
+          untrackedOrphanKeys.push(k);
+        }
+      }
     }
   }
 
-  for (const r2Batch of chunkArray(orphanKeys, R2_DELETE_BATCH_SIZE)) {
+  const r2KeysToDelete = [...deletedTrackedKeys, ...untrackedOrphanKeys];
+  if (r2KeysToDelete.length === 0) return 0;
+
+  for (const r2Batch of chunkArray(r2KeysToDelete, R2_DELETE_BATCH_SIZE)) {
     await env.IMAGES_BUCKET.delete(r2Batch);
   }
 
-  const deleteStatements: ReturnType<Env['DB']['prepare']>[] = [];
-  for (const chunk of chunkArray(orphanKeys, SQL_IN_CHUNK_SIZE)) {
-    const placeholders = chunk.map(() => '?').join(', ');
-    deleteStatements.push(
-      env.DB.prepare(
-        `DELETE FROM media_objects WHERE object_key IN (${placeholders})`
-      ).bind(...chunk)
-    );
+  if (deletedTrackedKeys.length > 0) {
+    await recomputeStorageCounters(env);
   }
 
-  const now = new Date().toISOString();
-  if (trackedRowsCount > 0) {
-    deleteStatements.push(
-      env.DB.prepare(
-        `UPDATE storage_counters
-         SET total_bytes = MAX(0, total_bytes - ?),
-             object_count = MAX(0, object_count - ?),
-             updated_at = ?
-         WHERE id = 1`
-      ).bind(freedBytes, trackedRowsCount, now)
-    );
-  }
-
-  for (const batch of chunkArray(deleteStatements, D1_BATCH_CHUNK_SIZE)) {
-    await env.DB.batch(batch);
-  }
-
-  return orphanKeys.length;
+  return r2KeysToDelete.length;
 }

@@ -194,7 +194,15 @@ export function ShesReportEditor({
               <input
                 type="date"
                 value={report.periodStartDate}
-                onChange={(e) => patch({ periodStartDate: e.target.value })}
+                onChange={(e) => {
+                  const nextStart = e.target.value;
+                  patch({
+                    periodStartDate: nextStart,
+                    ...(report.periodEndDate && nextStart > report.periodEndDate
+                      ? { periodEndDate: nextStart }
+                      : {}),
+                  });
+                }}
                 className="w-full h-8 px-2 rounded-md border border-slate-300"
               />
             </label>
@@ -204,8 +212,19 @@ export function ShesReportEditor({
               </span>
               <input
                 type="date"
+                min={report.periodStartDate || undefined}
                 value={report.periodEndDate}
-                onChange={(e) => patch({ periodEndDate: e.target.value })}
+                onChange={(e) => {
+                  const nextEnd = e.target.value;
+                  patch({
+                    periodEndDate:
+                      report.periodStartDate &&
+                      nextEnd &&
+                      nextEnd < report.periodStartDate
+                        ? report.periodStartDate
+                        : nextEnd,
+                  });
+                }}
                 className="w-full h-8 px-2 rounded-md border border-slate-300"
               />
             </label>

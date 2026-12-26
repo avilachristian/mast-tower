@@ -14,7 +14,14 @@ export function parseAppRoute(pathname: string): AppRoute {
     return { kind: 'admin' };
   }
   if (normalized.startsWith('/p/')) {
-    const slug = decodeURIComponent(normalized.slice(3).split('/')[0] || '').trim();
+    const rawSlug = normalized.slice(3).split('/')[0] || '';
+    let decodedSlug = rawSlug;
+    try {
+      decodedSlug = decodeURIComponent(rawSlug);
+    } catch {
+      decodedSlug = rawSlug;
+    }
+    const slug = decodedSlug.trim();
     return { kind: 'client', slug: slug || undefined };
   }
   if (typeof window !== 'undefined') {
