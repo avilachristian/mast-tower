@@ -15,10 +15,11 @@ import {
 import { formatDateWithWeekday } from '@/entities/project/calculations';
 import { STATUS_META } from '@/entities/project/mast2Baseline';
 import {
-  LIDAR_DESIGN_SPECS,
   LIDAR_FOOTING_STATUS_ORDER,
+  LIDAR_LAYOUT_VARIANTS,
   LIDAR_SUBSYSTEM_STAGE_ORDER,
   LIDAR_SUBSYSTEM_STATUS_META,
+  resolveLidarLayoutVariant,
 } from '@/entities/project/lidarBaseline';
 import { buildLidarOverviewData } from '@/entities/project/lidarCalculations';
 import type {
@@ -29,12 +30,14 @@ import type {
 import { useProjectStore } from '@/shared/state/projectStore';
 import { useUiStore, type LidarSelectionTarget } from '@/shared/state/uiStore';
 import { WeeklyProgressReportView } from '@/widgets/project-status/WeeklyProgressReportView';
-import { LidarElevation2D } from './LidarElevation2D';
 import { LidarPlan2D } from './LidarPlan2D';
 import { OverallLidarStatusSheet } from './OverallLidarStatusSheet';
 
 export function LidarStatusView() {
   const project = useProjectStore((s) => s.project);
+  const setLidarLayoutVariant = useProjectStore(
+    (s) => s.setLidarLayoutVariant
+  );
   const updateLidarFootingStatus = useProjectStore(
     (s) => s.updateLidarFootingStatus
   );
@@ -92,16 +95,22 @@ export function LidarStatusView() {
   };
 
   const handleApplyBatchFootings = () => {
+    const pvIds = lidar.footings
+      .filter((f) => f.role === 'pv_footing')
+      .map((f) => f.id);
+    const halfPv = Math.ceil(pvIds.length / 2);
     const ids =
       batchFootingScope === 'all_9'
         ? lidar.footings.map((f) => f.id)
         : batchFootingScope === 'pv_rear'
-          ? ['PV-F1', 'PV-F2', 'PV-F3', 'PV-F4']
+          ? pvIds.slice(0, halfPv)
           : batchFootingScope === 'pv_front'
-            ? ['PV-F5', 'PV-F6', 'PV-F7', 'PV-F8']
-            : ['PV-F1', 'PV-F2', 'PV-F3', 'PV-F4', 'PV-F5', 'PV-F6', 'PV-F7', 'PV-F8'];
+            ? pvIds.slice(halfPv)
+            : pvIds;
     batchUpdateLidarFootings(ids, batchFootingStatus);
   };
+
+  const activeLayoutVariant = resolveLidarLayoutVariant(lidar.layoutVariant);
 
   return (
     <div className="max-w-7xl mx-auto p-3 sm:p-4 lg:p-6 space-y-4 sm:space-y-5">
@@ -208,7 +217,7 @@ export function LidarStatusView() {
 
             <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs">
               <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Concrete Footings (9)
+                Concrete Footings ({metrics.totalFootings})
               </div>
               <div className="mt-1 text-2xl font-extrabold text-slate-900">
                 {metrics.completedFootings}{' '}
@@ -245,75 +254,70 @@ export function LidarStatusView() {
                 6.0m × 4.0m Enclosure
               </div>
               <div className="mt-1 text-[11px] text-slate-500">
-                2.8m Pole · {metrics.totalManDays} man-days ({metrics.totalManHours} hrs)
+                4.6m PV Span · {metrics.totalManDays} man-days ({metrics.totalManHours} hrs)
               </div>
             </div>
           </div>
 
-          {/* Interactive Dual 2D CAD Diagrams */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            <div className="lg:col-span-6 rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-              <div className="flex items-center justify-between gap-2 mb-2">
-                <div>
-                  <h2 className="text-sm font-bold text-slate-900">
-                    2D Compound Plan (6000 × 4000 mm)
-                  </h2>
-                  <p className="text-[11px] text-slate-500">
-                    Click any PV footing (PV-F1..F8), LiDAR plinth, fence, pole, rack, or sensor
-                  </p>
-                </div>
-                <span className="text-[11px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-full">
-                  Selected: {selectedLidarTarget.id}
-                </span>
+          {/* PV Foundation Layout Version Selector (8 vs 12 Footings) */}
+          <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-xs flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-bold text-slate-900">
+                PV Foundation Version &amp; Compound Layout
               </div>
-              <LidarPlan2D
-                lidar={lidar}
-                selectedTarget={selectedLidarTarget}
-                onSelectTarget={handleSelectTarget}
-              />
+              <div className="text-[11px] text-slate-500">
+                Switch between 8 PV pads (1 row), 12 PV pads (1 row), or 12 PV pads (2 rows with LiDAR beside Row 2).
+              </div>
             </div>
+            <div className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
+              {LIDAR_LAYOUT_VARIANTS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setLidarLayoutVariant(opt.id)}
+                  title={opt.description}
+                  className={`px-3 py-1.5 rounded-md font-semibold transition cursor-pointer ${
+                    activeLayoutVariant === opt.id
+                      ? 'bg-slate-900 text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {opt.shortLabel}
+                </button>
+              ))}
+            </div>
+          </div>
 
-            <div className="lg:col-span-6 rounded-xl border border-slate-200 bg-white p-4 shadow-xs flex flex-col justify-between">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900">
-                  2D Side &amp; Front Elevations (PV Array + LiDAR)
-                </h2>
-                <p className="text-[11px] text-slate-500 mb-2">
-                  {LIDAR_DESIGN_SPECS.pvArraySpanMm} mm span ·{' '}
-                  {LIDAR_DESIGN_SPECS.pvFrontPostHeightMm}/
-                  {LIDAR_DESIGN_SPECS.pvRearPostHeightMm} mm posts ·{' '}
-                  {LIDAR_DESIGN_SPECS.lidarBodyHeightMm} mm LiDAR body
-                </p>
-                <LidarElevation2D
-                  lidar={lidar}
-                  selectedTarget={selectedLidarTarget}
-                  onSelectTarget={handleSelectTarget}
-                />
-              </div>
+          {/* Interactive 2D Compound Plan Diagram with Activities Legend */}
+          <div className="space-y-3">
+            <LidarPlan2D
+              lidar={lidar}
+              selectedTarget={selectedLidarTarget}
+              onSelectTarget={handleSelectTarget}
+            />
 
-              <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <span className="text-slate-600">
-                  Inspecting <strong>{selectedLidarTarget.id}</strong>
-                </span>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleJumpToActivity(selectedLidarTarget)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-semibold cursor-pointer"
-                  >
-                    <ClipboardEdit className="w-3.5 h-3.5" />
-                    <span>Open Activity Log</span>
-                    <ArrowUpRight className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveAppTab('inspection')}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>QA/QC Inspection</span>
-                  </button>
-                </div>
+            <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-xs flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-slate-600">
+                Inspecting <strong>{selectedLidarTarget.id}</strong> — Click any PV footing (PV-F1..F{metrics.pvFootingsTotal}), LiDAR plinth, fence, or station unit on the diagram above.
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleJumpToActivity(selectedLidarTarget)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-semibold cursor-pointer"
+                >
+                  <ClipboardEdit className="w-3.5 h-3.5" />
+                  <span>Open Activity Log</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveAppTab('inspection')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>QA/QC Inspection</span>
+                </button>
               </div>
             </div>
           </div>
@@ -346,7 +350,7 @@ export function LidarStatusView() {
                         : 'text-slate-600'
                     }`}
                   >
-                    Footings (9)
+                    Footings ({metrics.totalFootings})
                   </button>
                 </div>
               </div>
@@ -391,7 +395,7 @@ export function LidarStatusView() {
                 </h3>
               </div>
               <p className="text-xs text-slate-500">
-                Quickly update multiple PV concrete footings (400×400×300 mm) or all 9 pads together.
+                Quickly update multiple PV concrete footings (400×400×300 mm) or all {metrics.totalFootings} pads together.
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                 <select
@@ -403,10 +407,10 @@ export function LidarStatusView() {
                   }
                   className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-slate-900"
                 >
-                  <option value="pv_all">All 8 PV Footings (PV-F1..F8)</option>
-                  <option value="pv_rear">Rear Row Only (PV-F1..F4)</option>
-                  <option value="pv_front">Front Row Only (PV-F5..F8)</option>
-                  <option value="all_9">All 9 Pads (incl. LDR-PAD)</option>
+                  <option value="pv_all">All {metrics.pvFootingsTotal} PV Footings (PV-F1..F{metrics.pvFootingsTotal})</option>
+                  <option value="pv_rear">First Half / Row 1</option>
+                  <option value="pv_front">Second Half / Row 2</option>
+                  <option value="all_9">All {metrics.totalFootings} Pads (incl. LDR-PAD)</option>
                 </select>
                 <select
                   value={batchFootingStatus}

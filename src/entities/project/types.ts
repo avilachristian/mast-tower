@@ -1243,6 +1243,11 @@ export interface SiteSurveyWorkspaceData {
 
 export type LidarFootingRole = 'pv_footing' | 'lidar_plinth';
 
+export type LidarLayoutVariant =
+  | 'pv_8'
+  | 'pv_12_single_row'
+  | 'pv_12_split_two_row';
+
 export type LidarSubsystemId =
   | 'COMPOUND-PAD'
   | 'FENCE-1800'
@@ -1315,6 +1320,7 @@ export interface LidarSubsystemRecord {
 }
 
 export interface LidarStationState {
+  layoutVariant?: LidarLayoutVariant;
   footings: LidarFootingRecord[];
   subsystems: LidarSubsystemRecord[];
 }

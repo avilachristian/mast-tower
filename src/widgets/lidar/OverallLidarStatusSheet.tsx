@@ -13,7 +13,6 @@ import {
   ReportSignoffFooter,
   resolveReportDetails,
 } from '@/widgets/report/ReportLetterhead';
-import { LidarElevation2D } from './LidarElevation2D';
 import { LidarPlan2D } from './LidarPlan2D';
 
 export function OverallLidarStatusSheet({
@@ -68,29 +67,20 @@ export function OverallLidarStatusSheet({
       <div className="border-2 border-slate-900 bg-white text-xs">
         {topBanner}
 
-        {/* Dual 2D CAD Diagrams */}
-        <div className="grid grid-cols-1 sm:grid-cols-12 pdf-desktop:grid-cols-12 print:grid-cols-12 border-b-2 border-slate-900 divide-y sm:divide-y-0 sm:divide-x-2 pdf-desktop:divide-y-0 pdf-desktop:divide-x-2 print:divide-y-0 print:divide-x-2 divide-slate-900">
-          <div className="sm:col-span-6 pdf-desktop:col-span-6 print:col-span-6 p-2 flex flex-col">
-            <div className="text-[11px] font-bold text-slate-700 text-center pb-1 uppercase tracking-wide">
-              2D Compound Plan ({LIDAR_DESIGN_SPECS.compoundLengthMm} ×{' '}
-              {LIDAR_DESIGN_SPECS.compoundWidthMm} mm Enclosure)
-            </div>
-            <LidarPlan2D
-              lidar={lidar}
-              onSelectTarget={onSelectTarget}
-              compact
-            />
+        {/* 2D CAD Compound Plan + Legend */}
+        <div className="border-b-2 border-slate-900 p-2">
+          <div className="text-[11px] font-bold text-slate-700 text-center pb-1 uppercase tracking-wide">
+            2D Compound Plan ({LIDAR_DESIGN_SPECS.compoundLengthMm} ×{' '}
+            {LIDAR_DESIGN_SPECS.compoundWidthMm} mm Enclosure ·{' '}
+            {LIDAR_DESIGN_SPECS.pvArraySpanMm} mm PV Span)
           </div>
-          <div className="sm:col-span-6 pdf-desktop:col-span-6 print:col-span-6 p-2 flex flex-col">
-            <div className="text-[11px] font-bold text-slate-700 text-center pb-1 uppercase tracking-wide">
-              2D Side &amp; Front Elevations ({LIDAR_DESIGN_SPECS.pvArraySpanMm} mm PV Span)
-            </div>
-            <LidarElevation2D
-              lidar={lidar}
-              onSelectTarget={onSelectTarget}
-              compact
-            />
-          </div>
+          <LidarPlan2D
+            lidar={lidar}
+            onSelectTarget={onSelectTarget}
+            compact
+            hideHeader
+            frameless
+          />
         </div>
 
         {/* Station Progress Summary Strip */}
@@ -198,10 +188,10 @@ export function OverallLidarStatusSheet({
           </table>
         </div>
 
-        {/* 9 Concrete Footings Table */}
+        {/* Concrete Footings Table */}
         <div className={additionalSections ? 'border-b-2 border-slate-900' : ''}>
           <div className="px-3 py-1.5 bg-slate-100 border-b border-slate-900 font-bold uppercase text-[11px]">
-            Concrete Footings &amp; Plinth Schedule (8× PV Footings + 1× LiDAR Plinth)
+            Concrete Footings &amp; Plinth Schedule ({metrics.pvFootingsTotal}× PV Footings + 1× LiDAR Plinth)
           </div>
           <table className="w-full text-left border-collapse text-[11px]">
             <thead>

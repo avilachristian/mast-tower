@@ -33,7 +33,13 @@ import {
   countSiteSurveyProjectMetrics,
   extractInheritedMastReportDetails,
 } from '@/entities/project/siteSurvey';
-import type { ProjectSyncStatus, ProjectType, SavedProjectRecord } from '@/entities/project/types';
+import type {
+  LidarLayoutVariant,
+  ProjectSyncStatus,
+  ProjectType,
+  SavedProjectRecord,
+} from '@/entities/project/types';
+import { LIDAR_LAYOUT_VARIANTS } from '@/entities/project/lidarBaseline';
 import { resolveReportLogos } from '@/shared/assets/defaultLogos';
 import { todayLocalIso } from '@/shared/lib/dateUtils';
 import {
@@ -93,6 +99,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
   );
   const [newHeightM, setNewHeightM] = useState(String(activeProject.towerHeightM || 120));
   const [newProjectType, setNewProjectType] = useState<ProjectType>('foundation');
+  const [newLidarVariant, setNewLidarVariant] = useState<LidarLayoutVariant>('pv_8');
   const [newTemplate, setNewTemplate] = useState<'clean' | 'sample'>('clean');
   const [copyLogos, setCopyLogos] = useState(hasCurrentLogos);
   const [visibilityProjectId, setVisibilityProjectId] = useState<string | null>(null);
@@ -203,6 +210,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
     setNewPreparedBy(activeProject.reportDetails?.preparedBy || activeProject.preparedBy);
     setNewHeightM(String(activeProject.towerHeightM || 120));
     setNewProjectType('foundation');
+    setNewLidarVariant('pv_8');
     setNewTemplate('clean');
     setCopyLogos(hasCurrentLogos);
     setCreatingOpen(true);
@@ -214,6 +222,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
     const parsedHeight = Number(newHeightM);
     createProject({
       projectType: newProjectType,
+      ...(newProjectType === 'lidar' ? { lidarLayoutVariant: newLidarVariant } : {}),
       projectName: newName.trim(),
       location: newLocation.trim() || undefined,
       referenceNo: newReferenceNo.trim() || undefined,
@@ -518,7 +527,36 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                     <Compass className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                     Site Survey Report
                   </span>
-                  {newProjectType === 'site_survey' && (
+                  {newProjectType === 'lidar' && (
+              <div className="rounded-lg border border-cyan-200 bg-cyan-50/50 p-3 space-y-2">
+                <div className="text-xs font-bold text-cyan-950">
+                  PV Foundation Version (Panel Support Pads)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {LIDAR_LAYOUT_VARIANTS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setNewLidarVariant(opt.id)}
+                      className={`text-left rounded-lg border p-2.5 transition cursor-pointer ${
+                        newLidarVariant === opt.id
+                          ? 'border-cyan-600 bg-white ring-1 ring-cyan-600'
+                          : 'border-cyan-200/80 bg-white/70 hover:bg-white'
+                      }`}
+                    >
+                      <div className="font-bold text-xs text-slate-900">
+                        {opt.shortLabel}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                        {opt.description}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {newProjectType === 'site_survey' && (
                     <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100 px-1.5 py-0.5 rounded shrink-0">
                       Selected
                     </span>
@@ -554,6 +592,35 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                 </p>
               </button>
             </div>
+
+            {newProjectType === 'lidar' && (
+              <div className="rounded-lg border border-cyan-200 bg-cyan-50/50 p-3 space-y-2">
+                <div className="text-xs font-bold text-cyan-950">
+                  PV Foundation Version (Panel Support Pads)
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {LIDAR_LAYOUT_VARIANTS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setNewLidarVariant(opt.id)}
+                      className={`text-left rounded-lg border p-2.5 transition cursor-pointer ${
+                        newLidarVariant === opt.id
+                          ? 'border-cyan-600 bg-white ring-1 ring-cyan-600'
+                          : 'border-cyan-200/80 bg-white/70 hover:bg-white'
+                      }`}
+                    >
+                      <div className="font-bold text-xs text-slate-900">
+                        {opt.shortLabel}
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                        {opt.description}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {newProjectType === 'site_survey' && (
               <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 px-3 py-2 text-[11px] text-indigo-900">
@@ -682,7 +749,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                     : newProjectType === 'safety_officer'
                       ? 'Starts with empty HIRAC, SHES, Toolbox Meeting, and Incident / WAIR registers ready to log.'
                       : newProjectType === 'lidar'
-                        ? 'All 9 concrete footings, 6 station systems (fence, 2.8m pole, PV rack/panels, LiDAR unit) start at 0%.'
+                        ? `All ${newLidarVariant === 'pv_8' ? '9' : '13'} concrete footings (${newLidarVariant === 'pv_8' ? '8 PV' : '12 PV'} + 1 LiDAR plinth) & 6 systems start at 0%.`
                         : newProjectType === 'vertical_mast'
                           ? 'All 41 sections and 16 guy layers start pending (0%) with empty logs and clean checklists.'
                           : 'All 13 foundations start pending (0%) with empty daily logs and clean checklists.'}
@@ -846,7 +913,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                           </span>
                           {!isStandalone && (
                             <span className="inline-block text-[10px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 px-1.5 py-0.2 rounded">
-                              {isLidar ? '6×4m Compound' : `${record.state.towerHeightM}m Tower`}
+                              {isLidar && lidarMetrics ? lidarMetrics.layoutLabel : `${record.state.towerHeightM}m Tower`}
                             </span>
                           )}
                           {displayRef && (

@@ -8,6 +8,7 @@ import { DEFAULT_SAFETY_OFFICER_NAME } from './materialConstants';
 import type {
   FoundationStatus,
   LidarFootingRecord,
+  LidarLayoutVariant,
   LidarStationState,
   LidarSubsystemChecklist,
   LidarSubsystemId,
@@ -17,6 +18,49 @@ import type {
   ProjectMaterialsTracking,
   WeeklyReportCentralMaterialPoolItem,
 } from './types';
+
+export const LIDAR_LAYOUT_VARIANTS: Array<{
+  id: LidarLayoutVariant;
+  label: string;
+  shortLabel: string;
+  pvCount: number;
+  totalCount: number;
+  description: string;
+}> = [
+  {
+    id: 'pv_8',
+    label: '8 PV Foundations (1 Row · 2×4)',
+    shortLabel: '8 PV (1 Row)',
+    pvCount: 8,
+    totalCount: 9,
+    description: 'Single array row of 8 PV footings (2×4) with LiDAR plinth centered in front.',
+  },
+  {
+    id: 'pv_12_single_row',
+    label: '12 PV Foundations (1 Row · 2×6)',
+    shortLabel: '12 PV (1 Row)',
+    pvCount: 12,
+    totalCount: 13,
+    description: 'Single wide row of 12 PV footings (2×6) with LiDAR plinth centered in front.',
+  },
+  {
+    id: 'pv_12_split_two_row',
+    label: '12 PV Foundations (2 Rows · 8 + 4)',
+    shortLabel: '12 PV (2 Rows)',
+    pvCount: 12,
+    totalCount: 13,
+    description: 'Row 1: 8 PV footings (2×4); Row 2: 4 PV footings (2×2) with LiDAR plinth beside Row 2.',
+  },
+];
+
+export function resolveLidarLayoutVariant(
+  variant?: LidarLayoutVariant | null
+): LidarLayoutVariant {
+  if (variant === 'pv_12_single_row' || variant === 'pv_12_split_two_row') {
+    return variant;
+  }
+  return 'pv_8';
+}
 
 export const LIDAR_DESIGN_SPECS = {
   drawingRefs: [
@@ -318,31 +362,106 @@ export function getLidarInspectionItemsForTarget(
   }
 }
 
-function buildPvFootingCoords(): Array<{
-  id: string;
-  name: string;
-  rowLabel: string;
-  colIndex: number;
-  xMm: number;
-  zMm: number;
-}> {
-  // Centered horizontally inside 6000 mm width:
-  // 3 spans of 1300 mm = 3900 mm => starts at (6000 - 3900) / 2 = 1050 mm
-  const startX = (LIDAR_DESIGN_SPECS.compoundLengthMm - 3 * LIDAR_DESIGN_SPECS.pvFootingSpacingXMm) / 2; // 1050 mm
-  const rearZ = 900; // 900 mm from back fence
-  const frontZ = rearZ + LIDAR_DESIGN_SPECS.pvFootingSpacingZMm; // 2050 mm
-
-  const list: Array<{
+function buildPvFootingCoords(variant: LidarLayoutVariant): {
+  pvFootings: Array<{
     id: string;
     name: string;
     rowLabel: string;
     colIndex: number;
     xMm: number;
     zMm: number;
-  }> = [];
+  }>;
+  lidarPad: { xMm: number; zMm: number };
+} {
+  if (variant === 'pv_12_single_row') {
+    // 1 wide row of 6 columns × 2 post lines inside 6000 × 4000 mm enclosure
+    const startX = 650;
+    const stepX = 940; // 650 .. 5350 mm
+    const rearZ = 900;
+    const frontZ = rearZ + LIDAR_DESIGN_SPECS.pvFootingSpacingZMm; // 2050 mm
+    const pvFootings = [];
+    for (let c = 0; c < 6; c++) {
+      pvFootings.push({
+        id: `PV-F${c + 1}`,
+        name: `PV Footing F${c + 1} (Rear Col ${c + 1})`,
+        rowLabel: 'Row 1 · Rear (1000 mm Post)',
+        colIndex: c + 1,
+        xMm: startX + c * stepX,
+        zMm: rearZ,
+      });
+    }
+    for (let c = 0; c < 6; c++) {
+      pvFootings.push({
+        id: `PV-F${c + 7}`,
+        name: `PV Footing F${c + 7} (Front Col ${c + 1})`,
+        rowLabel: 'Row 1 · Front (400 mm Post)',
+        colIndex: c + 1,
+        xMm: startX + c * stepX,
+        zMm: frontZ,
+      });
+    }
+    return { pvFootings, lidarPad: { xMm: 3000, zMm: 3150 } };
+  }
+
+  if (variant === 'pv_12_split_two_row') {
+    // Row 1: 8 footings (4 cols × 2 post lines), Row 2: 4 footings (2 cols × 2 post lines) on left + LiDAR beside Row 2 on right
+    const startX = 1050;
+    const stepX = LIDAR_DESIGN_SPECS.pvFootingSpacingXMm; // 1300 mm
+    const pvFootings = [];
+    for (let c = 0; c < 4; c++) {
+      pvFootings.push({
+        id: `PV-F${c + 1}`,
+        name: `PV Footing F${c + 1} (Row 1 Rear Col ${c + 1})`,
+        rowLabel: 'Row 1 · Rear',
+        colIndex: c + 1,
+        xMm: startX + c * stepX,
+        zMm: 620,
+      });
+    }
+    for (let c = 0; c < 4; c++) {
+      pvFootings.push({
+        id: `PV-F${c + 5}`,
+        name: `PV Footing F${c + 5} (Row 1 Front Col ${c + 1})`,
+        rowLabel: 'Row 1 · Front',
+        colIndex: c + 1,
+        xMm: startX + c * stepX,
+        zMm: 1520,
+      });
+    }
+    for (let c = 0; c < 2; c++) {
+      pvFootings.push({
+        id: `PV-F${c + 9}`,
+        name: `PV Footing F${c + 9} (Row 2 Rear Col ${c + 1})`,
+        rowLabel: 'Row 2 · Rear (4 Pads)',
+        colIndex: c + 1,
+        xMm: startX + c * stepX,
+        zMm: 2480,
+      });
+    }
+    for (let c = 0; c < 2; c++) {
+      pvFootings.push({
+        id: `PV-F${c + 11}`,
+        name: `PV Footing F${c + 11} (Row 2 Front Col ${c + 1})`,
+        rowLabel: 'Row 2 · Front (4 Pads)',
+        colIndex: c + 1,
+        xMm: startX + c * stepX,
+        zMm: 3380,
+      });
+    }
+    return { pvFootings, lidarPad: { xMm: 4300, zMm: 2930 } };
+  }
+
+  // Default: 'pv_8' (2 post lines × 4 cols)
+  const startX =
+    (LIDAR_DESIGN_SPECS.compoundLengthMm -
+      3 * LIDAR_DESIGN_SPECS.pvFootingSpacingXMm) /
+    2; // 1050 mm
+  const rearZ = 900;
+  const frontZ = rearZ + LIDAR_DESIGN_SPECS.pvFootingSpacingZMm; // 2050 mm
+  const pvFootings = [];
 
   for (let c = 0; c < 4; c++) {
-    list.push({
+    pvFootings.push({
       id: `PV-F${c + 1}`,
       name: `PV Footing F${c + 1} (Rear Col ${c + 1})`,
       rowLabel: 'Rear Row (1000 mm Post)',
@@ -352,7 +471,7 @@ function buildPvFootingCoords(): Array<{
     });
   }
   for (let c = 0; c < 4; c++) {
-    list.push({
+    pvFootings.push({
       id: `PV-F${c + 5}`,
       name: `PV Footing F${c + 5} (Front Col ${c + 1})`,
       rowLabel: 'Front Row (400 mm Post)',
@@ -361,14 +480,16 @@ function buildPvFootingCoords(): Array<{
       zMm: frontZ,
     });
   }
-  return list;
+  return { pvFootings, lidarPad: { xMm: 3000, zMm: 3150 } };
 }
 
 export function createInitialLidarStationState(
-  preset: 'clean' | 'sample' = 'clean'
+  preset: 'clean' | 'sample' = 'clean',
+  variant: LidarLayoutVariant = 'pv_8'
 ): LidarStationState {
+  const layoutVariant = resolveLidarLayoutVariant(variant);
   const sampleMode = preset === 'sample';
-  const pvCoords = buildPvFootingCoords();
+  const { pvFootings: pvCoords, lidarPad } = buildPvFootingCoords(layoutVariant);
 
   const footings: LidarFootingRecord[] = [
     ...pvCoords.map((pos, idx): LidarFootingRecord => {
@@ -414,10 +535,13 @@ export function createInitialLidarStationState(
       code: 'LDR-PAD',
       name: 'LiDAR Concrete Plinth (600×600×200)',
       role: 'lidar_plinth',
-      rowLabel: 'LiDAR Station Pad',
+      rowLabel:
+        layoutVariant === 'pv_12_split_two_row'
+          ? 'Row 2 Side · LiDAR Plinth'
+          : 'LiDAR Station Pad',
       colIndex: 0,
-      xMm: 3000,
-      zMm: 3150,
+      xMm: lidarPad.xMm,
+      zMm: lidarPad.zMm,
       widthMm: 600,
       lengthMm: 600,
       heightMm: 200,
@@ -482,7 +606,12 @@ export function createInitialLidarStationState(
       code: 'PV-RACK',
       name: 'PV Mounting Rack Structure',
       specSummary: 'Hot-dip galvanized steel racking (400/1000 mm legs + 800 mm brace)',
-      dimensionsSummary: '4600 mm Span × 1900 mm Slope',
+      dimensionsSummary:
+        layoutVariant === 'pv_8'
+          ? '4600 mm Span (8 Footings)'
+          : layoutVariant === 'pv_12_single_row'
+            ? '1 Row · 6-Bay Span (12 Footings)'
+            : '2 Rows · Split 8+4 Layout (12 Footings)',
       weightPct: 22,
       status: sampleMode ? 'erected_mounted' : 'not_started',
       checklist: lidarSubsystemChecklistFromStatus(
@@ -495,9 +624,12 @@ export function createInitialLidarStationState(
     {
       id: 'PV-PANELS',
       code: 'PV-PANELS',
-      name: 'Solar PV Array (4 Panels) & Wiring',
-      specSummary: '4× PV solar modules clamped, MC4 strung & surge-protected',
-      dimensionsSummary: '4 Modules (4600 × 1900 mm Array)',
+      name: 'Solar PV Array & Wiring',
+      specSummary: 'PV solar modules clamped, MC4 strung & surge-protected',
+      dimensionsSummary:
+        layoutVariant === 'pv_8'
+          ? '8-Footing Array Modules'
+          : '12-Footing Expanded Array Modules',
       weightPct: 18,
       status: 'not_started',
       checklist: emptyLidarSubsystemChecklist(),
@@ -518,13 +650,19 @@ export function createInitialLidarStationState(
     },
   ];
 
-  return { footings, subsystems };
+  return { layoutVariant, footings, subsystems };
 }
 
 export function normalizeLidarStationState(
   raw?: Partial<LidarStationState> | null
 ): LidarStationState {
-  const base = createInitialLidarStationState('clean');
+  const incomingCount = raw?.footings?.filter((f) => f.id.startsWith('PV-F')).length ?? 0;
+  const inferredVariant: LidarLayoutVariant = raw?.layoutVariant
+    ? resolveLidarLayoutVariant(raw.layoutVariant)
+    : incomingCount > 8
+      ? 'pv_12_single_row'
+      : 'pv_8';
+  const base = createInitialLidarStationState('clean', inferredVariant);
   if (!raw) return base;
 
   const rawFootings = new Map(
@@ -537,6 +675,12 @@ export function normalizeLidarStationState(
     return {
       ...seed,
       ...incoming,
+      // Always take canonical geometry/coordinates for the active layoutVariant
+      name: seed.name,
+      rowLabel: seed.rowLabel,
+      colIndex: seed.colIndex,
+      xMm: seed.xMm,
+      zMm: seed.zMm,
       checklist: {
         ...checklistFromStatus(status),
         ...(incoming.checklist ?? {}),
@@ -555,6 +699,7 @@ export function normalizeLidarStationState(
     return {
       ...seed,
       ...incoming,
+      dimensionsSummary: seed.dimensionsSummary,
       checklist: {
         ...lidarSubsystemChecklistFromStatus(status),
         ...(incoming.checklist ?? {}),
@@ -563,7 +708,7 @@ export function normalizeLidarStationState(
     };
   });
 
-  return { footings, subsystems };
+  return { layoutVariant: inferredVariant, footings, subsystems };
 }
 
 export function createInitialLidarCentralPool(
@@ -693,7 +838,10 @@ function buildInitialLidarTracking(
   };
 }
 
-export function createCleanLidarProject(): MastProjectState {
+export function createCleanLidarProject(
+  layoutVariant: LidarLayoutVariant = 'pv_8'
+): MastProjectState {
+  const resolvedVariant = resolveLidarLayoutVariant(layoutVariant);
   return {
     projectType: 'lidar',
     projectName: 'PV LiDAR Station – Site 1',
@@ -715,7 +863,7 @@ export function createCleanLidarProject(): MastProjectState {
       logos: createDefaultReportLogos(),
     },
     foundations: [],
-    lidar: createInitialLidarStationState('clean'),
+    lidar: createInitialLidarStationState('clean', resolvedVariant),
     haulingLogs: [],
     materialsTracking: buildInitialLidarTracking('clean'),
     dailyLogs: [],
@@ -724,8 +872,11 @@ export function createCleanLidarProject(): MastProjectState {
   };
 }
 
-export function createSampleLidarProject(): MastProjectState {
-  const base = createCleanLidarProject();
+export function createSampleLidarProject(
+  layoutVariant: LidarLayoutVariant = 'pv_8'
+): MastProjectState {
+  const resolvedVariant = resolveLidarLayoutVariant(layoutVariant);
+  const base = createCleanLidarProject(resolvedVariant);
   const today = todayLocalIso();
   return {
     ...base,
@@ -738,7 +889,7 @@ export function createSampleLidarProject(): MastProjectState {
       projectLocation: 'Sample Highland Wind Site',
       referenceNo: 'LDR-SAMPLE-01',
     },
-    lidar: createInitialLidarStationState('sample'),
+    lidar: createInitialLidarStationState('sample', resolvedVariant),
     materialsTracking: buildInitialLidarTracking('sample'),
     dailyLogs: [
       {

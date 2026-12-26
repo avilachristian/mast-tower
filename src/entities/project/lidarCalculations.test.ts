@@ -114,3 +114,35 @@ test('lidar location options, inspection rows, materials projection, and client 
   assert.equal(dto.lidarSummary?.footings.length, 9);
   assert.equal(dto.lidarSummary?.subsystems.length, 6);
 });
+
+test('supports 12-foundation single row and 2-row split layouts with state preservation', () => {
+  const single12 = createCleanLidarProject('pv_12_single_row');
+  const mSingle = computeLidarMetrics(single12);
+  assert.equal(mSingle.layoutVariant, 'pv_12_single_row');
+  assert.equal(mSingle.pvFootingsTotal, 12);
+  assert.equal(mSingle.totalFootings, 13);
+  const singlePad = single12.lidar!.footings.find((f) => f.id === 'LDR-PAD');
+  assert.equal(singlePad?.xMm, 3000);
+
+  const split12 = createCleanLidarProject('pv_12_split_two_row');
+  const mSplit = computeLidarMetrics(split12);
+  assert.equal(mSplit.layoutVariant, 'pv_12_split_two_row');
+  assert.equal(mSplit.pvFootingsTotal, 12);
+  assert.equal(mSplit.totalFootings, 13);
+  // Row 2 has PV-F9..PV-F12 on left (x <= 2350) and LiDAR plinth beside them on right (x = 4300)
+  const splitPad = split12.lidar!.footings.find((f) => f.id === 'LDR-PAD');
+  const f9 = split12.lidar!.footings.find((f) => f.id === 'PV-F9');
+  assert.ok(splitPad && f9);
+  assert.equal(splitPad.xMm, 4300);
+  assert.ok(splitPad.xMm > f9.xMm);
+
+  // Switching layout preserves completion on existing shared footings
+  const existing = createSampleLidarProject('pv_8');
+  const switched = normalizeLidarStationState({
+    ...existing.lidar,
+    layoutVariant: 'pv_12_split_two_row',
+  });
+  assert.equal(switched.footings.length, 13);
+  assert.equal(switched.footings.find((f) => f.id === 'PV-F1')?.status, 'completed');
+  assert.equal(switched.footings.find((f) => f.id === 'PV-F9')?.status, 'not_started');
+});

@@ -6,9 +6,11 @@ import {
 } from '@/entities/project/mast2Baseline';
 import {
   LIDAR_FOOTING_STATUS_ORDER,
+  LIDAR_LAYOUT_VARIANTS,
   LIDAR_SUBSYSTEM_STAGE_ORDER,
   LIDAR_SUBSYSTEM_STATUS_META,
   getLidarSubsystemChecklistSteps,
+  resolveLidarLayoutVariant,
 } from '@/entities/project/lidarBaseline';
 import { buildLidarOverviewData } from '@/entities/project/lidarCalculations';
 import type {
@@ -19,12 +21,14 @@ import type {
 import { uploadOrStageProjectImage } from '@/shared/lib/imageUpload';
 import { useProjectStore } from '@/shared/state/projectStore';
 import { useUiStore } from '@/shared/state/uiStore';
-import { LidarElevation2D } from './LidarElevation2D';
 import { LidarPlan2D } from './LidarPlan2D';
 
 export function LidarActivityView() {
   const project = useProjectStore((s) => s.project);
   const activeProjectId = useProjectStore((s) => s.activeProjectId);
+  const setLidarLayoutVariant = useProjectStore(
+    (s) => s.setLidarLayoutVariant
+  );
   const updateLidarFootingStatus = useProjectStore(
     (s) => s.updateLidarFootingStatus
   );
@@ -102,10 +106,27 @@ export function LidarActivityView() {
               2D Station Plan &amp; Element Activity Logger
             </h2>
             <p className="text-xs text-slate-500">
-              Select a concrete footing (PV-F1..F8, LDR-PAD) or station subsystem to log work progress and dates.
+              Select a concrete footing (PV-F1..F{lidar.footings.length - 1}, LDR-PAD) or station subsystem to log work progress and dates.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px]">
+              {LIDAR_LAYOUT_VARIANTS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setLidarLayoutVariant(opt.id)}
+                  title={opt.description}
+                  className={`px-2 py-1 rounded font-semibold transition cursor-pointer ${
+                    resolveLidarLayoutVariant(lidar.layoutVariant) === opt.id
+                      ? 'bg-slate-900 text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {opt.shortLabel}
+                </button>
+              ))}
+            </div>
             <button
               type="button"
               onClick={() => setActiveAppTab('inspection')}
@@ -129,7 +150,7 @@ export function LidarActivityView() {
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-[10px] font-bold uppercase text-slate-500 mr-1">
-              Footings (9):
+              Footings ({lidar.footings.length}):
             </span>
             {lidar.footings.map((f) => {
               const active =
@@ -190,23 +211,14 @@ export function LidarActivityView() {
         </div>
       </div>
 
-      {/* Main Split: 2D Diagrams + Active Element Work Log */}
+      {/* Main Split: 2D Compound Plan Diagram + Active Element Work Log */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-6 space-y-4">
-          <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs">
-            <LidarPlan2D
-              lidar={lidar}
-              selectedTarget={activeTarget}
-              onSelectTarget={setSelectedLidarTarget}
-            />
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-xs">
-            <LidarElevation2D
-              lidar={lidar}
-              selectedTarget={activeTarget}
-              onSelectTarget={setSelectedLidarTarget}
-            />
-          </div>
+        <div className="lg:col-span-6">
+          <LidarPlan2D
+            lidar={lidar}
+            selectedTarget={activeTarget}
+            onSelectTarget={setSelectedLidarTarget}
+          />
         </div>
 
         <div className="lg:col-span-6 space-y-4">

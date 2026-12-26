@@ -1,17 +1,19 @@
 import type { FoundationActivityInspectionRow } from './calculations';
 import { STATUS_META } from './mast2Baseline';
 import {
-  LIDAR_DESIGN_SPECS,
   LIDAR_FOOTING_STATUS_ORDER,
+  LIDAR_LAYOUT_VARIANTS,
   LIDAR_SUBSYSTEM_STAGE_ORDER,
   LIDAR_SUBSYSTEM_STATUS_META,
   createInitialLidarStationState,
   getLidarInspectionItemsForTarget,
   normalizeLidarStationState,
+  resolveLidarLayoutVariant,
 } from './lidarBaseline';
 import type {
   FoundationStatus,
   LidarFootingRecord,
+  LidarLayoutVariant,
   LidarStationState,
   LidarSubsystemRecord,
   LidarSubsystemStatus,
@@ -25,6 +27,8 @@ export function resolveLidarState(state: MastProjectState): LidarStationState {
 }
 
 export interface LidarMetrics {
+  layoutVariant: LidarLayoutVariant;
+  layoutLabel: string;
   overallProgressPct: number;
   civilProgressPct: number;
   subsystemProgressPct: number;
@@ -65,6 +69,10 @@ function isConcretedOrBeyond(status: FoundationStatus): boolean {
 
 export function computeLidarMetrics(state: MastProjectState): LidarMetrics {
   const lidar = resolveLidarState(state);
+  const layoutVariant = resolveLidarLayoutVariant(lidar.layoutVariant);
+  const layoutLabel =
+    LIDAR_LAYOUT_VARIANTS.find((v) => v.id === layoutVariant)?.shortLabel ??
+    '8 PV (1 Row)';
   const footingCount = lidar.footings.length;
 
   const footingSum = lidar.footings.reduce(
@@ -137,6 +145,8 @@ export function computeLidarMetrics(state: MastProjectState): LidarMetrics {
   );
 
   return {
+    layoutVariant,
+    layoutLabel,
     overallProgressPct,
     civilProgressPct,
     subsystemProgressPct,
@@ -212,7 +222,7 @@ export function getLidarLocationOptions(
   return [
     {
       id: 'SITE',
-      label: `SITE — General Compound (${LIDAR_DESIGN_SPECS.compoundLengthMm}×${LIDAR_DESIGN_SPECS.compoundWidthMm} mm)`,
+      label: 'SITE — General Compound (6000×4000 mm)',
     },
     ...lidar.footings.map((f: LidarFootingRecord) => ({
       id: f.id,

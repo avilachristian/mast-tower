@@ -25,7 +25,6 @@ import {
   ReportSignoffFooter,
   resolveReportDetails,
 } from '@/widgets/report/ReportLetterhead';
-import { LidarElevation2D } from './LidarElevation2D';
 import { LidarPlan2D } from './LidarPlan2D';
 
 export function LidarActivitySheet({
@@ -115,23 +114,15 @@ export function LidarActivitySheet({
       />
 
       <div className="border-2 border-slate-900 bg-white text-xs">
-        <div className="grid grid-cols-1 sm:grid-cols-12 pdf-desktop:grid-cols-12 print:grid-cols-12 border-b-2 border-slate-900 divide-y sm:divide-y-0 sm:divide-x-2 pdf-desktop:divide-y-0 pdf-desktop:divide-x-2 print:divide-y-0 print:divide-x-2 divide-slate-900">
-          <div className="sm:col-span-6 pdf-desktop:col-span-6 print:col-span-6 p-2">
-            <LidarPlan2D
-              lidar={lidar}
-              selectedTarget={activeTarget}
-              onSelectTarget={onSelectTarget}
-              compact
-            />
-          </div>
-          <div className="sm:col-span-6 pdf-desktop:col-span-6 print:col-span-6 p-2">
-            <LidarElevation2D
-              lidar={lidar}
-              selectedTarget={activeTarget}
-              onSelectTarget={onSelectTarget}
-              compact
-            />
-          </div>
+        <div className="border-b-2 border-slate-900 p-2">
+          <LidarPlan2D
+            lidar={lidar}
+            selectedTarget={activeTarget}
+            onSelectTarget={onSelectTarget}
+            compact
+            hideHeader
+            frameless
+          />
         </div>
 
         {/* Metadata Bar */}

@@ -50,7 +50,6 @@ import { idbGet, idbSet } from '@/shared/storage/indexedDb';
 import { GroundAnchorPlan2D } from '@/widgets/layout-plan/GroundAnchorPlan2D';
 import { VerticalMastElevation2D } from '@/widgets/mast-tower/VerticalMastElevation2D';
 import { LidarPlan2D } from '@/widgets/lidar/LidarPlan2D';
-import { LidarElevation2D } from '@/widgets/lidar/LidarElevation2D';
 import type { Tower3DSelectionTarget } from './tower3dGeometry';
 
 const LazyMastTower3DShowcase = lazy(() =>
@@ -1086,13 +1085,13 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
                     </div>
                     <div>
                       <div className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
-                        Enclosure Specs
+                        Enclosure &amp; Layout
                       </div>
-                      <div className="text-2xl font-bold tracking-tight text-neutral-950 mt-1 tabular-nums">
-                        6×4m
+                      <div className="text-xl font-bold tracking-tight text-neutral-950 mt-1 tabular-nums">
+                        6×4m Compound
                       </div>
                       <div className="text-xs text-neutral-600 mt-0.5">
-                        1.8m Fence · 2.8m Pole
+                        {lidarOverview.metrics.layoutLabel} · 1.8m Fence
                       </div>
                     </div>
                   </>
@@ -1180,7 +1179,7 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
                 <div className="flex flex-wrap items-center gap-2">
                   {activeDto.projectType === 'lidar' ? (
                     <span className="px-3 py-1.5 text-[11px] font-mono uppercase tracking-wider bg-neutral-950 text-white">
-                      PV LiDAR 2D Plan &amp; Elevations
+                      PV LiDAR 2D Compound Plan
                     </span>
                   ) : (
                     <>
@@ -1232,27 +1231,13 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
 
               {activeDto.projectType === 'lidar' && lidarOverview ? (
                 <div className="space-y-6">
-                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
-                    <div className="border border-stone-300 bg-white p-4">
-                      <div className="text-[10px] font-mono uppercase tracking-widest text-neutral-500 mb-2">
-                        2D Compound Plan (6000 × 4000 mm Enclosure)
-                      </div>
-                      <LidarPlan2D
-                        lidar={lidarOverview.lidar}
-                        selectedTarget={selectedLidarTarget}
-                        onSelectTarget={setSelectedLidarTarget}
-                      />
-                    </div>
-                    <div className="border border-stone-300 bg-white p-4">
-                      <div className="text-[10px] font-mono uppercase tracking-widest text-neutral-500 mb-2">
-                        2D Side &amp; Front Elevations (PV Array + LiDAR)
-                      </div>
-                      <LidarElevation2D
-                        lidar={lidarOverview.lidar}
-                        selectedTarget={selectedLidarTarget}
-                        onSelectTarget={setSelectedLidarTarget}
-                      />
-                    </div>
+                  <div className="border border-stone-300 bg-white">
+                    <LidarPlan2D
+                      frameless
+                      lidar={lidarOverview.lidar}
+                      selectedTarget={selectedLidarTarget}
+                      onSelectTarget={setSelectedLidarTarget}
+                    />
                   </div>
 
                   {(() => {

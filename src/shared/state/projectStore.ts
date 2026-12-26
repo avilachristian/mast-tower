@@ -29,6 +29,7 @@ import {
   deriveLidarSubsystemStatusFromChecklist,
   lidarSubsystemChecklistFromStatus,
   normalizeLidarStationState,
+  resolveLidarLayoutVariant,
 } from '@/entities/project/lidarBaseline';
 import {
   createCleanSiteSurveyProject,
@@ -100,6 +101,7 @@ import type {
   HaulingMaterialCategory,
   HaulingRateConfig,
   LidarFootingRecord,
+  LidarLayoutVariant,
   LidarStationState,
   LidarSubsystemChecklist,
   LidarSubsystemId,
@@ -184,6 +186,7 @@ function stripLegacyBoilerplateNotes(state: MastProjectState): MastProjectState 
 
 export interface CreateProjectOptions {
   projectType?: ProjectType;
+  lidarLayoutVariant?: LidarLayoutVariant;
   projectName?: string;
   location?: string;
   contractor?: string;
@@ -1033,6 +1036,7 @@ interface ProjectStore {
   ) => void;
 
   // PV LiDAR Station actions
+  setLidarLayoutVariant: (variant: LidarLayoutVariant) => void;
   updateLidarFootingStatus: (id: string, status: FoundationStatus) => void;
   toggleLidarFootingChecklistItem: (
     id: string,
@@ -1299,8 +1303,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             })
           : projectType === 'lidar'
             ? options.template === 'sample'
-              ? createSampleLidarProject()
-              : createCleanLidarProject()
+              ? createSampleLidarProject(options.lidarLayoutVariant)
+              : createCleanLidarProject(options.lidarLayoutVariant)
             : projectType === 'vertical_mast'
               ? options.template === 'sample'
                 ? createSampleVerticalMastProject()
@@ -1349,7 +1353,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
               lidar:
                 base.lidar ??
                 createInitialLidarStationState(
-                  options.template === 'sample' ? 'sample' : 'clean'
+                  options.template === 'sample' ? 'sample' : 'clean',
+                  options.lidarLayoutVariant
                 ),
             }
           : {}),
@@ -3490,6 +3495,20 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
               ),
             };
         return commitActiveProject(s, { ...s.project, lastUpdated: today, verticalMast: nextVm });
+      }),
+
+    setLidarLayoutVariant: (variant) =>
+      set((s) => {
+        const today = todayLocalIso();
+        const lidar = normalizeLidarStationState({
+          ...(s.project.lidar ?? createInitialLidarStationState('clean')),
+          layoutVariant: resolveLidarLayoutVariant(variant),
+        });
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: today,
+          lidar,
+        });
       }),
 
     updateLidarFootingStatus: (id, status) =>
