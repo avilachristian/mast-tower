@@ -102,6 +102,54 @@ export interface InlineImageCapableState {
       photos?: Array<{ photoDataUrl?: string; photoName?: string }>;
     }>;
   };
+  clientCloseout?: {
+    selfCheck?: {
+      stages?: Record<
+        string,
+        | {
+            photos?: Array<
+              { photoDataUrl?: string; photoName?: string } | undefined
+            >;
+            subcon?: { signatureUrl?: string; name?: string; date?: string };
+            gedi?: { signatureUrl?: string; name?: string; date?: string };
+          }
+        | undefined
+      >;
+    };
+    punchlist?: {
+      items?: Array<{
+        beforePhotoDataUrl?: string;
+        beforePhotoName?: string;
+        afterPhotoDataUrl?: string;
+        afterPhotoName?: string;
+      }>;
+      submittedBy?: { signatureUrl?: string };
+      checkedBy?: { signatureUrl?: string };
+      verifiedBy?: { signatureUrl?: string };
+    };
+    completionReport?: {
+      annexPhotos?: Record<
+        string,
+        { photoDataUrl?: string; photoName?: string } | undefined
+      >;
+      submittedBy?: { signatureUrl?: string };
+      checkedBy?: { signatureUrl?: string };
+      verifiedBy?: { signatureUrl?: string };
+    };
+    completionCertificate?: {
+      photos?: Record<
+        string,
+        { photoDataUrl?: string; photoName?: string } | undefined
+      >;
+      submittedBy?: { signatureUrl?: string };
+      checkedBy?: { signatureUrl?: string };
+    };
+    pat?: {
+      submittedBy?: { signatureUrl?: string };
+      checkedBy?: { signatureUrl?: string };
+      verifiedBy?: { signatureUrl?: string };
+    };
+  };
   reportDetails?: {
     preparedSignatureUrl?: string;
     checkedSignatureUrl?: string;
@@ -510,6 +558,118 @@ export function collectInlineImageRefs(
   (state.lidar?.subsystems ?? []).forEach((sub, idx) =>
     collectMetaSignatures(`lidar-sub-${idx}`, sub.inspectionMeta)
   );
+
+  // Client Closeout & Handover Reports (photos + representative signatures)
+  const cc = state.clientCloseout;
+  if (cc?.selfCheck?.stages) {
+    for (const [stageKey, stage] of Object.entries(cc.selfCheck.stages)) {
+      if (!stage) continue;
+      (stage.photos ?? []).forEach((entry, idx) => {
+        if (
+          entry?.photoDataUrl &&
+          entry.photoDataUrl.startsWith('data:image/')
+        ) {
+          refs.push({
+            category: 'inspection',
+            nameHint: entry.photoName || `self-check-${stageKey}-${idx + 1}.jpg`,
+            getValue: () => entry.photoDataUrl,
+            setValue: (next) => {
+              entry.photoDataUrl = next;
+            },
+          });
+        }
+      });
+      for (const [roleKey, slot] of [
+        ['subcon', stage.subcon],
+        ['gedi', stage.gedi],
+      ] as const) {
+        if (slot?.signatureUrl && slot.signatureUrl.startsWith('data:image/')) {
+          refs.push({
+            category: 'signature',
+            nameHint: `self-check-${stageKey}-${roleKey}-sig.png`,
+            getValue: () => slot.signatureUrl,
+            setValue: (next) => {
+              slot.signatureUrl = next;
+            },
+          });
+        }
+      }
+    }
+  }
+  if (cc?.punchlist) {
+    (cc.punchlist.items ?? []).forEach((item, idx) => {
+      if (
+        item.beforePhotoDataUrl &&
+        item.beforePhotoDataUrl.startsWith('data:image/')
+      ) {
+        refs.push({
+          category: 'inspection',
+          nameHint: item.beforePhotoName || `punchlist-${idx + 1}-before.jpg`,
+          getValue: () => item.beforePhotoDataUrl,
+          setValue: (next) => {
+            item.beforePhotoDataUrl = next;
+          },
+        });
+      }
+      if (
+        item.afterPhotoDataUrl &&
+        item.afterPhotoDataUrl.startsWith('data:image/')
+      ) {
+        refs.push({
+          category: 'inspection',
+          nameHint: item.afterPhotoName || `punchlist-${idx + 1}-after.jpg`,
+          getValue: () => item.afterPhotoDataUrl,
+          setValue: (next) => {
+            item.afterPhotoDataUrl = next;
+          },
+        });
+      }
+    });
+    pushRepSignoffs('closeout-punchlist', cc.punchlist);
+  }
+  if (cc?.completionReport) {
+    for (const [slotKey, entry] of Object.entries(
+      cc.completionReport.annexPhotos ?? {}
+    )) {
+      if (
+        entry?.photoDataUrl &&
+        entry.photoDataUrl.startsWith('data:image/')
+      ) {
+        refs.push({
+          category: 'inspection',
+          nameHint: entry.photoName || `completion-annex-${slotKey}.jpg`,
+          getValue: () => entry.photoDataUrl,
+          setValue: (next) => {
+            entry.photoDataUrl = next;
+          },
+        });
+      }
+    }
+    pushRepSignoffs('closeout-completion-report', cc.completionReport);
+  }
+  if (cc?.completionCertificate) {
+    for (const [slotKey, entry] of Object.entries(
+      cc.completionCertificate.photos ?? {}
+    )) {
+      if (
+        entry?.photoDataUrl &&
+        entry.photoDataUrl.startsWith('data:image/')
+      ) {
+        refs.push({
+          category: 'inspection',
+          nameHint: entry.photoName || `completion-cert-${slotKey}.jpg`,
+          getValue: () => entry.photoDataUrl,
+          setValue: (next) => {
+            entry.photoDataUrl = next;
+          },
+        });
+      }
+    }
+    pushRepSignoffs('closeout-completion-cert', cc.completionCertificate);
+  }
+  if (cc?.pat) {
+    pushRepSignoffs('closeout-pat', cc.pat);
+  }
 
   return refs;
 }

@@ -20,7 +20,18 @@ export type ActiveAppTab =
   | 'manpower'
   | 'project_details';
 
-export type ProjectStatusSubTab = 'dashboard' | 'overall_report' | 'weekly_report';
+export type ProjectStatusSubTab =
+  | 'dashboard'
+  | 'overall_report'
+  | 'weekly_report'
+  | 'client_closeout';
+
+export type ClientCloseoutDocType =
+  | 'self_check'
+  | 'punchlist'
+  | 'completion_report'
+  | 'completion_certificate'
+  | 'pat';
 export type ManpowerSubTab = 'roster' | 'payment';
 export type ManpowerPaymentMode = 'civil_works' | 'hauler';
 
@@ -144,6 +155,8 @@ interface UiState {
   reportOpen: boolean;
   inspectionReportOpen: boolean;
   inspectionReportFormat: InspectionReportFormat;
+  activeCloseoutDoc: ClientCloseoutDocType;
+  clientCloseoutPrintTarget: ClientCloseoutDocType | null;
   overallReportOpen: boolean;
   selectedMastTarget: MastSelectionTarget;
   selectedLidarTarget: LidarSelectionTarget;
@@ -168,6 +181,8 @@ interface UiState {
   setReportOpen: (open: boolean) => void;
   setInspectionReportOpen: (open: boolean, format?: InspectionReportFormat) => void;
   setInspectionReportFormat: (format: InspectionReportFormat) => void;
+  setActiveCloseoutDoc: (doc: ClientCloseoutDocType) => void;
+  setClientCloseoutPrintTarget: (doc: ClientCloseoutDocType | null) => void;
   setOverallReportOpen: (open: boolean) => void;
   materialsReportOpen: boolean;
   materialsReportPhaseScope: 'active' | 'all';
@@ -200,6 +215,8 @@ export const useUiStore = create<UiState>((set) => ({
   reportOpen: false,
   inspectionReportOpen: false,
   inspectionReportFormat: 'checklist',
+  activeCloseoutDoc: 'self_check',
+  clientCloseoutPrintTarget: null,
   overallReportOpen: false,
   materialsReportOpen: false,
   materialsReportPhaseScope: 'active',
@@ -289,6 +306,9 @@ export const useUiStore = create<UiState>((set) => ({
     })),
   setInspectionReportFormat: (inspectionReportFormat) =>
     set({ inspectionReportFormat }),
+  setActiveCloseoutDoc: (activeCloseoutDoc) => set({ activeCloseoutDoc }),
+  setClientCloseoutPrintTarget: (clientCloseoutPrintTarget) =>
+    set({ clientCloseoutPrintTarget }),
   setOverallReportOpen: (open) => set({ overallReportOpen: open }),
   setMaterialsReportOpen: (open, scope) =>
     set((state) => ({

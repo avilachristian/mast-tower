@@ -8,6 +8,7 @@ import {
 import { PenLine, PenTool, RotateCcw, ShieldCheck, Upload, X } from 'lucide-react';
 import { DEFAULT_SAFETY_OFFICER_NAME } from '@/entities/project/materialConstants';
 import type {
+  ClientRepresentativeSignoff,
   FoundationInspectionMeta,
   MastProjectState,
   ReportDetailsSpec,
@@ -406,6 +407,45 @@ export function resolveInspectionSignoffs({
     inspectorSignatureUrl,
     verifiedBy,
     verifiedSignatureUrl,
+  };
+}
+
+function mergeRepSlotOverride(
+  base: Required<ClientRepresentativeSignoff>,
+  slot?: SignatoryOverrideSlot
+): Required<ClientRepresentativeSignoff> {
+  if (!slot) return base;
+  return {
+    ...base,
+    name: slot.name !== undefined ? slot.name.trim() : base.name,
+    position: slot.title !== undefined ? slot.title.trim() : base.position,
+    signatureUrl:
+      resolveOverriddenSignatureUrl({
+        overrideName: slot.name,
+        overrideSignature: slot.signatureUrl,
+        baseName: base.name,
+        baseSignature: base.signatureUrl || undefined,
+      }) ?? '',
+  };
+}
+
+/**
+ * Applies print-preview signatory overrides onto the 3-party client template signoffs
+ * (Submitted By = prepared, Checked By = checked, Verified & Accepted = approved).
+ */
+export function applyRepresentativeSignoffOverrides<
+  T extends {
+    submittedBy: Required<ClientRepresentativeSignoff>;
+    checkedBy: Required<ClientRepresentativeSignoff>;
+    verifiedBy: Required<ClientRepresentativeSignoff>;
+  },
+>(model: T, overrides?: ReportSignoffOverrideState | null): T {
+  if (!overrides) return model;
+  return {
+    ...model,
+    submittedBy: mergeRepSlotOverride(model.submittedBy, overrides.prepared),
+    checkedBy: mergeRepSlotOverride(model.checkedBy, overrides.checked),
+    verifiedBy: mergeRepSlotOverride(model.verifiedBy, overrides.approved),
   };
 }
 

@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   CalendarRange,
   CheckCircle2,
   ClipboardCheck,
   Edit3,
+  FileCheck2,
   Layers,
   Printer,
   X,
@@ -25,6 +26,12 @@ import { useUiStore } from '@/shared/state/uiStore';
 import { GroundAnchorPlan2D } from '@/widgets/layout-plan/GroundAnchorPlan2D';
 import { OverallProjectStatusSheet } from './OverallProjectStatusSheet';
 import { WeeklyProgressReportView } from './WeeklyProgressReportView';
+
+const LazyClientCloseoutWorkspace = lazy(() =>
+  import('@/widgets/client-closeout/ClientCloseoutWorkspace').then((m) => ({
+    default: m.ClientCloseoutWorkspace,
+  }))
+);
 
 export function ProjectStatusView({ project }: { project: MastProjectState }) {
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
@@ -228,9 +235,22 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
                 </span>
               )}
             </button>
+            <button
+              type="button"
+              onClick={() => setProjectStatusSubTab('client_closeout')}
+              className={`inline-flex items-center gap-1.5 min-h-10 sm:min-h-0 px-3 sm:px-2.5 py-1.5 rounded-md font-medium transition cursor-pointer ${
+                projectStatusSubTab === 'client_closeout'
+                  ? 'bg-white text-sky-700 shadow-xs font-semibold'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <FileCheck2 className="w-3.5 h-3.5" />
+              <span>Closeout Reports</span>
+            </button>
           </div>
 
-          {projectStatusSubTab !== 'weekly_report' && (
+          {projectStatusSubTab !== 'weekly_report' &&
+            projectStatusSubTab !== 'client_closeout' && (
             <button
               type="button"
               onClick={() => setOverallReportOpen(true)}
@@ -250,6 +270,16 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
           project={project}
           onSelectFoundation={(id) => openFoundationTab(id, 'activity')}
         />
+      ) : projectStatusSubTab === 'client_closeout' ? (
+        <Suspense
+          fallback={
+            <div className="p-8 text-center text-xs text-slate-500">
+              Loading Closeout Reports...
+            </div>
+          }
+        >
+          <LazyClientCloseoutWorkspace project={project} />
+        </Suspense>
       ) : projectStatusSubTab === 'overall_report' ? (
         <div className="p-2 sm:p-5">
           <div className="max-w-6xl mx-auto bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">

@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   CalendarRange,
   CheckCircle2,
   ClipboardEdit,
   Eye,
+  FileCheck2,
   FileText,
   Layers,
   Pencil,
@@ -32,6 +33,12 @@ import { useUiStore, type LidarSelectionTarget } from '@/shared/state/uiStore';
 import { WeeklyProgressReportView } from '@/widgets/project-status/WeeklyProgressReportView';
 import { LidarPlan2D } from './LidarPlan2D';
 import { OverallLidarStatusSheet } from './OverallLidarStatusSheet';
+
+const LazyClientCloseoutWorkspace = lazy(() =>
+  import('@/widgets/client-closeout/ClientCloseoutWorkspace').then((m) => ({
+    default: m.ClientCloseoutWorkspace,
+  }))
+);
 
 export function LidarStatusView() {
   const project = useProjectStore((s) => s.project);
@@ -151,23 +158,38 @@ export function LidarStatusView() {
             }`}
           >
             <CalendarRange className="w-3.5 h-3.5" />
-            <span>Weekly Progress Report</span>
-            {weeklyReportCount > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-sky-100 text-sky-700">
-                {weeklyReportCount}
-              </span>
-            )}
+              <span>Weekly Progress Report</span>
+              {weeklyReportCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-sky-100 text-sky-700">
+                  {weeklyReportCount}
+                </span>
+              )}
+            </button>
+          <button
+            type="button"
+            onClick={() => setProjectStatusSubTab('client_closeout')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md font-semibold transition cursor-pointer ${
+              projectStatusSubTab === 'client_closeout'
+                ? 'bg-white text-slate-900 shadow-2xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <FileCheck2 className="w-3.5 h-3.5" />
+            <span>Closeout Reports</span>
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setOverallReportOpen(true)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer shadow-xs"
-        >
-          <Printer className="w-3.5 h-3.5" />
-          <span>Print Overall Station Report</span>
-        </button>
+        {projectStatusSubTab !== 'weekly_report' &&
+          projectStatusSubTab !== 'client_closeout' && (
+            <button
+              type="button"
+              onClick={() => setOverallReportOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer shadow-xs"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Print Overall Station Report</span>
+            </button>
+          )}
       </div>
 
       {projectStatusSubTab === 'overall_report' ? (
@@ -179,6 +201,18 @@ export function LidarStatusView() {
               setProjectStatusSubTab('dashboard');
             }}
           />
+        </div>
+      ) : projectStatusSubTab === 'client_closeout' ? (
+        <div className="-mx-3 sm:-mx-4 lg:-mx-6">
+          <Suspense
+            fallback={
+              <div className="p-8 text-center text-xs text-slate-500">
+                Loading Closeout Reports...
+              </div>
+            }
+          >
+            <LazyClientCloseoutWorkspace project={project} />
+          </Suspense>
         </div>
       ) : projectStatusSubTab === 'weekly_report' ? (
         <WeeklyProgressReportView

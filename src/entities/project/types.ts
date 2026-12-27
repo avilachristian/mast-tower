@@ -150,6 +150,7 @@ export interface PourCardChecklistItemEntry {
 }
 
 export interface FoundationPourCardData {
+  projectName?: string;
   date?: string;
   region?: string;
   siteAddress?: string;
@@ -593,6 +594,7 @@ export interface ReportDetailsSpec {
   region?: string;
   siteType?: string;
   towerType?: string;
+  towerHeight?: string;
   latitude?: string;
   longitude?: string;
   preparedMobile?: string;
@@ -1358,6 +1360,114 @@ export interface MastProjectState {
   safetyData?: SafetyOfficerWorkspaceData;
   /** Independent Admin Site Survey & Investigation reports. */
   siteSurveyData?: SiteSurveyWorkspaceData;
+  /** Client Closeout & Handover Reports (Self-Check, Punchlist, Completion Report, Certificate, PAT). */
+  clientCloseout?: ClientCloseoutReportsData;
+}
+
+export type SelfCheckStageKey = '1.0' | '1.1' | '1.2' | '1.3' | '1.4' | '1.5' | '1.6';
+
+export interface SelfCheckStageEntry {
+  photos?: Array<RebarPhotoSlotEntry | undefined>;
+  subcon?: ClientRepresentativeSignoff;
+  gedi?: ClientRepresentativeSignoff;
+  secondRepLabel?: string;
+}
+
+export interface SelfCheckReportData {
+  region?: string;
+  siteAddress?: string;
+  towerType?: string;
+  stages?: Partial<Record<SelfCheckStageKey, SelfCheckStageEntry>>;
+}
+
+export interface PunchlistPhotoItem {
+  id: string;
+  beforePhotoDataUrl?: string;
+  beforePhotoName?: string;
+  beforeComment?: string;
+  afterPhotoDataUrl?: string;
+  afterPhotoName?: string;
+  afterComment?: string;
+}
+
+export interface PunchlistReportData {
+  region?: string;
+  siteAddress?: string;
+  latitude?: string;
+  longitude?: string;
+  items?: PunchlistPhotoItem[];
+  submittedBy?: ClientRepresentativeSignoff;
+  checkedBy?: ClientRepresentativeSignoff;
+  verifiedBy?: ClientRepresentativeSignoff;
+}
+
+export interface CompletionChecklistEntry {
+  status?: 'done' | 'ongoing' | 'uninvolved' | '';
+  remark?: string;
+}
+
+export type CompletionAnnexPhotoKey =
+  | 'excavation'
+  | 'rebarWork'
+  | 'anchorBolts'
+  | 'concretePouring'
+  | 'concreteCuring'
+  | 'compressiveTest'
+  | 'towerErection'
+  | 'siteClearing';
+
+export interface CompletionReportData {
+  projectName?: string;
+  region?: string;
+  date?: string;
+  items?: Record<string, CompletionChecklistEntry>;
+  issueRecords?: string;
+  annexPhotos?: Partial<Record<CompletionAnnexPhotoKey, RebarPhotoSlotEntry>>;
+  submittedBy?: ClientRepresentativeSignoff;
+  checkedBy?: ClientRepresentativeSignoff;
+  verifiedBy?: ClientRepresentativeSignoff;
+}
+
+export type CertificatePhotoKey = 'legA' | 'legB' | 'legC' | 'wholeView';
+
+export interface CompletionCertificateData {
+  projectName?: string;
+  towerType?: string;
+  towerHeight?: string;
+  dateIssued?: string;
+  latitude?: string;
+  longitude?: string;
+  photos?: Partial<Record<CertificatePhotoKey, RebarPhotoSlotEntry>>;
+  photoLabels?: Partial<Record<CertificatePhotoKey, string>>;
+  submittedBy?: ClientRepresentativeSignoff;
+  checkedBy?: ClientRepresentativeSignoff;
+}
+
+export type PatOutcome =
+  | 'accepted_no_defects'
+  | 'accepted_with_punchlist'
+  | 'rejected'
+  | '';
+
+export interface PatReportData {
+  projectName?: string;
+  siteAddress?: string;
+  patDate?: string;
+  workDescription?: string;
+  outcome?: PatOutcome;
+  punchListPages?: string;
+  deficiencyListPages?: string;
+  submittedBy?: ClientRepresentativeSignoff;
+  checkedBy?: ClientRepresentativeSignoff;
+  verifiedBy?: ClientRepresentativeSignoff;
+}
+
+export interface ClientCloseoutReportsData {
+  selfCheck?: SelfCheckReportData;
+  punchlist?: PunchlistReportData;
+  completionReport?: CompletionReportData;
+  completionCertificate?: CompletionCertificateData;
+  pat?: PatReportData;
 }
 
 export type ClientShowcasePhaseMode =

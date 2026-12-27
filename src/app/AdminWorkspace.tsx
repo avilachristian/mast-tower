@@ -12,6 +12,7 @@ import {
   ClipboardList,
   Download,
   ExternalLink,
+  FileCheck2,
   FileText,
   FolderKanban,
   Globe,
@@ -242,6 +243,11 @@ const PhotoGalleryModal = lazy(() =>
     default: m.PhotoGalleryModal,
   }))
 );
+const ClientCloseoutPrintModal = lazy(() =>
+  import('@/widgets/client-closeout/ClientCloseoutPrintModal').then((m) => ({
+    default: m.ClientCloseoutPrintModal,
+  }))
+);
 import type { SearchResultItem } from '@/shared/search/globalProjectSearch';
 
 function WorkspaceTabFallback() {
@@ -416,6 +422,10 @@ export function AdminWorkspace() {
     activeAppTab,
     setActiveAppTab,
     projectStatusSubTab,
+    setProjectStatusSubTab,
+    setActiveCloseoutDoc,
+    clientCloseoutPrintTarget,
+    setClientCloseoutPrintTarget,
     projectBrowserOpen,
     setProjectBrowserOpen,
     reportOpen,
@@ -448,6 +458,9 @@ export function AdminWorkspace() {
       setActiveAppTab: s.setActiveAppTab,
       projectStatusSubTab: s.projectStatusSubTab,
       setProjectStatusSubTab: s.setProjectStatusSubTab,
+      setActiveCloseoutDoc: s.setActiveCloseoutDoc,
+      clientCloseoutPrintTarget: s.clientCloseoutPrintTarget,
+      setClientCloseoutPrintTarget: s.setClientCloseoutPrintTarget,
       projectBrowserOpen: s.projectBrowserOpen,
       setProjectBrowserOpen: s.setProjectBrowserOpen,
       reportOpen: s.reportOpen,
@@ -639,6 +652,7 @@ export function AdminWorkspace() {
     reportOpen ||
     inspectionReportOpen ||
     overallReportOpen ||
+    Boolean(clientCloseoutPrintTarget) ||
     Boolean(activePrintWeeklyReport) ||
     materialsReportOpen ||
     Boolean(activePrintDailyLog) ||
@@ -1232,6 +1246,45 @@ export function AdminWorkspace() {
                       </button>
                     )}
                     <div className="my-1 border-t border-stone-200" />
+                    <div className="px-3 pt-1 pb-0.5 text-[10px] font-mono uppercase tracking-wider text-neutral-500 flex items-center justify-between gap-2">
+                      <span>Client Closeout</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReportsMenuOpen(false);
+                          setActiveAppTab('project_status');
+                          setProjectStatusSubTab('client_closeout');
+                        }}
+                        className="text-sky-700 hover:underline font-sans font-semibold normal-case cursor-pointer"
+                      >
+                        Edit Inputs
+                      </button>
+                    </div>
+                    {(
+                      [
+                        { id: 'self_check', label: 'Self-Check Report (1.0–1.6)' },
+                        { id: 'punchlist', label: 'Punchlist Clearing Form' },
+                        { id: 'completion_report', label: 'Civil Work Completion Report' },
+                        { id: 'completion_certificate', label: 'Completion Certificate' },
+                        { id: 'pat', label: 'PAT Civil Work Form' },
+                      ] as const
+                    ).map((doc) => (
+                      <button
+                        key={doc.id}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setReportsMenuOpen(false);
+                          setActiveCloseoutDoc(doc.id);
+                          setClientCloseoutPrintTarget(doc.id);
+                        }}
+                        className="w-full px-3 py-1.5 text-left text-neutral-800 hover:bg-stone-100 flex items-center gap-2 cursor-pointer"
+                      >
+                        <FileCheck2 className="w-3.5 h-3.5 text-neutral-600 shrink-0" />
+                        <span>{doc.label}</span>
+                      </button>
+                    ))}
+                    <div className="my-1 border-t border-stone-200" />
                     <button
                       type="button"
                       role="menuitem"
@@ -1660,6 +1713,18 @@ export function AdminWorkspace() {
                             <ClipboardList className="w-3.5 h-3.5" />
                           </button>
                         )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMobileMenuOpen(false);
+                            setActiveAppTab('project_status');
+                            setProjectStatusSubTab('client_closeout');
+                          }}
+                          className="w-full py-1.5 px-3 border border-stone-300 bg-white hover:border-neutral-950 text-neutral-800 inline-flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <span>Closeout Reports (5 Client Forms)</span>
+                          <FileCheck2 className="w-3.5 h-3.5" />
+                        </button>
                         <div className="grid grid-cols-2 gap-1.5 pt-0.5">
                           <button
                             type="button"
@@ -1840,6 +1905,18 @@ export function AdminWorkspace() {
               onClose={() => setInspectionReportOpen(false)}
             />
           )}
+        </Suspense>
+      )}
+
+      {/* Printable Client Closeout & Handover Report Modal */}
+      {clientCloseoutPrintTarget && (
+        <Suspense fallback={null}>
+          <ClientCloseoutPrintModal
+            project={project}
+            docType={clientCloseoutPrintTarget}
+            onChangeDocType={(next) => setClientCloseoutPrintTarget(next)}
+            onClose={() => setClientCloseoutPrintTarget(null)}
+          />
         </Suspense>
       )}
 

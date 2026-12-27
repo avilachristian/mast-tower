@@ -2,6 +2,11 @@ import { useMemo } from 'react';
 import { resolveDailySiteReportModel } from '@/entities/project/clientTemplates';
 import type { DailyActivityLogEntry, MastProjectState } from '@/entities/project/types';
 import { ClientTemplateLogoBar } from '@/widgets/report/ClientTemplateLogoBar';
+import { resolveMatchingPreparedSignature } from '@/widgets/report/ReportLetterhead';
+import {
+  resolveOverriddenSignatureUrl,
+  useReportSignoffOverrides,
+} from '@/widgets/report/ReportSignoffOverrideContext';
 
 /**
  * Exact replica of the client's 1-page Daily Site Report (`DSR.pdf`) layout:
@@ -18,10 +23,34 @@ export function DailySiteReportSheet({
   project: MastProjectState;
   log: DailyActivityLogEntry;
 }) {
-  const model = useMemo(
-    () => resolveDailySiteReportModel(project, log),
-    [project, log]
-  );
+  const signoffOverrides = useReportSignoffOverrides();
+
+  const model = useMemo(() => {
+    const base = resolveDailySiteReportModel(project, log);
+    const matchedBaseSig =
+      base.preparedBySignatureUrl ||
+      resolveMatchingPreparedSignature(project, base.preparedByName);
+    const preparedByName =
+      signoffOverrides?.prepared?.name !== undefined
+        ? signoffOverrides.prepared.name.trim()
+        : base.preparedByName;
+    const preparedByPosition =
+      signoffOverrides?.prepared?.title !== undefined
+        ? signoffOverrides.prepared.title.trim()
+        : base.preparedByPosition;
+    const preparedBySignatureUrl = resolveOverriddenSignatureUrl({
+      overrideName: signoffOverrides?.prepared?.name,
+      overrideSignature: signoffOverrides?.prepared?.signatureUrl,
+      baseName: base.preparedByName,
+      baseSignature: matchedBaseSig,
+    });
+    return {
+      ...base,
+      preparedByName,
+      preparedByPosition,
+      preparedBySignatureUrl,
+    };
+  }, [project, log, signoffOverrides]);
 
   return (
     <div className="bg-white text-slate-900 p-3 sm:p-5 pdf-desktop:p-5 print:p-1.5 text-[10.5px]">

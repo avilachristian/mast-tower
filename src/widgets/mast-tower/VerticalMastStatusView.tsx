@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import {
   ArrowUpRight,
   CalendarRange,
   CheckCircle2,
   ClipboardEdit,
   Eye,
+  FileCheck2,
   FileText,
   Layers,
   Pencil,
@@ -33,6 +34,12 @@ import { GroundAnchorPlan2D } from '@/widgets/layout-plan/GroundAnchorPlan2D';
 import { WeeklyProgressReportView } from '@/widgets/project-status/WeeklyProgressReportView';
 import { OverallVerticalMastStatusSheet } from './OverallVerticalMastStatusSheet';
 import { VerticalMastElevation2D } from './VerticalMastElevation2D';
+
+const LazyClientCloseoutWorkspace = lazy(() =>
+  import('@/widgets/client-closeout/ClientCloseoutWorkspace').then((m) => ({
+    default: m.ClientCloseoutWorkspace,
+  }))
+);
 
 export function VerticalMastStatusView() {
   const project = useProjectStore((s) => s.project);
@@ -229,9 +236,22 @@ export function VerticalMastStatusView() {
                 </span>
               )}
             </button>
+            <button
+              type="button"
+              onClick={() => setProjectStatusSubTab('client_closeout')}
+              className={`inline-flex items-center gap-1.5 min-h-10 sm:min-h-0 px-3 sm:px-2.5 py-1.5 rounded-md transition cursor-pointer ${
+                projectStatusSubTab === 'client_closeout'
+                  ? 'bg-white text-sky-700 shadow-xs font-semibold'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <FileCheck2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+              <span>Closeout Reports</span>
+            </button>
           </div>
 
-          {projectStatusSubTab !== 'weekly_report' && (
+          {projectStatusSubTab !== 'weekly_report' &&
+            projectStatusSubTab !== 'client_closeout' && (
             <button
               type="button"
               onClick={() => setOverallReportOpen(true)}
@@ -252,6 +272,18 @@ export function VerticalMastStatusView() {
             project={project}
             onSelectMastTarget={handleJumpToActivity}
           />
+        </div>
+      ) : projectStatusSubTab === 'client_closeout' ? (
+        <div className="-mx-2.5 sm:-mx-4">
+          <Suspense
+            fallback={
+              <div className="p-8 text-center text-xs text-slate-500">
+                Loading Closeout Reports...
+              </div>
+            }
+          >
+            <LazyClientCloseoutWorkspace project={project} />
+          </Suspense>
         </div>
       ) : projectStatusSubTab === 'overall_report' ? (
         <div className="bg-white border border-slate-300 shadow-xs overflow-x-auto rounded-xl">

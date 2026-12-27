@@ -204,6 +204,30 @@ export const DailyLogActivitiesSection = memo(function DailyLogActivitiesSection
                   </span>
                 )}
               </div>
+              {(act.planDate || act.actualDate || act.pctComplete !== undefined || (act.delayDays ?? 0) > 0) && (
+                <div className="flex flex-wrap gap-1.5 text-[10px] text-slate-600">
+                  {act.planDate && (
+                    <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 tabular-nums">
+                      Plan: {act.planDate}
+                    </span>
+                  )}
+                  {act.actualDate && (
+                    <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 tabular-nums">
+                      Actual: {act.actualDate}
+                    </span>
+                  )}
+                  {act.pctComplete !== undefined && (
+                    <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-semibold tabular-nums">
+                      {act.pctComplete}%
+                    </span>
+                  )}
+                  {(act.delayDays ?? 0) > 0 && (
+                    <span className="px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700 font-semibold tabular-nums">
+                      Delay: {act.delayDays}d
+                    </span>
+                  )}
+                </div>
+              )}
               {act.remarks && (
                 <div className="text-[11px] text-slate-500">
                   Remarks: {act.remarks}
@@ -242,6 +266,7 @@ export const DailyLogActivitiesSection = memo(function DailyLogActivitiesSection
               <th className="px-2 py-1.5 font-semibold w-24">Location</th>
               <th className="px-2 py-1.5 font-semibold">Activity Description</th>
               <th className="px-2 py-1.5 font-semibold w-28">Plan Date</th>
+              <th className="px-2 py-1.5 font-semibold w-28">Actual Date</th>
               <th className="px-2 py-1.5 font-semibold w-24">Status</th>
               <th className="px-1.5 py-1.5 font-semibold w-14 text-center">%</th>
               <th className="px-1.5 py-1.5 font-semibold w-14 text-center">Delay</th>
@@ -321,6 +346,17 @@ export const DailyLogActivitiesSection = memo(function DailyLogActivitiesSection
                     value={act.planDate ?? ''}
                     onChange={(e) =>
                       onUpdateActivityRow(idx, { planDate: e.target.value })
+                    }
+                    className="w-full rounded border border-slate-200 px-1 py-1 text-[11px] text-slate-700 focus:border-sky-500 focus:outline-none"
+                  />
+                </td>
+                <td className="px-1 py-1">
+                  <input
+                    type="date"
+                    aria-label="Activity actual date"
+                    value={act.actualDate ?? ''}
+                    onChange={(e) =>
+                      onUpdateActivityRow(idx, { actualDate: e.target.value })
                     }
                     className="w-full rounded border border-slate-200 px-1 py-1 text-[11px] text-slate-700 focus:border-sky-500 focus:outline-none"
                   />

@@ -6,6 +6,7 @@ export type PhotoSourceKind =
   | 'foundation_inspection'
   | 'vertical_mast_inspection'
   | 'lidar_inspection'
+  | 'client_closeout'
   | 'safety_report'
   | 'site_survey';
 
@@ -450,6 +451,93 @@ export function collectAllProjectPhotos(project: MastProjectState): GalleryPhoto
         sizeFormatted: formatBytes(bytes),
       });
     }
+  }
+
+  // 7. Client Closeout Reports Photos
+  const pushCloseoutPhoto = (
+    id: string,
+    sourceLabel: string,
+    description: string,
+    url?: string,
+    photoName?: string,
+    remarks?: string,
+    date?: string
+  ) => {
+    if (!url) return;
+    const bytes = estimatePhotoSizeBytes(url);
+    photos.push({
+      id,
+      source: 'client_closeout',
+      sourceLabel,
+      photoDataUrl: url,
+      photoName,
+      description,
+      remarks,
+      date,
+      isCloudUploaded: isPhotoCloudUploaded(url),
+      isStagedOffline: isPhotoStagedOffline(url),
+      sizeBytes: bytes,
+      sizeFormatted: formatBytes(bytes),
+    });
+  };
+
+  const cc = project.clientCloseout;
+  if (cc?.selfCheck?.stages) {
+    for (const [stageKey, stage] of Object.entries(cc.selfCheck.stages)) {
+      (stage?.photos ?? []).forEach((entry, idx) => {
+        pushCloseoutPhoto(
+          `closeout-self-${stageKey}-${idx + 1}`,
+          `Self-Check ${stageKey}`,
+          entry?.photoName || `Self-Check ${stageKey} Photo #${idx + 1}`,
+          entry?.photoDataUrl,
+          entry?.photoName
+        );
+      });
+    }
+  }
+  (cc?.punchlist?.items ?? []).forEach((item, idx) => {
+    pushCloseoutPhoto(
+      `closeout-punch-${item.id || idx}-before`,
+      `Punchlist #${idx + 1} Before`,
+      item.beforeComment || `Defect Photo #${idx + 1}`,
+      item.beforePhotoDataUrl,
+      item.beforePhotoName
+    );
+    pushCloseoutPhoto(
+      `closeout-punch-${item.id || idx}-after`,
+      `Punchlist #${idx + 1} After`,
+      item.afterComment || `Rectified Photo #${idx + 1}`,
+      item.afterPhotoDataUrl,
+      item.afterPhotoName
+    );
+  });
+  for (const [slotKey, entry] of Object.entries(
+    cc?.completionReport?.annexPhotos ?? {}
+  )) {
+    pushCloseoutPhoto(
+      `closeout-annex-${slotKey}`,
+      'Completion Report Annex 1',
+      `Annex ${slotKey}`,
+      entry?.photoDataUrl,
+      entry?.photoName,
+      undefined,
+      cc?.completionReport?.date
+    );
+  }
+  for (const [slotKey, entry] of Object.entries(
+    cc?.completionCertificate?.photos ?? {}
+  )) {
+    pushCloseoutPhoto(
+      `closeout-cert-${slotKey}`,
+      'Completion Certificate',
+      cc?.completionCertificate?.photoLabels?.[
+        slotKey as keyof NonNullable<typeof cc.completionCertificate>['photoLabels']
+      ] || `Certificate (${slotKey})`,
+      entry?.photoDataUrl,
+      entry?.photoName,
+      undefined,
+      cc?.completionCertificate?.dateIssued
+    );
   }
 
   return photos;

@@ -18,6 +18,7 @@ import { collectAllProjectPhotos } from '../src/shared/storage/photoGalleryUtils
 import { DailySiteReportSheet } from '../src/widgets/daily-logs/DailySiteReportSheet';
 import { FoundationPourCardSheet } from '../src/widgets/inspection/FoundationPourCardSheet';
 import { FoundationRebarInspectionSheet } from '../src/widgets/inspection/FoundationRebarInspectionSheet';
+import { applyRepresentativeSignoffOverrides } from '../src/widgets/report/ReportSignoffOverrideContext';
 
 describe('Client Report Templates (DSR, Pour Card, Rebar Work Control)', () => {
   it('resolves and renders 1-page Daily Site Report (DSR) with 25 rows, 6 photo slots, and 8 HSSE checks', () => {
@@ -230,5 +231,90 @@ describe('Client Report Templates (DSR, Pour Card, Rebar Work Control)', () => {
     const gallery = collectAllProjectPhotos(project);
     expect(gallery.some((g) => g.id === `rebar-${foundation.id}-reinfSetting1`)).toBe(true);
     expect(gallery.some((g) => g.id === `pour-${foundation.id}-slump`)).toBe(true);
+  });
+
+  it('supports DSR actualDate, custom towerHeight, ordered selectedPhotoIds, Pour Card projectName/clearedSignatureUrl, and Signatories overrides', () => {
+    const base = createCleanBaselineProject();
+    const project = {
+      ...base,
+      reportDetails: {
+        ...base.reportDetails,
+        towerHeight: '80 m Custom',
+      },
+    };
+    const log = {
+      id: 'dl-2',
+      dayNumber: 2,
+      date: '2026-11-21',
+      weather: 'Sunny' as const,
+      activitiesSummary: '',
+      activities: [
+        {
+          id: 'a1',
+          description: 'Anchor bolt setting',
+          status: 'Completed' as const,
+          planDate: '2026-11-20',
+          actualDate: '2026-11-23',
+          pctComplete: 100,
+          delayDays: 3,
+        },
+      ],
+      foundationsWorked: [],
+      workers: [],
+      totalWorkers: 0,
+      totalManHours: 0,
+      cementUsedBags: 0,
+      sandUsedBags: 0,
+      gravelUsedBags: 0,
+      issuesOrDelays: '',
+      documentationItems: [
+        {
+          id: 'p1',
+          photoDataUrl: 'https://cdn.example.com/p1.jpg',
+          description: 'First photo',
+        },
+        {
+          id: 'p2',
+          photoDataUrl: 'https://cdn.example.com/p2.jpg',
+          description: 'Second photo',
+        },
+      ],
+      dsrData: {
+        selectedPhotoIds: ['p2'],
+      },
+    };
+
+    const dsr = resolveDailySiteReportModel(project, log);
+    expect(dsr.towerHeight).toBe('80 m Custom');
+    expect(dsr.activities[0].actualDate).toBe('2026-11-23');
+    expect(dsr.photos[0]?.id).toBe('p2');
+    expect(dsr.photos[1]).toBeNull();
+
+    const foundation = {
+      ...base.foundations[0],
+      pourCard: {
+        projectName: 'Override Site Project',
+        items: {
+          pc_foundation_sizes: {
+            status: 'OK' as const,
+            dateCleared: '2026-11-24',
+            clearedSignatureUrl: 'https://cdn.example.com/cleared-sig.png',
+          },
+        },
+      },
+    };
+    const pour = applyRepresentativeSignoffOverrides(
+      resolveFoundationPourCardModel(project, foundation),
+      {
+        checked: { name: 'Override GEDI', title: 'QA Lead', signatureUrl: null },
+      }
+    );
+    expect(pour.projectName).toBe('Override Site Project');
+    expect(pour.stage1Items[0].clearedSignatureUrl).toBe(
+      'https://cdn.example.com/cleared-sig.png'
+    );
+    expect(pour.checkedBy.name).toBe('Override GEDI');
+    expect(pour.checkedBy.position).toBe('QA Lead');
+    expect(pour.checkedBy.signatureUrl).toBe('');
   });
 });

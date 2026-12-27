@@ -280,6 +280,7 @@ export function PhotoGalleryModal({
               <option value="foundation_inspection">Foundations</option>
               <option value="vertical_mast_inspection">Vertical Mast</option>
               <option value="lidar_inspection">PV LiDAR Station</option>
+              <option value="client_closeout">Closeout Reports</option>
             </select>
           </div>
 

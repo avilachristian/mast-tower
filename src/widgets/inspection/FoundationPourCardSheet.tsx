@@ -2,6 +2,10 @@ import { useMemo } from 'react';
 import { resolveFoundationPourCardModel } from '@/entities/project/clientTemplates';
 import type { FoundationRecord, MastProjectState } from '@/entities/project/types';
 import { ClientTemplateLogoBar } from '@/widgets/report/ClientTemplateLogoBar';
+import {
+  applyRepresentativeSignoffOverrides,
+  useReportSignoffOverrides,
+} from '@/widgets/report/ReportSignoffOverrideContext';
 
 /**
  * Exact replica of the client's Foundation Checklist & Pour Card (Tower Footing)
@@ -14,9 +18,14 @@ export function FoundationPourCardSheet({
   project: MastProjectState;
   foundation: FoundationRecord;
 }) {
+  const signoffOverrides = useReportSignoffOverrides();
   const model = useMemo(
-    () => resolveFoundationPourCardModel(project, foundation),
-    [project, foundation]
+    () =>
+      applyRepresentativeSignoffOverrides(
+        resolveFoundationPourCardModel(project, foundation),
+        signoffOverrides
+      ),
+    [project, foundation, signoffOverrides]
   );
 
   const coordText =

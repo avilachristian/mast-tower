@@ -18,6 +18,7 @@ import {
   emptyChecklist,
   resolveFoundationSpec,
 } from '@/entities/project/mast2Baseline';
+import { ensureClientCloseoutData } from '@/entities/project/clientCloseout';
 import {
   createCleanSafetyOfficerProject,
   ensureSafetyData,
@@ -77,6 +78,7 @@ import type {
   CentralMaterialItem,
   CivilWorksAttendanceRecord,
   CivilWorksPayrollSnapshot,
+  ClientCloseoutReportsData,
   ClientShowcaseSettings,
   CustomFoundationInspectionItem,
   DailyActivityLogEntry,
@@ -947,6 +949,9 @@ interface ProjectStore {
   ) => void;
   updateSiteSurveyData: (
     updater: (current: SiteSurveyWorkspaceData) => SiteSurveyWorkspaceData
+  ) => void;
+  updateClientCloseout: (
+    updater: (current: ClientCloseoutReportsData) => ClientCloseoutReportsData
   ) => void;
   updateInventoryItem: (
     id: string,
@@ -2857,6 +2862,18 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           ...s.project,
           lastUpdated: todayLocalIso(),
           siteSurveyData: nextSiteSurveyData,
+        };
+        return commitActiveProject(s, next);
+      }),
+
+    updateClientCloseout: (updater) =>
+      set((s) => {
+        const current = ensureClientCloseoutData(s.project.clientCloseout);
+        const nextCloseout = updater(current);
+        const next: MastProjectState = {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          clientCloseout: nextCloseout,
         };
         return commitActiveProject(s, next);
       }),

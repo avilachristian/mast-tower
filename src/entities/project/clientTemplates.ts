@@ -316,6 +316,7 @@ export function resolveDailySiteReportModel(
       (project.towerHeightM ? `${project.towerHeightM}m Guyed Mast` : ''),
     towerHeight:
       dsr?.towerHeight?.trim() ||
+      rd?.towerHeight?.trim() ||
       (project.towerHeightM ? `${project.towerHeightM} m` : ''),
     activities,
     photos,
@@ -336,7 +337,7 @@ export function resolveDailySiteReportModel(
   };
 }
 
-function mergeRepresentativeSignoff(
+export function mergeRepresentativeSignoff(
   perRecord: ClientRepresentativeSignoff | undefined,
   fallbackName?: string,
   fallbackPosition?: string,
@@ -406,7 +407,8 @@ export function resolveFoundationPourCardModel(
   };
 
   return {
-    projectName: rd?.projectName?.trim() || project.projectName || '',
+    projectName:
+      pc.projectName?.trim() || rd?.projectName?.trim() || project.projectName || '',
     region: pc.region?.trim() || rd?.region?.trim() || '',
     siteAddress:
       pc.siteAddress?.trim() ||

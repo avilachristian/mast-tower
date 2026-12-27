@@ -1051,7 +1051,15 @@ export function DailyLogsView({
       nextDayPlan: '',
       issuesOrDelays:
         cleanDelays.map((d) => d.description).join('; ') || 'None.',
-      dsrData,
+      dsrData:
+        dsrData.selectedPhotoIds && dsrData.selectedPhotoIds.length > 0
+          ? {
+              ...dsrData,
+              selectedPhotoIds: dsrData.selectedPhotoIds.filter((id) =>
+                cleanDocumentation.some((d) => d.id === id && Boolean(d.photoDataUrl))
+              ),
+            }
+          : dsrData,
     };
 
     if (editingLogId) {
@@ -1823,13 +1831,15 @@ export function DailyLogsView({
             <DailyLogDsrSection
               dsrData={dsrData}
               onChange={setDsrData}
+              documentationItems={documentationItems}
               defaultSiteType={project.reportDetails?.siteType || 'Greenfield'}
               defaultTowerType={
                 project.reportDetails?.towerType ||
                 (project.towerHeightM ? `${project.towerHeightM}m Guyed Mast` : '')
               }
               defaultTowerHeight={
-                project.towerHeightM ? `${project.towerHeightM} m` : ''
+                project.reportDetails?.towerHeight ||
+                (project.towerHeightM ? `${project.towerHeightM} m` : '')
               }
               defaultLatitude={project.reportDetails?.latitude || ''}
               defaultLongitude={project.reportDetails?.longitude || ''}

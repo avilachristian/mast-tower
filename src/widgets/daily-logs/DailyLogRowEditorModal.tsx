@@ -478,7 +478,7 @@ export function DailyLogRowEditorModal({
                 />
               </label>
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2">
                 <label className="block space-y-1">
                   <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
                     Plan Date
@@ -490,6 +490,22 @@ export function DailyLogRowEditorModal({
                       setDraft({
                         ...draft,
                         item: { ...draft.item, planDate: e.target.value },
+                      })
+                    }
+                    className="w-full h-10 rounded-xl border border-slate-300 px-2 text-xs text-slate-800"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
+                    Actual Date
+                  </span>
+                  <input
+                    type="date"
+                    value={draft.item.actualDate ?? ''}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        item: { ...draft.item, actualDate: e.target.value },
                       })
                     }
                     className="w-full h-10 rounded-xl border border-slate-300 px-2 text-xs text-slate-800"

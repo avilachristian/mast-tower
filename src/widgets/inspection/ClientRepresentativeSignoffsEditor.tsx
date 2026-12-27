@@ -10,6 +10,7 @@ export function ClientRepresentativeSignoffsEditor({
   checkedBy,
   verifiedBy,
   resolvedDefaults,
+  showVerified = true,
   onChangeRole,
 }: {
   project: MastProjectState;
@@ -21,6 +22,7 @@ export function ClientRepresentativeSignoffsEditor({
     checkedBy: Required<ClientRepresentativeSignoff>;
     verifiedBy: Required<ClientRepresentativeSignoff>;
   };
+  showVerified?: boolean;
   onChangeRole: (
     role: 'submittedBy' | 'checkedBy' | 'verifiedBy',
     patch: ClientRepresentativeSignoff
@@ -43,14 +45,18 @@ export function ClientRepresentativeSignoffsEditor({
       resolved: resolvedDefaults.checkedBy,
       fallbackSig: rd?.gediSignatureUrl || rd?.checkedSignatureUrl || undefined,
     },
-    {
-      key: 'verifiedBy' as const,
-      title: 'Verified & Accepted (PGPC Rep)',
-      saved: verifiedBy,
-      resolved: resolvedDefaults.verifiedBy,
-      fallbackSig:
-        rd?.pgpcSignatureUrl || rd?.approvedSignatureUrl || undefined,
-    },
+    ...(showVerified
+      ? [
+          {
+            key: 'verifiedBy' as const,
+            title: 'Verified & Accepted (PGPC Rep)',
+            saved: verifiedBy,
+            resolved: resolvedDefaults.verifiedBy,
+            fallbackSig:
+              rd?.pgpcSignatureUrl || rd?.approvedSignatureUrl || undefined,
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -63,7 +69,11 @@ export function ClientRepresentativeSignoffsEditor({
           Leave fields blank to inherit project defaults from Project Details, or customize per footing.
         </p>
       </div>
-      <div className="p-3.5 grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
+      <div
+        className={`p-3.5 grid grid-cols-1 ${
+          roles.length === 2 ? 'lg:grid-cols-2' : 'lg:grid-cols-3'
+        } gap-3 text-xs`}
+      >
         {roles.map(({ key, title, saved, resolved, fallbackSig }) => (
           <div
             key={key}

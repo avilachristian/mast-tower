@@ -1,11 +1,15 @@
 import { useState } from 'react';
-import { CheckCheck, ChevronDown, ChevronRight, ShieldCheck } from 'lucide-react';
+import { Camera, CheckCheck, ChevronDown, ChevronRight, ShieldCheck } from 'lucide-react';
 import { DSR_HSSE_ITEMS } from '@/entities/project/clientTemplates';
-import type { DailySiteReportData } from '@/entities/project/types';
+import type {
+  DailyLogDocumentationItem,
+  DailySiteReportData,
+} from '@/entities/project/types';
 
 export function DailyLogDsrSection({
   dsrData,
   onChange,
+  documentationItems = [],
   defaultSiteType = 'Greenfield',
   defaultTowerType = '',
   defaultTowerHeight = '',
@@ -16,6 +20,7 @@ export function DailyLogDsrSection({
 }: {
   dsrData: DailySiteReportData;
   onChange: (next: DailySiteReportData) => void;
+  documentationItems?: DailyLogDocumentationItem[];
   defaultSiteType?: string;
   defaultTowerType?: string;
   defaultTowerHeight?: string;
@@ -59,6 +64,31 @@ export function DailyLogDsrSection({
       };
     }
     onChange({ ...dsrData, hsseItems: nextHsse });
+  };
+
+  const uploadedPhotos = documentationItems.filter((d) => Boolean(d.photoDataUrl));
+  const activeSelectedIds = (dsrData.selectedPhotoIds ?? []).filter((id) =>
+    uploadedPhotos.some((p) => p.id === id)
+  );
+  const usingAutoPhotos = activeSelectedIds.length === 0;
+
+  const toggleDsrPhoto = (photoId: string) => {
+    const current = usingAutoPhotos
+      ? uploadedPhotos.slice(0, 6).map((p) => p.id)
+      : activeSelectedIds;
+    const exists = current.includes(photoId);
+    let next: string[];
+    if (exists) {
+      next = current.filter((id) => id !== photoId);
+    } else if (current.length < 6) {
+      next = [...current, photoId];
+    } else {
+      next = [...current.slice(0, 5), photoId];
+    }
+    onChange({
+      ...dsrData,
+      selectedPhotoIds: next.length > 0 ? next : undefined,
+    });
   };
 
   return (
@@ -363,6 +393,77 @@ export function DailyLogDsrSection({
               className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
             />
           </label>
+
+          {/* 6-Slot DSR Site Photos Picker */}
+          <div className="space-y-1.5 pt-2 border-t border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                <Camera className="w-3.5 h-3.5 text-sky-600" />
+                <span>DSR Site Photos Selection (6 Slots)</span>
+              </div>
+              {!usingAutoPhotos && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange({ ...dsrData, selectedPhotoIds: undefined })
+                  }
+                  className="text-[11px] font-semibold text-sky-700 hover:underline cursor-pointer"
+                >
+                  Reset to first 6 photos
+                </button>
+              )}
+            </div>
+            {uploadedPhotos.length === 0 ? (
+              <p className="text-[11px] text-slate-500 bg-slate-50 border border-dashed border-slate-200 rounded-lg px-2.5 py-2">
+                Upload photos in Section 10 (Documentation) below — up to 6 photos will fill the DSR Site Photos grid automatically.
+              </p>
+            ) : (
+              <>
+                <p className="text-[11px] text-slate-500">
+                  {usingAutoPhotos
+                    ? `Auto-including the first ${Math.min(6, uploadedPhotos.length)} uploaded photo(s). Click any photo to customize which 6 appear on Client DSR.`
+                    : `${activeSelectedIds.length}/6 slot(s) selected in order for Client DSR.`}
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2">
+                  {uploadedPhotos.map((doc) => {
+                    const effectiveIds = usingAutoPhotos
+                      ? uploadedPhotos.slice(0, 6).map((p) => p.id)
+                      : activeSelectedIds;
+                    const slotIdx = effectiveIds.indexOf(doc.id);
+                    const isPicked = slotIdx !== -1;
+                    return (
+                      <button
+                        key={doc.id}
+                        type="button"
+                        onClick={() => toggleDsrPhoto(doc.id)}
+                        className={`relative rounded-lg border p-1.5 text-left transition cursor-pointer ${
+                          isPicked
+                            ? 'border-sky-500 bg-sky-50/60 ring-1 ring-sky-500'
+                            : 'border-slate-200 bg-white opacity-70 hover:opacity-100'
+                        }`}
+                      >
+                        <img
+                          src={doc.photoDataUrl}
+                          alt={doc.description || doc.photoName || 'Site photo'}
+                          className="w-full h-16 object-cover rounded bg-slate-100"
+                        />
+                        <div className="mt-1 flex items-center justify-between gap-1 text-[10px]">
+                          <span className="truncate font-medium text-slate-700">
+                            {doc.description || doc.photoName || 'Photo'}
+                          </span>
+                          {isPicked && (
+                            <span className="shrink-0 px-1 py-0.2 rounded bg-sky-600 text-white font-bold tabular-nums">
+                              #{slotIdx + 1}
+                            </span>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
         </div>
       )}
     </section>

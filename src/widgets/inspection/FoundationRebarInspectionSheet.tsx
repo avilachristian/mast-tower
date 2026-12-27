@@ -7,6 +7,10 @@ import type {
   RebarPhotoSlotEntry,
 } from '@/entities/project/types';
 import { ClientTemplateLogoBar } from '@/widgets/report/ClientTemplateLogoBar';
+import {
+  applyRepresentativeSignoffOverrides,
+  useReportSignoffOverrides,
+} from '@/widgets/report/ReportSignoffOverrideContext';
 
 function RebarHeaderBand({ project }: { project: MastProjectState }) {
   return (
@@ -131,9 +135,14 @@ export function FoundationRebarInspectionSheet({
   project: MastProjectState;
   foundation: FoundationRecord;
 }) {
+  const signoffOverrides = useReportSignoffOverrides();
   const model = useMemo(
-    () => resolveFoundationRebarWorkControlModel(project, foundation),
-    [project, foundation]
+    () =>
+      applyRepresentativeSignoffOverrides(
+        resolveFoundationRebarWorkControlModel(project, foundation),
+        signoffOverrides
+      ),
+    [project, foundation, signoffOverrides]
   );
 
   return (
