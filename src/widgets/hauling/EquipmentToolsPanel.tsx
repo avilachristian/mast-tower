@@ -16,12 +16,16 @@ import { useFeedbackStore } from '@/shared/state/feedbackStore';
 import { useProjectStore } from '@/shared/state/projectStore';
 import { EquipmentToolModal } from './EquipmentToolModal';
 
+const EMPTY_EQUIPMENT_TOOLS: CompanyEquipmentItem[] = [];
+
 export function EquipmentToolsPanel({
   searchQuery = '',
 }: {
   searchQuery?: string;
 }) {
-  const equipmentTools = useProjectStore((s) => s.project.equipmentTools ?? []);
+  const equipmentTools = useProjectStore(
+    (s) => s.project.equipmentTools ?? EMPTY_EQUIPMENT_TOOLS
+  );
   const addEquipmentTool = useProjectStore((s) => s.addEquipmentTool);
   const updateEquipmentTool = useProjectStore((s) => s.updateEquipmentTool);
   const deleteEquipmentTool = useProjectStore((s) => s.deleteEquipmentTool);

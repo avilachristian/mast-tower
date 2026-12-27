@@ -162,4 +162,17 @@ describe('Company equipment & tools inventory and hauling/materials separation',
     expect(payrollHtml).toContain('Ending Excess');
     expect(payrollHtml).toContain('1,100 PHP / 120 kg');
   });
+
+  it('keeps EquipmentToolsPanel snapshot stable when project.equipmentTools is undefined (guards React error #185)', () => {
+    const baseline = createCleanBaselineProject();
+    expect(baseline.equipmentTools).toBeUndefined();
+    const firstRender = renderToStaticMarkup(
+      createElement(HaulingInventoryView, { initialSubTab: 'equipment' })
+    );
+    const secondRender = renderToStaticMarkup(
+      createElement(HaulingInventoryView, { initialSubTab: 'equipment' })
+    );
+    expect(firstRender).toBe(secondRender);
+    expect(firstRender).toContain('No company equipment or tools tracked yet');
+  });
 });
