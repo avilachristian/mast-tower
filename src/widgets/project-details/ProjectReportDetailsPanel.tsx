@@ -14,6 +14,7 @@ export function ProjectReportDetailsPanel({
   project,
   projectId,
   mode,
+  embedded = false,
   defaultReportTitle = 'CURRENT FOUNDATION ACTIVITY REPORT',
   reportKicker = 'Civil Works & Foundation Report',
   description = 'Configure header logos, project metadata, and engineering signatories included across Activity, Inspection, and Daily Log PDF reports.',
@@ -23,6 +24,7 @@ export function ProjectReportDetailsPanel({
   project: MastProjectState;
   projectId?: string;
   mode?: 'civil' | 'safety' | 'site_survey';
+  embedded?: boolean;
   defaultReportTitle?: string;
   reportKicker?: string;
   description?: string;
@@ -100,8 +102,8 @@ export function ProjectReportDetailsPanel({
   };
 
   return (
-    <div className="h-full overflow-y-auto bg-slate-50 p-4 sm:p-6">
-      <div className="max-w-5xl mx-auto space-y-5">
+    <div className={embedded ? '' : 'h-full overflow-y-auto bg-slate-50 p-4 sm:p-6'}>
+      <div className={embedded ? 'space-y-5' : 'max-w-5xl mx-auto space-y-5'}>
         {/* Top Action Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3 shadow-2xs">
           <div>

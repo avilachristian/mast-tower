@@ -91,11 +91,6 @@ const ProjectStatusView = lazy(() =>
     default: m.ProjectStatusView,
   }))
 );
-const ProjectReportDetailsPanel = lazy(() =>
-  import('@/widgets/project-details/ProjectReportDetailsPanel').then((m) => ({
-    default: m.ProjectReportDetailsPanel,
-  }))
-);
 const SafetyOfficerReportsView = lazy(() =>
   import('@/widgets/safety-officer/SafetyOfficerReportsView').then((m) => ({
     default: m.SafetyOfficerReportsView,
@@ -410,6 +405,11 @@ export function AdminWorkspace() {
     if (item.navigation.manpowerMode) {
       setManpowerPaymentMode(item.navigation.manpowerMode);
     }
+    if (item.navigation.tab === 'project_details') {
+      setSettingsSubTab('project_details');
+      setActiveAppTab('settings');
+      return;
+    }
     setActiveAppTab(item.navigation.tab);
   };
 
@@ -417,6 +417,8 @@ export function AdminWorkspace() {
     activeAppTab,
     setActiveAppTab,
     projectStatusSubTab,
+    settingsSubTab,
+    setSettingsSubTab,
     clientCloseoutPrintTarget,
     setClientCloseoutPrintTarget,
     projectBrowserOpen,
@@ -452,6 +454,8 @@ export function AdminWorkspace() {
       activeAppTab: s.activeAppTab,
       setActiveAppTab: s.setActiveAppTab,
       projectStatusSubTab: s.projectStatusSubTab,
+      settingsSubTab: s.settingsSubTab,
+      setSettingsSubTab: s.setSettingsSubTab,
       clientCloseoutPrintTarget: s.clientCloseoutPrintTarget,
       setClientCloseoutPrintTarget: s.setClientCloseoutPrintTarget,
       projectBrowserOpen: s.projectBrowserOpen,
@@ -967,10 +971,22 @@ export function AdminWorkspace() {
       <Suspense fallback={<WorkspaceTabFallback />}>
         {projectBrowserOpen ? (
           <ProjectLauncherView onClose={handleCloseProjectBrowser} />
-        ) : activeAppTab === 'settings' ? (
+        ) : activeAppTab === 'settings' || activeAppTab === 'project_details' ? (
           <WorkspaceSettingsPanel
+            activeSubTab={
+              activeAppTab === 'project_details' ? 'project_details' : settingsSubTab
+            }
+            onChangeSubTab={(subTab) => {
+              setSettingsSubTab(subTab);
+              if (activeAppTab !== 'settings') {
+                setActiveAppTab('settings');
+              }
+            }}
             isStandaloneProject={isStandaloneProject}
+            project={project}
             projectDisplayName={projectDisplayName}
+            onUpdateReportDetails={(patch) => updateReportDetails(patch)}
+            onOpenReport={() => setReportOpen(true)}
             clientEnabled={Boolean(activeRecord?.clientSettings?.enabled)}
             onOpenClientShare={
               !isStandaloneProject
@@ -984,11 +1000,6 @@ export function AdminWorkspace() {
             conflictProjectId={conflictProjectId}
             fetchingConflictServer={fetchingConflictServer}
             onOpenConflictDiff={() => void handleOpenConflictDiff()}
-            onOpenProjectDetails={
-              !isStandaloneProject
-                ? () => setActiveAppTab('project_details')
-                : undefined
-            }
             onExportJson={handleExportJson}
             onImportJsonClick={() => fileInputRef.current?.click()}
             onResetAll={() => void handleResetAll()}
@@ -998,6 +1009,7 @@ export function AdminWorkspace() {
             isUpdating={isUpdating}
             onApplyUpdate={() => void applyUpdate()}
             isOffline={isOffline}
+            syncNeedsAttention={Boolean(mobileMenuDotTone)}
           />
         ) : isSafetyProject ? (
           <SafetyOfficerReportsView
@@ -1026,13 +1038,6 @@ export function AdminWorkspace() {
           ) : (
             <ProjectStatusView key={activeProjectId} project={project} />
           )
-        ) : activeAppTab === 'project_details' ? (
-          <ProjectReportDetailsPanel
-            key={activeProjectId}
-            project={project}
-            onChange={(patch) => updateReportDetails(patch)}
-            onOpenReport={() => setReportOpen(true)}
-          />
         ) : activeAppTab === 'hauling_inventory' ? (
           <HaulingInventoryView key={activeProjectId} />
         ) : activeAppTab === 'daily_logs' ? (
@@ -1177,9 +1182,13 @@ export function AdminWorkspace() {
                 onClick={() => setGlobalSearchOpen(true)}
                 aria-label="Search project"
                 title="Search project (Ctrl+K)"
-                className="md:hidden inline-flex items-center justify-center min-h-9 min-w-9 px-2 border border-stone-400 bg-white hover:border-neutral-950 text-neutral-900 cursor-pointer"
+                className="inline-flex items-center justify-center gap-1.5 min-h-9 min-w-9 sm:min-w-0 px-2 sm:px-2.5 py-1.5 border border-stone-400 bg-white hover:border-neutral-950 text-neutral-900 text-[11px] font-mono uppercase tracking-wider cursor-pointer transition"
               >
-                <Search className="w-4 h-4" />
+                <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Search</span>
+                <kbd className="hidden lg:inline px-1 py-0.2 bg-[#F7F6F2] border border-stone-300 text-[9px] text-neutral-500">
+                  Ctrl+K
+                </kbd>
               </button>
             )}
 
@@ -1189,12 +1198,14 @@ export function AdminWorkspace() {
                 if (projectBrowserOpen) {
                   setProjectBrowserOpen(false);
                 }
+                setSettingsSubTab('sync_storage');
                 setActiveAppTab('settings');
               }}
               aria-label="Open Sync & Workspace Settings"
               title="Open Sync & Workspace Settings"
               className={`inline-flex items-center justify-center gap-1.5 min-h-9 px-2.5 py-1.5 border text-[11px] font-mono uppercase tracking-wider cursor-pointer transition ${
-                activeAppTab === 'settings' && !projectBrowserOpen
+                (activeAppTab === 'settings' || activeAppTab === 'project_details') &&
+                !projectBrowserOpen
                   ? 'border-neutral-950 bg-neutral-950 text-white font-bold'
                   : syncStatusChip.pillClass
               }`}
@@ -1255,13 +1266,13 @@ export function AdminWorkspace() {
           >
             {/* Sidebar Collapse Header */}
             <div
-              className={`px-2.5 py-2 border-b border-stone-300 flex items-center ${
+              className={`px-2.5 py-1.5 border-b border-stone-300 flex items-center ${
                 sidebarCollapsed ? 'justify-center' : 'justify-between'
               } gap-2 shrink-0`}
             >
               {!sidebarCollapsed && (
                 <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-neutral-500 truncate">
-                  Workspace Menu
+                  Navigation
                 </span>
               )}
               <button
@@ -1281,7 +1292,7 @@ export function AdminWorkspace() {
 
             {/* Phase Selector (Foundation / Vertical Mast) */}
             {!isStandaloneProject && !isLidarProject && (
-              <div className="px-2 py-2.5 border-b border-stone-300 shrink-0">
+              <div className="px-2 py-2 border-b border-stone-300 shrink-0">
                 {sidebarCollapsed ? (
                   <button
                     type="button"
@@ -1294,7 +1305,7 @@ export function AdminWorkspace() {
                     aria-label={`Active Phase: ${
                       isVerticalMast ? 'Vertical Mast' : 'Foundation'
                     }. Click to switch phase.`}
-                    className="w-full py-2 border border-stone-400 bg-white hover:border-neutral-950 text-neutral-950 flex flex-col items-center justify-center gap-0.5 cursor-pointer"
+                    className="w-full py-1.5 border border-stone-400 bg-white hover:border-neutral-950 text-neutral-950 flex flex-col items-center justify-center gap-0.5 cursor-pointer"
                   >
                     {isVerticalMast ? (
                       <RadioTower className="w-4 h-4" />
@@ -1306,9 +1317,9 @@ export function AdminWorkspace() {
                     </span>
                   </button>
                 ) : (
-                  <div className="space-y-1.5">
+                  <div className="space-y-1">
                     <div className="px-1 text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
-                      Project Phase
+                      Phase
                     </div>
                     <div
                       role="group"
@@ -1318,7 +1329,7 @@ export function AdminWorkspace() {
                       <button
                         type="button"
                         onClick={() => handleSelectPhase('foundation')}
-                        className={`px-1.5 py-1.5 text-center cursor-pointer transition ${
+                        className={`px-1.5 py-1 text-center cursor-pointer transition ${
                           !isVerticalMast
                             ? 'bg-neutral-950 text-white font-bold'
                             : 'text-neutral-600 hover:text-neutral-950'
@@ -1329,7 +1340,7 @@ export function AdminWorkspace() {
                       <button
                         type="button"
                         onClick={() => handleSelectPhase('vertical_mast')}
-                        className={`px-1.5 py-1.5 text-center cursor-pointer transition ${
+                        className={`px-1.5 py-1 text-center cursor-pointer transition ${
                           isVerticalMast
                             ? 'bg-neutral-950 text-white font-bold'
                             : 'text-neutral-600 hover:text-neutral-950'
@@ -1343,16 +1354,16 @@ export function AdminWorkspace() {
               </div>
             )}
 
-            <div className="flex-1 flex flex-col gap-3 px-2 py-2.5">
+            <div className="flex-1 flex flex-col gap-2 px-2 py-2">
               {/* Group 1: Progress */}
               {!isStandaloneProject ? (
-                <section aria-label="Progress modules" className="space-y-1">
+                <section aria-label="Progress modules" className="space-y-0.5">
                   {!sidebarCollapsed && (
-                    <div className="px-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
+                    <div className="px-1.5 pb-0.5 text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
                       Progress
                     </div>
                   )}
-                  <div className="space-y-1">
+                  <div className="space-y-0.5">
                     {progressTabs.map((tab) => {
                       const active = activeAppTab === tab.id;
                       const TabIcon = tab.Icon;
@@ -1367,7 +1378,7 @@ export function AdminWorkspace() {
                           className={`relative w-full flex items-center ${
                             sidebarCollapsed
                               ? 'justify-center px-0 py-2'
-                              : 'justify-between px-2.5 py-2 gap-2'
+                              : 'justify-between px-2.5 py-1.5 gap-2'
                           } text-xs transition cursor-pointer ${
                             active
                               ? 'bg-neutral-950 text-white font-semibold'
@@ -1405,9 +1416,9 @@ export function AdminWorkspace() {
                   </div>
                 </section>
               ) : (
-                <section aria-label="Workspace view" className="space-y-1">
+                <section aria-label="Workspace view" className="space-y-0.5">
                   {!sidebarCollapsed && (
-                    <div className="px-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
+                    <div className="px-1.5 pb-0.5 text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
                       Workspace
                     </div>
                   )}
@@ -1418,9 +1429,9 @@ export function AdminWorkspace() {
                     className={`w-full flex items-center ${
                       sidebarCollapsed
                         ? 'justify-center px-0 py-2'
-                        : 'px-2.5 py-2 gap-2'
+                        : 'px-2.5 py-1.5 gap-2'
                     } text-xs transition cursor-pointer ${
-                      activeAppTab !== 'settings'
+                      activeAppTab !== 'settings' && activeAppTab !== 'project_details'
                         ? 'bg-neutral-950 text-white font-semibold'
                         : 'text-neutral-700 hover:bg-white hover:text-neutral-950 border border-transparent hover:border-stone-300'
                     }`}
@@ -1435,17 +1446,17 @@ export function AdminWorkspace() {
                 </section>
               )}
 
-              {/* Group 2: Reports */}
-              {!isStandaloneProject && (
-                <section
-                  aria-label="Reports"
-                  className="space-y-1 pt-2 border-t border-stone-300/80"
-                >
-                  {!sidebarCollapsed && (
-                    <div className="px-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
-                      Reports
-                    </div>
-                  )}
+              {/* Group 2: Reports & Media */}
+              <section
+                aria-label="Reports and photo gallery"
+                className="space-y-0.5 pt-2 border-t border-stone-300/80"
+              >
+                {!sidebarCollapsed && (
+                  <div className="px-1.5 pb-0.5 text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
+                    {isStandaloneProject ? 'Media' : 'Reports & Media'}
+                  </div>
+                )}
+                {!isStandaloneProject && (
                   <button
                     type="button"
                     onClick={() => setActiveAppTab('reports')}
@@ -1455,7 +1466,7 @@ export function AdminWorkspace() {
                     className={`w-full flex items-center ${
                       sidebarCollapsed
                         ? 'justify-center px-0 py-2'
-                        : 'px-2.5 py-2 gap-2'
+                        : 'px-2.5 py-1.5 gap-2'
                     } text-xs transition cursor-pointer ${
                       activeAppTab === 'reports'
                         ? 'bg-neutral-950 text-white font-semibold'
@@ -1464,65 +1475,7 @@ export function AdminWorkspace() {
                   >
                     <FileText className="w-4 h-4 shrink-0" />
                     {!sidebarCollapsed && (
-                      <span className="truncate">Print &amp; Client Reports</span>
-                    )}
-                  </button>
-
-                  {activeAppTab !== 'reports' &&
-                    activeAppTab !== 'settings' &&
-                    activeAppTab !== 'project_details' && (
-                      <button
-                        type="button"
-                        onClick={handleOpenReport}
-                        title="Quick Preview Current View Report"
-                        aria-label="Quick Preview Current View Report"
-                        className={`w-full flex items-center ${
-                          sidebarCollapsed
-                            ? 'justify-center px-0 py-2'
-                            : 'px-2.5 py-1.5 gap-2'
-                        } text-[11px] border border-stone-300 bg-white hover:border-neutral-950 text-neutral-800 transition cursor-pointer`}
-                      >
-                        <Printer className="w-3.5 h-3.5 shrink-0" />
-                        {!sidebarCollapsed && (
-                          <span className="truncate font-mono uppercase">
-                            Print Current View
-                          </span>
-                        )}
-                      </button>
-                    )}
-                </section>
-              )}
-
-              {/* Group 3: Tools */}
-              <section
-                aria-label="Workspace tools"
-                className="space-y-1 pt-2 border-t border-stone-300/80"
-              >
-                {!sidebarCollapsed && (
-                  <div className="px-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
-                    Tools
-                  </div>
-                )}
-                {!isStandaloneProject && (
-                  <button
-                    type="button"
-                    onClick={() => setGlobalSearchOpen(true)}
-                    title="Search Project (Ctrl+K)"
-                    aria-label="Search Project"
-                    className={`w-full flex items-center ${
-                      sidebarCollapsed
-                        ? 'justify-center px-0 py-2'
-                        : 'justify-between px-2.5 py-2 gap-2'
-                    } text-xs text-neutral-700 hover:bg-white hover:text-neutral-950 border border-transparent hover:border-stone-300 transition cursor-pointer`}
-                  >
-                    <span className="inline-flex items-center gap-2 min-w-0">
-                      <Search className="w-4 h-4 shrink-0" />
-                      {!sidebarCollapsed && <span className="truncate">Search</span>}
-                    </span>
-                    {!sidebarCollapsed && (
-                      <kbd className="px-1 py-0.2 bg-white border border-stone-300 text-[9px] font-mono text-neutral-500">
-                        Ctrl+K
-                      </kbd>
+                      <span className="truncate">Reports Hub</span>
                     )}
                   </button>
                 )}
@@ -1538,7 +1491,7 @@ export function AdminWorkspace() {
                   className={`w-full flex items-center ${
                     sidebarCollapsed
                       ? 'justify-center px-0 py-2'
-                      : 'px-2.5 py-2 gap-2'
+                      : 'px-2.5 py-1.5 gap-2'
                   } text-xs text-neutral-700 hover:bg-white hover:text-neutral-950 border border-transparent hover:border-stone-300 transition cursor-pointer`}
                 >
                   <Camera className="w-4 h-4 shrink-0" />
@@ -1548,52 +1501,32 @@ export function AdminWorkspace() {
                 </button>
               </section>
 
-              {/* Group 4: Settings & Setup */}
+              {/* Group 3: Settings (Sync, Project Details, Backups & Account) */}
               <section
-                aria-label="Project and workspace settings"
-                className="mt-auto space-y-1 pt-2 border-t border-stone-300"
+                aria-label="Workspace settings"
+                className="mt-auto space-y-0.5 pt-2 border-t border-stone-300"
               >
                 {!sidebarCollapsed && (
-                  <div className="px-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
-                    Settings
+                  <div className="px-1.5 pb-0.5 text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
+                    Configuration
                   </div>
                 )}
-                {!isStandaloneProject && (
-                  <button
-                    type="button"
-                    onClick={() => setActiveAppTab('project_details')}
-                    title="Project Details, Logos & Signatories"
-                    aria-label="Project Details"
-                    aria-current={activeAppTab === 'project_details' ? 'page' : undefined}
-                    className={`w-full flex items-center ${
-                      sidebarCollapsed
-                        ? 'justify-center px-0 py-2'
-                        : 'px-2.5 py-2 gap-2'
-                    } text-xs transition cursor-pointer ${
-                      activeAppTab === 'project_details'
-                        ? 'bg-neutral-950 text-white font-semibold'
-                        : 'text-neutral-700 hover:bg-white hover:text-neutral-950 border border-transparent hover:border-stone-300'
-                    }`}
-                  >
-                    <Building2 className="w-4 h-4 shrink-0" />
-                    {!sidebarCollapsed && (
-                      <span className="truncate">Project Details</span>
-                    )}
-                  </button>
-                )}
-
                 <button
                   type="button"
                   onClick={() => setActiveAppTab('settings')}
-                  title="Sync, Storage, Backups & Account Settings"
-                  aria-label="Sync and Settings"
-                  aria-current={activeAppTab === 'settings' ? 'page' : undefined}
+                  title="Settings (Sync, Project Details, Backups & Account)"
+                  aria-label="Settings"
+                  aria-current={
+                    activeAppTab === 'settings' || activeAppTab === 'project_details'
+                      ? 'page'
+                      : undefined
+                  }
                   className={`relative w-full flex items-center ${
                     sidebarCollapsed
                       ? 'justify-center px-0 py-2'
-                      : 'justify-between px-2.5 py-2 gap-2'
+                      : 'justify-between px-2.5 py-1.5 gap-2'
                   } text-xs transition cursor-pointer ${
-                    activeAppTab === 'settings'
+                    activeAppTab === 'settings' || activeAppTab === 'project_details'
                       ? 'bg-neutral-950 text-white font-semibold'
                       : 'text-neutral-700 hover:bg-white hover:text-neutral-950 border border-transparent hover:border-stone-300'
                   }`}
@@ -1601,7 +1534,7 @@ export function AdminWorkspace() {
                   <span className="inline-flex items-center gap-2 min-w-0">
                     <Settings className="w-4 h-4 shrink-0" />
                     {!sidebarCollapsed && (
-                      <span className="truncate">Sync &amp; Settings</span>
+                      <span className="truncate">Settings</span>
                     )}
                   </span>
                   {mobileMenuDotTone && (
@@ -1711,17 +1644,20 @@ export function AdminWorkspace() {
                       <button
                         type="button"
                         onClick={() => {
-                          setActiveAppTab('project_details');
+                          setSettingsSubTab('project_details');
+                          setActiveAppTab('settings');
                           setMobileMoreOpen(false);
                         }}
                         className={`min-h-11 px-3 py-2 border flex items-center gap-2 text-left cursor-pointer ${
+                          (activeAppTab === 'settings' &&
+                            settingsSubTab === 'project_details') ||
                           activeAppTab === 'project_details'
                             ? 'border-neutral-950 bg-neutral-950 text-white font-semibold'
                             : 'border-stone-300 bg-white text-neutral-800'
                         }`}
                       >
                         <Building2 className="w-4 h-4 shrink-0" />
-                        <span className="truncate">Details</span>
+                        <span className="truncate">Project Details</span>
                       </button>
                     </div>
                   </section>
@@ -1729,22 +1665,9 @@ export function AdminWorkspace() {
 
                 <section className="space-y-1.5">
                   <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
-                    Tools &amp; Media
+                    Media &amp; Quick Actions
                   </div>
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    {!isStandaloneProject && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMobileMoreOpen(false);
-                          setGlobalSearchOpen(true);
-                        }}
-                        className="min-h-11 px-3 py-2 border border-stone-300 bg-white text-neutral-800 font-semibold inline-flex items-center gap-2 cursor-pointer"
-                      >
-                        <Search className="w-4 h-4 shrink-0" />
-                        <span>Search</span>
-                      </button>
-                    )}
+                  <div className="grid grid-cols-1 gap-2 text-xs">
                     <button
                       type="button"
                       onClick={() => {
@@ -1767,7 +1690,7 @@ export function AdminWorkspace() {
                             setMobileMoreOpen(false);
                             handleOpenReport();
                           }}
-                          className="col-span-2 min-h-11 px-3 py-2 border border-stone-300 bg-white text-neutral-800 font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                          className="min-h-11 px-3 py-2 border border-stone-300 bg-white text-neutral-800 font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
                         >
                           <Printer className="w-4 h-4 shrink-0" />
                           <span>Quick Print Current View</span>
@@ -1783,6 +1706,7 @@ export function AdminWorkspace() {
                   <button
                     type="button"
                     onClick={() => {
+                      setSettingsSubTab('sync_storage');
                       setActiveAppTab('settings');
                       setMobileMoreOpen(false);
                     }}

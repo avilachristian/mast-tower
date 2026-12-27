@@ -28,6 +28,8 @@ export type ProjectStatusSubTab =
   | 'weekly_report'
   | 'client_closeout';
 
+export type SettingsSubTab = 'sync_storage' | 'project_details' | 'general';
+
 export type ClientCloseoutDocType =
   | 'self_check'
   | 'punchlist'
@@ -162,6 +164,7 @@ export type InspectionReportFormat =
 interface UiState {
   activeAppTab: ActiveAppTab;
   projectStatusSubTab: ProjectStatusSubTab;
+  settingsSubTab: SettingsSubTab;
   manpowerSubTab: ManpowerSubTab;
   manpowerPaymentMode: ManpowerPaymentMode;
   payrollPrintTarget: PayrollPrintTarget | null;
@@ -188,6 +191,7 @@ interface UiState {
 
   setActiveAppTab: (tab: ActiveAppTab) => void;
   setProjectStatusSubTab: (subTab: ProjectStatusSubTab) => void;
+  setSettingsSubTab: (subTab: SettingsSubTab) => void;
   setManpowerSubTab: (subTab: ManpowerSubTab) => void;
   setManpowerPaymentMode: (mode: ManpowerPaymentMode) => void;
   setPayrollPrintTarget: (target: PayrollPrintTarget | null) => void;
@@ -222,6 +226,7 @@ interface UiState {
 export const useUiStore = create<UiState>((set) => ({
   activeAppTab: 'activity',
   projectStatusSubTab: 'dashboard',
+  settingsSubTab: 'sync_storage',
   manpowerSubTab: 'roster',
   manpowerPaymentMode: 'civil_works',
   payrollPrintTarget: null,
@@ -258,6 +263,7 @@ export const useUiStore = create<UiState>((set) => ({
 
   setActiveAppTab: (tab) => set({ activeAppTab: tab }),
   setProjectStatusSubTab: (projectStatusSubTab) => set({ projectStatusSubTab }),
+  setSettingsSubTab: (settingsSubTab) => set({ settingsSubTab }),
   setManpowerSubTab: (manpowerSubTab) => set({ manpowerSubTab }),
   setManpowerPaymentMode: (manpowerPaymentMode) => set({ manpowerPaymentMode }),
   setPayrollPrintTarget: (payrollPrintTarget) => set({ payrollPrintTarget }),
