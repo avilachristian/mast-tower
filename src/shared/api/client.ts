@@ -3,10 +3,23 @@ import type {
   ClientProjectShowcaseDto,
   ClientShowcaseSettings,
   MastProjectState,
+  ProjectFileCategory,
+  ProjectFileItem,
   PublicProjectSummary,
   SavedProjectRecord,
 } from '@/entities/project/types';
 import type { R2StorageStatus } from '@/shared/storage/r2Quota';
+
+export interface GoogleDriveStatusDto {
+  configured: boolean;
+  connected: boolean;
+  accountEmail: string | null;
+  rootFolderId: string | null;
+  rootFolderName: string | null;
+  defaultEnvRootFolderId: string | null;
+  maxUploadBytes: number;
+  updatedAt: string | null;
+}
 
 export type AdminUserDto = import('./access').AccessUser;
 
@@ -402,4 +415,62 @@ export const apiClient = {
       timeoutMs: UPLOAD_API_TIMEOUT_MS,
     });
   },
+
+  getGoogleDriveStatus: () =>
+    requestJson<{ status: GoogleDriveStatusDto }>(
+      '/api/admin/google-drive/status'
+    ),
+
+  getGoogleDriveAuthUrl: (returnPath = '/') =>
+    requestJson<{ authUrl: string }>(
+      `/api/admin/google-drive/auth-url?returnPath=${encodeURIComponent(returnPath)}`
+    ),
+
+  updateGoogleDriveConfig: (rootFolderInput: string) =>
+    requestJson<{ status: GoogleDriveStatusDto }>(
+      '/api/admin/google-drive/config',
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ rootFolderInput }),
+      }
+    ),
+
+  disconnectGoogleDrive: () =>
+    requestJson<{ status: GoogleDriveStatusDto }>(
+      '/api/admin/google-drive/disconnect',
+      { method: 'POST' }
+    ),
+
+  uploadProjectFileToDrive: (params: {
+    file: File;
+    projectName: string;
+    projectFolderId?: string;
+    category: ProjectFileCategory;
+    notes?: string;
+  }) => {
+    const formData = new FormData();
+    formData.append('file', params.file, params.file.name);
+    formData.append('projectName', params.projectName);
+    if (params.projectFolderId) {
+      formData.append('projectFolderId', params.projectFolderId);
+    }
+    formData.append('category', params.category);
+    if (params.notes?.trim()) {
+      formData.append('notes', params.notes.trim());
+    }
+    return requestJson<{ file: ProjectFileItem; projectFolderId: string }>(
+      '/api/admin/files/upload',
+      {
+        method: 'POST',
+        body: formData,
+        timeoutMs: UPLOAD_API_TIMEOUT_MS,
+      }
+    );
+  },
+
+  deleteProjectFileFromDrive: (driveFileId: string) =>
+    requestJson<{ deleted: boolean }>(
+      `/api/admin/files/${encodeURIComponent(driveFileId)}`,
+      { method: 'DELETE' }
+    ),
 };

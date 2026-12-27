@@ -36,13 +36,37 @@ import {
   uploadImageToR2,
   type MediaCategory,
 } from './r2Service';
+import {
+  MAX_GOOGLE_DRIVE_UPLOAD_BYTES,
+  parseGoogleDriveUrl,
+  PROJECT_FILE_CATEGORY_ORDER,
+} from '../src/entities/project/projectFiles';
+import {
+  buildGoogleDriveAuthUrl,
+  createSignedOAuthState,
+  disconnectGoogleDrive,
+  ensureProjectCategoryDriveFolder,
+  exchangeAuthorizationCodeForIntegration,
+  fetchGoogleDriveFileStream,
+  getGoogleDriveAccessToken,
+  getGoogleDriveStatus,
+  GoogleDriveConfigError,
+  trashGoogleDriveFile,
+  updateGoogleDriveRootFolder,
+  uploadFileToGoogleDrive,
+  verifySignedOAuthState,
+} from './googleDriveService';
 import type {
   AdminSessionUser,
   Env,
   ProjectRow,
   PublicProjectSummary,
 } from './types';
-import type { ClientProjectShowcaseDto } from '../src/entities/project/types';
+import type {
+  ClientProjectShowcaseDto,
+  ProjectFileCategory,
+  ProjectFileItem,
+} from '../src/entities/project/types';
 
 export interface WorkerAppOptions {
   edgeCache?: Cache | null;
@@ -2351,6 +2375,244 @@ export function createWorkerApp(options?: WorkerAppOptions) {
     }
     const storage = await getR2StorageStatus(c.env);
     return c.json({ deleted: deletedCount > 0, storage });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Google Drive Project Files Integration & Proxy Streaming (Super Admin Only)
+  // ---------------------------------------------------------------------------
+  app.get('/api/admin/google-drive/status', async (c) => {
+    const status = await getGoogleDriveStatus(c.env);
+    return c.json({ status }, 200, { 'Cache-Control': 'no-store' });
+  });
+
+  app.get('/api/admin/google-drive/auth-url', async (c) => {
+    try {
+      const user = c.get('adminUser')!;
+      const returnPath = c.req.query('returnPath') || '/';
+      const state = await createSignedOAuthState(c.env, user.id, returnPath);
+      const authUrl = buildGoogleDriveAuthUrl(c.env, c.req.url, state);
+      return c.json({ authUrl }, 200, { 'Cache-Control': 'no-store' });
+    } catch (err) {
+      if (err instanceof GoogleDriveConfigError) {
+        return c.json({ error: err.message, code: err.code }, err.status as 400);
+      }
+      throw err;
+    }
+  });
+
+  app.get('/api/admin/google-drive/callback', async (c) => {
+    const url = new URL(c.req.url);
+    const errorParam = url.searchParams.get('error');
+    if (errorParam) {
+      return c.redirect(
+        `/?drive_error=${encodeURIComponent(errorParam)}`,
+        302
+      );
+    }
+
+    const code = url.searchParams.get('code')?.trim();
+    const state = url.searchParams.get('state')?.trim();
+    if (!code || !state) {
+      return c.redirect(
+        `/?drive_error=${encodeURIComponent('Missing Google OAuth code or state.')}`,
+        302
+      );
+    }
+
+    const user = c.get('adminUser')!;
+    const verified = await verifySignedOAuthState(c.env, state, user.id);
+    if (!verified) {
+      return c.redirect(
+        `/?drive_error=${encodeURIComponent('Invalid or expired Google OAuth session state.')}`,
+        302
+      );
+    }
+
+    try {
+      await exchangeAuthorizationCodeForIntegration(c.env, c.req.url, code);
+      const dest = new URL(verified.returnPath, url.origin);
+      dest.searchParams.set('drive_connected', '1');
+      return c.redirect(`${dest.pathname}${dest.search}`, 302);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'Google Drive authorization failed.';
+      return c.redirect(
+        `/?drive_error=${encodeURIComponent(msg)}`,
+        302
+      );
+    }
+  });
+
+  app.patch('/api/admin/google-drive/config', async (c) => {
+    try {
+      const body = (await c.req.json().catch(() => ({}))) as {
+        rootFolderInput?: string;
+      };
+      const raw = body.rootFolderInput?.trim() ?? '';
+      let rootFolderId: string | null = null;
+      if (raw) {
+        const parsed = parseGoogleDriveUrl(raw);
+        if (parsed && parsed.kind === 'folder') {
+          rootFolderId = parsed.id;
+        } else if (/^[a-zA-Z0-9_-]{10,}$/.test(raw)) {
+          rootFolderId = raw;
+        } else {
+          return c.json(
+            {
+              error:
+                'Enter a valid Google Drive Folder ID or folder URL (https://drive.google.com/drive/folders/...).',
+              code: 'INVALID_FOLDER_ID',
+            },
+            400
+          );
+        }
+      }
+      const status = await updateGoogleDriveRootFolder(c.env, rootFolderId);
+      return c.json({ status }, 200, { 'Cache-Control': 'no-store' });
+    } catch (err) {
+      if (err instanceof GoogleDriveConfigError) {
+        return c.json({ error: err.message, code: err.code }, err.status as 400);
+      }
+      throw err;
+    }
+  });
+
+  app.post('/api/admin/google-drive/disconnect', async (c) => {
+    await disconnectGoogleDrive(c.env);
+    const status = await getGoogleDriveStatus(c.env);
+    return c.json({ status }, 200, { 'Cache-Control': 'no-store' });
+  });
+
+  app.post('/api/admin/files/upload', async (c) => {
+    try {
+      const contentLength = Number(c.req.header('Content-Length') || 0);
+      if (contentLength > MAX_GOOGLE_DRIVE_UPLOAD_BYTES + 2 * 1024 * 1024) {
+        return c.json(
+          {
+            error:
+              'File exceeds the 25 MB Cloudflare Free Tier direct upload limit. Upload large archives directly in Google Drive and paste the link here.',
+            code: 'PAYLOAD_TOO_LARGE',
+          },
+          413
+        );
+      }
+
+      const formData = await c.req.formData();
+      const fileField = formData.get('file');
+      if (!fileField || typeof fileField === 'string') {
+        return c.json(
+          { error: 'File field is required.', code: 'MISSING_FILE' },
+          400
+        );
+      }
+
+      const uploadedFile = fileField as File;
+      if (uploadedFile.size > MAX_GOOGLE_DRIVE_UPLOAD_BYTES) {
+        return c.json(
+          {
+            error:
+              'File exceeds the 25 MB Cloudflare Free Tier direct upload limit. Upload large archives directly in Google Drive and paste the link here.',
+            code: 'PAYLOAD_TOO_LARGE',
+          },
+          413
+        );
+      }
+
+      const projectName = String(formData.get('projectName') || 'Mast Project').trim();
+      const existingFolderId = String(formData.get('projectFolderId') || '').trim();
+      const categoryRaw = String(formData.get('category') || 'other') as ProjectFileCategory;
+      const category: ProjectFileCategory = PROJECT_FILE_CATEGORY_ORDER.includes(
+        categoryRaw
+      )
+        ? categoryRaw
+        : 'other';
+      const notes = String(formData.get('notes') || '').trim() || undefined;
+      const user = c.get('adminUser');
+
+      const { accessToken, integration } = await getGoogleDriveAccessToken(c.env);
+      const { projectFolderId, categoryFolderId } =
+        await ensureProjectCategoryDriveFolder(c.env, accessToken, integration, {
+          projectFolderId: existingFolderId || null,
+          projectName,
+          category,
+        });
+
+      const uploaded = await uploadFileToGoogleDrive(accessToken, {
+        folderId: categoryFolderId,
+        file: uploadedFile,
+        fileName: uploadedFile.name || 'project-file',
+        mimeType: uploadedFile.type || 'application/octet-stream',
+      });
+
+      const fileItem: ProjectFileItem = {
+        id: `pfile-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        name: uploaded.name,
+        category,
+        source: 'google_drive_upload',
+        driveFileId: uploaded.driveFileId,
+        driveFolderId: categoryFolderId,
+        webViewLink: uploaded.webViewLink,
+        previewUrl: uploaded.previewUrl,
+        mimeType: uploaded.mimeType,
+        sizeBytes: uploaded.sizeBytes,
+        uploadedBy: user?.displayName || user?.username || 'Admin',
+        uploadedAt: new Date().toISOString().slice(0, 10),
+        ...(notes ? { notes } : {}),
+      };
+
+      return c.json({ file: fileItem, projectFolderId }, 201);
+    } catch (err) {
+      if (err instanceof GoogleDriveConfigError) {
+        return c.json({ error: err.message, code: err.code }, err.status as 400);
+      }
+      return c.json(
+        {
+          error:
+            err instanceof Error
+              ? err.message
+              : 'Failed to upload file to Google Drive.',
+          code: 'GOOGLE_DRIVE_UPLOAD_FAILED',
+        },
+        500
+      );
+    }
+  });
+
+  app.get('/api/admin/files/content/:driveFileId', async (c) => {
+    const driveFileId = c.req.param('driveFileId').trim();
+    if (!/^[a-zA-Z0-9_-]{10,}$/.test(driveFileId)) {
+      return c.json({ error: 'Invalid Google Drive file ID.' }, 400);
+    }
+    try {
+      const { accessToken } = await getGoogleDriveAccessToken(c.env);
+      const rangeHeader = c.req.header('Range');
+      return await fetchGoogleDriveFileStream(accessToken, driveFileId, rangeHeader);
+    } catch (err) {
+      if (err instanceof GoogleDriveConfigError) {
+        return c.json({ error: err.message, code: err.code }, err.status as 400);
+      }
+      return c.json(
+        { error: 'Unable to load file preview from Google Drive.' },
+        502
+      );
+    }
+  });
+
+  app.delete('/api/admin/files/:driveFileId', async (c) => {
+    const driveFileId = c.req.param('driveFileId').trim();
+    if (!/^[a-zA-Z0-9_-]{10,}$/.test(driveFileId)) {
+      return c.json({ error: 'Invalid Google Drive file ID.' }, 400);
+    }
+    try {
+      const { accessToken } = await getGoogleDriveAccessToken(c.env);
+      const deleted = await trashGoogleDriveFile(accessToken, driveFileId);
+      return c.json({ deleted });
+    } catch (err) {
+      if (err instanceof GoogleDriveConfigError) {
+        return c.json({ error: err.message, code: err.code }, err.status as 400);
+      }
+      return c.json({ error: 'Failed to delete file from Google Drive.' }, 500);
+    }
   });
 
   // ---------------------------------------------------------------------------

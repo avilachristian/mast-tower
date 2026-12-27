@@ -547,6 +547,24 @@ export function searchProject(
     }
   }
 
+  for (const pf of project.projectFiles ?? []) {
+    const pfStr = `${pf.name} ${pf.category} ${pf.mimeType ?? ''} ${pf.notes ?? ''} ${pf.uploadedBy ?? ''}`;
+    if (pfStr.toLowerCase().includes(trimmed)) {
+      results.push({
+        id: `project-file-${pf.id}`,
+        category: 'hauling',
+        title: `File: ${pf.name}`,
+        subtitle: `${pf.category} • ${pf.uploadedAt}${pf.notes ? ` • ${pf.notes}` : ''}`,
+        badge: 'Google Drive',
+        badgeTone: 'sky',
+        snippet: pf.notes ? extractSnippet(pf.notes, trimmed) : undefined,
+        navigation: {
+          tab: 'files',
+        },
+      });
+    }
+  }
+
   // 5. Search Photos & Documentation
   for (const log of project.dailyLogs ?? []) {
     for (const doc of log.documentationItems ?? []) {

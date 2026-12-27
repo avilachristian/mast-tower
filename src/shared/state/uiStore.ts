@@ -19,6 +19,7 @@ export type ActiveAppTab =
   | 'daily_logs'
   | 'manpower'
   | 'reports'
+  | 'files'
   | 'project_details'
   | 'settings';
 

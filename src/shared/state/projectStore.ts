@@ -112,6 +112,7 @@ import type {
   LidarSubsystemStatus,
   ManpowerMember,
   MastProjectState,
+  ProjectFileItem,
   ProjectMaterialsTracking,
   ProjectSyncStatus,
   ProjectType,
@@ -968,6 +969,16 @@ interface ProjectStore {
   ) => void;
   deleteEquipmentTool: (id: string) => void;
   addStandardEquipmentTools: () => number;
+  addProjectFile: (
+    item: Omit<ProjectFileItem, 'id' | 'uploadedAt'> & { id?: string; uploadedAt?: string },
+    projectFolderId?: string
+  ) => string;
+  updateProjectFile: (
+    id: string,
+    patch: Partial<Omit<ProjectFileItem, 'id'>>
+  ) => void;
+  deleteProjectFile: (id: string) => void;
+  setGoogleDriveFolderId: (folderId: string | undefined) => void;
   setProjectPhase: (phase: ProjectType) => void;
   loadSampleData: () => void;
   resetCleanBaseline: () => void;
@@ -2977,6 +2988,64 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       });
       return addedCount;
     },
+
+    addProjectFile: (item, projectFolderId) => {
+      const id =
+        item.id ||
+        `pfile-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const today = todayLocalIso();
+      set((s) => {
+        const existing = s.project.projectFiles ?? [];
+        const created: ProjectFileItem = {
+          ...item,
+          id,
+          uploadedAt: item.uploadedAt || today,
+        };
+        const next: MastProjectState = {
+          ...s.project,
+          lastUpdated: today,
+          projectFiles: [created, ...existing],
+          ...(projectFolderId ? { googleDriveFolderId: projectFolderId } : {}),
+        };
+        return commitActiveProject(s, next);
+      });
+      return id;
+    },
+
+    updateProjectFile: (id, patch) =>
+      set((s) => {
+        const existing = s.project.projectFiles ?? [];
+        const projectFiles = existing.map((f) =>
+          f.id === id ? { ...f, ...patch } : f
+        );
+        const next: MastProjectState = {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          projectFiles,
+        };
+        return commitActiveProject(s, next);
+      }),
+
+    deleteProjectFile: (id) =>
+      set((s) => {
+        const existing = s.project.projectFiles ?? [];
+        const projectFiles = existing.filter((f) => f.id !== id);
+        const next: MastProjectState = {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          projectFiles,
+        };
+        return commitActiveProject(s, next);
+      }),
+
+    setGoogleDriveFolderId: (folderId) =>
+      set((s) =>
+        commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          googleDriveFolderId: folderId?.trim() || undefined,
+        })
+      ),
 
     setProjectPhase: (phase) =>
       set((s) =>

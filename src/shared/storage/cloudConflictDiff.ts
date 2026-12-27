@@ -260,6 +260,15 @@ export function computeProjectConflictDiff(
     `${cloudEquipmentCount} items`
   );
 
+  const localFilesCount = localState.projectFiles?.length ?? 0;
+  const cloudFilesCount = cloudState.projectFiles?.length ?? 0;
+  addDiff(
+    manpowerSection,
+    'Project Files (Google Drive)',
+    `${localFilesCount} files`,
+    `${cloudFilesCount} files`
+  );
+
   const localPayrollSnapshots =
     (localState.civilPayrollHistory?.length ?? 0) +
     (localState.haulerPayrollHistory?.length ?? 0);

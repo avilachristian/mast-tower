@@ -14,6 +14,10 @@ export interface Env {
   SAFETY_OFFICER_USERNAME?: string;
   SAFETY_OFFICER_PASSWORD?: string;
   SAFETY_OFFICER_DISPLAY_NAME?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  GOOGLE_DRIVE_ROOT_FOLDER_ID?: string;
+  GOOGLE_TOKEN_ENCRYPTION_KEY?: string;
 }
 
 export interface ProjectRow {

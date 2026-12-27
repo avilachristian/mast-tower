@@ -21,6 +21,7 @@ import type { MastProjectState, ReportDetailsSpec } from '@/entities/project/typ
 import type { SettingsSubTab } from '@/shared/state/uiStore';
 import { CloudSyncPanel } from '@/widgets/storage/CloudSyncControls';
 import { R2StorageHeaderPill } from '@/widgets/storage/R2StorageStatusBadge';
+import { GoogleDriveSettingsCard } from './GoogleDriveSettingsCard';
 
 const ProjectReportDetailsPanel = lazy(() =>
   import('@/widgets/project-details/ProjectReportDetailsPanel').then((m) => ({
@@ -220,18 +221,22 @@ export function WorkspaceSettingsPanel({
             <CloudSyncPanel />
           </section>
 
-          <section className="lg:col-span-5 border border-stone-300 bg-white p-4 space-y-3 h-fit">
-            <div className="flex items-center gap-2 border-b border-stone-200 pb-2">
-              <HardDrive className="w-4 h-4 text-neutral-700" />
-              <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-neutral-900">
-                R2 Photo Storage Quota
-              </h3>
-            </div>
-            <p className="text-[11px] text-neutral-500">
-              Monitor Cloudflare R2 bucket allowance for staged and uploaded site documentation images.
-            </p>
-            <R2StorageHeaderPill showAlways />
-          </section>
+          <div className="lg:col-span-5 space-y-4">
+            <section className="border border-stone-300 bg-white p-4 space-y-3">
+              <div className="flex items-center gap-2 border-b border-stone-200 pb-2">
+                <HardDrive className="w-4 h-4 text-neutral-700" />
+                <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-neutral-900">
+                  R2 Photo Storage Quota
+                </h3>
+              </div>
+              <p className="text-[11px] text-neutral-500">
+                Monitor Cloudflare R2 bucket allowance for staged and uploaded site documentation images.
+              </p>
+              <R2StorageHeaderPill showAlways />
+            </section>
+
+            <GoogleDriveSettingsCard />
+          </div>
         </div>
       )}
 

@@ -584,6 +584,31 @@ export interface CompanyEquipmentItem {
   updatedAt: string;
 }
 
+export type ProjectFileCategory =
+  | 'plans'
+  | 'reports'
+  | 'references'
+  | 'permits'
+  | 'other';
+
+export type ProjectFileSource = 'google_drive_upload' | 'google_drive_link';
+
+export interface ProjectFileItem {
+  id: string;
+  name: string;
+  category: ProjectFileCategory;
+  source: ProjectFileSource;
+  driveFileId?: string;
+  driveFolderId?: string;
+  webViewLink: string;
+  previewUrl?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  uploadedBy?: string;
+  uploadedAt: string;
+  notes?: string;
+}
+
 export interface SiteEquipmentItem {
   id: string;
   category: 'Tools & Equipment' | 'PPE' | 'Barracks & Warehouse' | 'Consumables';
@@ -1388,6 +1413,10 @@ export interface MastProjectState {
   inventory: SiteEquipmentItem[];
   /** Company-owned equipment & tools tracked for field operations. */
   equipmentTools?: CompanyEquipmentItem[];
+  /** Google Drive backed project files (Plans, Reports, References, Permits). */
+  projectFiles?: ProjectFileItem[];
+  /** Auto-created Google Drive folder ID for this project when Drive uploads are enabled. */
+  googleDriveFolderId?: string;
   /** Safety Officer OSH reports (HIRAC, SHES, Toolbox Meetings, Incident/WAIR & Site Safety Inspections). */
   safetyData?: SafetyOfficerWorkspaceData;
   /** Independent Admin Site Survey & Investigation reports. */

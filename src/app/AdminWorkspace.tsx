@@ -11,6 +11,7 @@ import {
   ClipboardList,
   FileText,
   FolderKanban,
+  FolderOpen,
   Layers,
   MoreHorizontal,
   PanelLeftClose,
@@ -74,6 +75,11 @@ const ReportsHubPanel = lazy(() =>
 const WorkspaceSettingsPanel = lazy(() =>
   import('@/widgets/settings/WorkspaceSettingsPanel').then((m) => ({
     default: m.WorkspaceSettingsPanel,
+  }))
+);
+const ProjectFilesView = lazy(() =>
+  import('@/widgets/files/ProjectFilesView').then((m) => ({
+    default: m.ProjectFilesView,
   }))
 );
 const VerticalMastStatusView = lazy(() =>
@@ -517,6 +523,33 @@ export function AdminWorkspace() {
     };
   }, []);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    const connected = url.searchParams.get('drive_connected');
+    const driveError = url.searchParams.get('drive_error');
+    if (!connected && !driveError) return;
+
+    if (connected === '1') {
+      useFeedbackStore.getState().pushToast({
+        tone: 'success',
+        message: 'Google Drive connected successfully.',
+      });
+      setProjectBrowserOpen(false);
+      setSettingsSubTab('sync_storage');
+      setActiveAppTab('settings');
+    } else if (driveError) {
+      useFeedbackStore.getState().pushToast({
+        tone: 'error',
+        message: `Google Drive authorization failed: ${driveError}`,
+        durationMs: 6000,
+      });
+    }
+    url.searchParams.delete('drive_connected');
+    url.searchParams.delete('drive_error');
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  }, [setActiveAppTab, setProjectBrowserOpen, setSettingsSubTab]);
+
   const selectedFoundation = useMemo(
     () =>
       project.foundations.find((f) => f.id === selectedFoundationId) ??
@@ -919,8 +952,11 @@ export function AdminWorkspace() {
     activeAppTab === 'inspection' ||
     activeAppTab === 'hauling_inventory' ||
     activeAppTab === 'manpower' ||
+    activeAppTab === 'files' ||
     activeAppTab === 'project_details' ||
     activeAppTab === 'settings';
+
+  const projectFilesCount = project.projectFiles?.length ?? 0;
 
   const alertsBanner = (
     <div className="print:hidden max-w-[1440px] px-3 sm:px-6 pt-2.5 w-full mx-auto space-y-2 empty:hidden">
@@ -1016,6 +1052,8 @@ export function AdminWorkspace() {
             isOffline={isOffline}
             syncNeedsAttention={Boolean(mobileMenuDotTone)}
           />
+        ) : activeAppTab === 'files' ? (
+          <ProjectFilesView key={activeProjectId} />
         ) : isSafetyProject ? (
           <SafetyOfficerReportsView
             key={activeProjectId}
@@ -1436,7 +1474,9 @@ export function AdminWorkspace() {
                         ? 'justify-center px-0 py-2'
                         : 'px-2.5 py-1.5 gap-2'
                     } text-xs transition cursor-pointer ${
-                      activeAppTab !== 'settings' && activeAppTab !== 'project_details'
+                      activeAppTab !== 'settings' &&
+                      activeAppTab !== 'project_details' &&
+                      activeAppTab !== 'files'
                         ? 'bg-neutral-950 text-white font-semibold'
                         : 'text-neutral-700 hover:bg-white hover:text-neutral-950 border border-transparent hover:border-stone-300'
                     }`}
@@ -1502,6 +1542,41 @@ export function AdminWorkspace() {
                   <Camera className="w-4 h-4 shrink-0" />
                   {!sidebarCollapsed && (
                     <span className="truncate">Photo Gallery</span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveAppTab('files')}
+                  title="Project Files (Google Drive Plans, Reports & References)"
+                  aria-label="Project Files"
+                  aria-current={activeAppTab === 'files' ? 'page' : undefined}
+                  className={`relative w-full flex items-center ${
+                    sidebarCollapsed
+                      ? 'justify-center px-0 py-2'
+                      : 'justify-between px-2.5 py-1.5 gap-2'
+                  } text-xs transition cursor-pointer ${
+                    activeAppTab === 'files'
+                      ? 'bg-neutral-950 text-white font-semibold'
+                      : 'text-neutral-700 hover:bg-white hover:text-neutral-950 border border-transparent hover:border-stone-300'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <FolderOpen className="w-4 h-4 shrink-0" />
+                    {!sidebarCollapsed && (
+                      <span className="truncate">Project Files</span>
+                    )}
+                  </span>
+                  {!sidebarCollapsed && projectFilesCount > 0 && (
+                    <span
+                      className={`px-1.5 py-0.5 text-[10px] font-mono tabular-nums shrink-0 ${
+                        activeAppTab === 'files'
+                          ? 'bg-white/20 text-white'
+                          : 'bg-white border border-stone-300 text-neutral-700'
+                      }`}
+                    >
+                      {projectFilesCount}
+                    </span>
                   )}
                 </button>
               </section>
@@ -1672,7 +1747,35 @@ export function AdminWorkspace() {
                   <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
                     Media &amp; Quick Actions
                   </div>
-                  <div className="grid grid-cols-1 gap-2 text-xs">
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveAppTab('files');
+                        setMobileMoreOpen(false);
+                      }}
+                      className={`min-h-11 px-3 py-2 border font-semibold inline-flex items-center justify-between gap-2 cursor-pointer ${
+                        activeAppTab === 'files'
+                          ? 'border-neutral-950 bg-neutral-950 text-white'
+                          : 'border-stone-300 bg-white text-neutral-800'
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <FolderOpen className="w-4 h-4 shrink-0" />
+                        <span className="truncate">Files</span>
+                      </span>
+                      {projectFilesCount > 0 && (
+                        <span
+                          className={`px-1.5 py-0.5 text-[10px] font-mono ${
+                            activeAppTab === 'files'
+                              ? 'bg-white/20 text-white'
+                              : 'bg-stone-100 text-neutral-700'
+                          }`}
+                        >
+                          {projectFilesCount}
+                        </span>
+                      )}
+                    </button>
                     <button
                       type="button"
                       onClick={() => {
@@ -1687,6 +1790,7 @@ export function AdminWorkspace() {
                     </button>
                     {!isStandaloneProject &&
                       activeAppTab !== 'reports' &&
+                      activeAppTab !== 'files' &&
                       activeAppTab !== 'settings' &&
                       activeAppTab !== 'project_details' && (
                         <button
@@ -1695,7 +1799,7 @@ export function AdminWorkspace() {
                             setMobileMoreOpen(false);
                             handleOpenReport();
                           }}
-                          className="min-h-11 px-3 py-2 border border-stone-300 bg-white text-neutral-800 font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                          className="col-span-2 min-h-11 px-3 py-2 border border-stone-300 bg-white text-neutral-800 font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
                         >
                           <Printer className="w-4 h-4 shrink-0" />
                           <span>Quick Print Current View</span>
@@ -2063,23 +2167,46 @@ export function AdminWorkspace() {
           aria-label="Standalone Mobile Bottom Navigation"
           className="md:hidden print:hidden fixed bottom-0 inset-x-0 z-30 border-t bg-[#F2F0EA] border-stone-300 safe-area-pb"
         >
-          <div className="grid grid-cols-3 min-h-16">
+          <div className="grid grid-cols-4 min-h-16">
             <button
               type="button"
               onClick={() => setActiveAppTab('activity')}
-              aria-current={activeAppTab !== 'settings' ? 'page' : undefined}
+              aria-current={
+                activeAppTab !== 'settings' && activeAppTab !== 'files'
+                  ? 'page'
+                  : undefined
+              }
               className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 transition cursor-pointer ${
-                activeAppTab !== 'settings'
+                activeAppTab !== 'settings' && activeAppTab !== 'files'
                   ? 'text-neutral-950 bg-white'
                   : 'text-neutral-600 hover:bg-stone-200/60'
               }`}
             >
-              {activeAppTab !== 'settings' && (
-                <span className="absolute top-0 inset-x-4 h-0.5 bg-neutral-950" />
+              {activeAppTab !== 'settings' && activeAppTab !== 'files' && (
+                <span className="absolute top-0 inset-x-3 h-0.5 bg-neutral-950" />
               )}
               <Layers className="w-5 h-5" />
               <span className="text-[10px] font-mono uppercase tracking-tight leading-none">
                 Workspace
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveAppTab('files')}
+              aria-current={activeAppTab === 'files' ? 'page' : undefined}
+              className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 transition cursor-pointer ${
+                activeAppTab === 'files'
+                  ? 'text-neutral-950 bg-white'
+                  : 'text-neutral-600 hover:bg-stone-200/60'
+              }`}
+            >
+              {activeAppTab === 'files' && (
+                <span className="absolute top-0 inset-x-3 h-0.5 bg-neutral-950" />
+              )}
+              <FolderOpen className="w-5 h-5" />
+              <span className="text-[10px] font-mono uppercase tracking-tight leading-none">
+                Files
               </span>
             </button>
 

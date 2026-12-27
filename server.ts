@@ -371,7 +371,7 @@ class PayloadTooLargeError extends Error {
   }
 }
 
-const MAX_API_BODY_BYTES = 16 * 1024 * 1024; // 16 MB
+const MAX_API_BODY_BYTES = 27 * 1024 * 1024; // 27 MB (supports 25 MB Google Drive uploads + multipart overhead)
 
 async function readRawBody(req: express.Request): Promise<Buffer | undefined> {
   if (req.method === 'GET' || req.method === 'HEAD') return undefined;
@@ -423,6 +423,10 @@ async function startServer(): Promise<void> {
     R2_QUOTA_BYTES: process.env.R2_QUOTA_BYTES || '10000000000',
     R2_WARN_REMAINING_BYTES: process.env.R2_WARN_REMAINING_BYTES || '1000000000',
     R2_BLOCK_REMAINING_BYTES: process.env.R2_BLOCK_REMAINING_BYTES || '100000000',
+    GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
+    GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
+    GOOGLE_DRIVE_ROOT_FOLDER_ID: process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID,
+    GOOGLE_TOKEN_ENCRYPTION_KEY: process.env.GOOGLE_TOKEN_ENCRYPTION_KEY,
   };
 
   const workerApp = createWorkerApp({ edgeCache: null });
