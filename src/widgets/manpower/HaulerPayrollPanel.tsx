@@ -984,7 +984,7 @@ export function HaulerPayrollPanel({
             className="w-full min-h-9 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900"
           />
         </div>
-        <div className="sm:col-span-2 lg:col-span-2">
+        <div className="sm:col-span-4 lg:col-span-1">
           <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">
             Note (Optional)
           </label>
@@ -1000,7 +1000,7 @@ export function HaulerPayrollPanel({
             className="w-full min-h-9 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-800"
           />
         </div>
-        <div className="sm:col-span-6 lg:col-span-1">
+        <div className="sm:col-span-2 lg:col-span-2">
           <button
             type="submit"
             className={`w-full min-h-9 px-2.5 rounded-lg text-white text-xs font-bold cursor-pointer inline-flex items-center justify-center gap-1 ${
@@ -1141,7 +1141,7 @@ export function HaulerPayrollPanel({
               return (
                 <div
                   key={p.id}
-                  className="py-1.5 flex items-center justify-between gap-2 text-xs"
+                  className="py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs"
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="font-bold text-slate-900">{p.haulerName}</span>

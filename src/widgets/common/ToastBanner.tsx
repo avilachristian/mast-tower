@@ -74,7 +74,9 @@ export function ToastBanner({ hasBottomNav = true }: { hasBottomNav?: boolean })
   const toasts = useFeedbackStore((s) => s.toasts);
   if (toasts.length === 0 || typeof document === 'undefined') return null;
 
-  const bottomOffsetClass = hasBottomNav ? 'bottom-20 md:bottom-4' : 'bottom-4';
+  const bottomOffsetClass = hasBottomNav
+    ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-4'
+    : 'bottom-4';
 
   return createPortal(
     <div

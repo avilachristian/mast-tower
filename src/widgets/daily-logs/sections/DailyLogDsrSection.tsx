@@ -92,7 +92,7 @@ export function DailyLogDsrSection({
       {expanded && (
         <div className="p-3.5 space-y-3 border-t border-sky-200/70 bg-white text-xs">
           {/* Site / GPS / Preparer overrides */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2">
             <label className="block">
               <span className="block text-[10.5px] font-semibold text-slate-600 mb-0.5">
                 Site Type
@@ -212,7 +212,69 @@ export function DailyLogDsrSection({
               </button>
             </div>
 
-            <div className="rounded-lg border border-slate-200 overflow-x-auto">
+            <div className="md:hidden space-y-2">
+              {DSR_HSSE_ITEMS.map((def) => {
+                const entry = hsseMap[def.key] ?? { status: '', remark: '' };
+                return (
+                  <div
+                    key={def.key}
+                    className="rounded-lg border border-slate-200 bg-slate-50/50 p-2.5 space-y-2 text-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="text-slate-800 leading-snug">
+                        <span className="font-bold text-slate-400 mr-1.5 tabular-nums">
+                          {def.number}.
+                        </span>
+                        {def.description}
+                      </div>
+                      <div className="inline-flex rounded-md border border-slate-200 bg-white p-0.5 text-[10.5px] font-bold shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setHsseItem(def.key, {
+                              status: entry.status === 'OK' ? '' : 'OK',
+                            })
+                          }
+                          className={`px-2 py-1 rounded cursor-pointer ${
+                            entry.status === 'OK'
+                              ? 'bg-emerald-600 text-white'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          OK
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setHsseItem(def.key, {
+                              status: entry.status === 'Not OK' ? '' : 'Not OK',
+                            })
+                          }
+                          className={`px-2 py-1 rounded cursor-pointer ${
+                            entry.status === 'Not OK'
+                              ? 'bg-rose-600 text-white'
+                              : 'text-slate-600 hover:text-slate-900'
+                          }`}
+                        >
+                          Not OK
+                        </button>
+                      </div>
+                    </div>
+                    <input
+                      type="text"
+                      value={entry.remark ?? ''}
+                      onChange={(e) =>
+                        setHsseItem(def.key, { remark: e.target.value })
+                      }
+                      placeholder="Optional remark"
+                      className="w-full h-9 rounded border border-slate-200 bg-white px-2 text-[11px] text-slate-800 focus:border-sky-500 focus:outline-none"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="hidden md:block rounded-lg border border-slate-200 overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-[10.5px] font-bold text-slate-600">
                   <tr>

@@ -443,7 +443,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
             </div>
 
             {/* Project Type Selector */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
               <button
                 type="button"
                 onClick={() => handleSelectProjectType('foundation')}
@@ -527,36 +527,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                     <Compass className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                     Site Survey Report
                   </span>
-                  {newProjectType === 'lidar' && (
-              <div className="rounded-lg border border-cyan-200 bg-cyan-50/50 p-3 space-y-2">
-                <div className="text-xs font-bold text-cyan-950">
-                  PV Foundation Version (Panel Support Pads)
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  {LIDAR_LAYOUT_VARIANTS.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => setNewLidarVariant(opt.id)}
-                      className={`text-left rounded-lg border p-2.5 transition cursor-pointer ${
-                        newLidarVariant === opt.id
-                          ? 'border-cyan-600 bg-white ring-1 ring-cyan-600'
-                          : 'border-cyan-200/80 bg-white/70 hover:bg-white'
-                      }`}
-                    >
-                      <div className="font-bold text-xs text-slate-900">
-                        {opt.shortLabel}
-                      </div>
-                      <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                        {opt.description}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {newProjectType === 'site_survey' && (
+                  {newProjectType === 'site_survey' && (
                     <span className="text-[10px] font-bold text-indigo-700 bg-indigo-100 px-1.5 py-0.5 rounded shrink-0">
                       Selected
                     </span>
@@ -1131,11 +1102,11 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                     <div className="text-[10px] text-slate-400">
                       Updated {formatDateWithWeekday(record.state.lastUpdated)}
                     </div>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
                         onClick={() => handleOpenProject(record.id)}
-                        className={`flex-1 min-h-10 sm:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        className={`flex-1 min-w-[130px] min-h-10 sm:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                           isActive
                             ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                             : 'bg-sky-600 hover:bg-sky-700 text-white'
@@ -1150,7 +1121,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                           onClick={() => setVisibilityProjectId(record.id)}
                           title="Client Showcase visibility & sharing"
                           aria-label={`Client Showcase settings for ${displayName}`}
-                          className={`h-10 w-10 sm:h-auto sm:w-auto inline-flex items-center justify-center p-2 sm:p-1.5 rounded-lg border cursor-pointer ${
+                          className={`shrink-0 h-10 w-10 sm:h-auto sm:w-auto inline-flex items-center justify-center p-2 sm:p-1.5 rounded-lg border cursor-pointer ${
                             record.clientSettings?.enabled
                               ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
                               : 'border-slate-200 hover:bg-slate-50 text-slate-600'
@@ -1165,7 +1136,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                         onClick={() => handleDuplicate(record, displayName)}
                         title="Duplicate project"
                         aria-label={`Duplicate ${displayName}`}
-                        className="h-10 w-10 sm:h-auto sm:w-auto inline-flex items-center justify-center p-2 sm:p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 cursor-pointer"
+                        className="shrink-0 h-10 w-10 sm:h-auto sm:w-auto inline-flex items-center justify-center p-2 sm:p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 cursor-pointer"
                       >
                         <Copy className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                       </button>
@@ -1175,7 +1146,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                         onClick={() => handleExportRecord(record, displayName)}
                         title="Export project JSON backup"
                         aria-label={`Export ${displayName}`}
-                        className="h-10 w-10 sm:h-auto sm:w-auto inline-flex items-center justify-center p-2 sm:p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 cursor-pointer"
+                        className="shrink-0 h-10 w-10 sm:h-auto sm:w-auto inline-flex items-center justify-center p-2 sm:p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 cursor-pointer"
                       >
                         <Download className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                       </button>
@@ -1228,7 +1199,9 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
           </button>
         </div>
 
-        <PwaAppStatusBar />
+        <div className="pb-16 sm:pb-12">
+          <PwaAppStatusBar />
+        </div>
       </div>
 
       <ClientVisibilityModal

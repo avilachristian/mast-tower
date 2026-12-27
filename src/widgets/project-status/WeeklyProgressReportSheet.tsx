@@ -301,7 +301,8 @@ export function WeeklyProgressReportSheet({
           </div>
         )}
 
-        <table className="w-full table-fixed text-left border-collapse">
+        <div className="overflow-x-auto print:overflow-visible">
+        <table className="w-full min-w-[680px] print:min-w-0 table-fixed text-left border-collapse">
           <thead>
             <tr className="border-b border-slate-900 bg-slate-50 text-[10.5px] font-bold uppercase text-slate-800">
               <th className="px-2 py-1.5 border-r border-slate-900 text-center w-9">
@@ -422,6 +423,7 @@ export function WeeklyProgressReportSheet({
             )}
           </tbody>
         </table>
+        </div>
 
         {validDelays.length > 0 && (
           <div
@@ -442,7 +444,8 @@ export function WeeklyProgressReportSheet({
               </span>
             </div>
 
-            <table className="w-full table-fixed text-left border-collapse">
+            <div className="overflow-x-auto print:overflow-visible">
+            <table className="w-full min-w-[700px] print:min-w-0 table-fixed text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-900 bg-slate-50 text-[10.5px] font-bold uppercase text-slate-800">
                   <th className="px-2 py-1.5 border-r border-slate-900 text-center w-9">
@@ -583,6 +586,7 @@ export function WeeklyProgressReportSheet({
                     })}
               </tbody>
             </table>
+            </div>
           </div>
         )}
 
@@ -606,7 +610,8 @@ export function WeeklyProgressReportSheet({
             </div>
 
             {validLookaheadDays.length > 0 && (
-              <table className="w-full text-left border-collapse">
+              <div className="overflow-x-auto print:overflow-visible">
+              <table className="w-full min-w-[540px] print:min-w-0 text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-900 bg-slate-50 text-[10.5px] font-bold uppercase text-slate-800">
                     <th className="px-2.5 py-1.5 border-r border-slate-900 w-48">
@@ -634,6 +639,7 @@ export function WeeklyProgressReportSheet({
                   ))}
                 </tbody>
               </table>
+              </div>
             )}
 
             {report.nextWeekPlan?.trim() && (
@@ -688,7 +694,8 @@ export function WeeklyProgressReportSheet({
             </span>
           </div>
 
-          <table className="w-full text-left border-collapse">
+          <div className="overflow-x-auto print:overflow-visible">
+          <table className="w-full min-w-[640px] print:min-w-0 text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-900 bg-slate-50 text-[10.5px] font-bold uppercase text-slate-800">
                 <th className="px-2 py-1.5 border-r border-slate-900 text-center w-10">
@@ -889,6 +896,7 @@ export function WeeklyProgressReportSheet({
               </tfoot>
             )}
           </table>
+          </div>
 
           {report.materialDeliveryNotes?.trim() && (
             <div className="px-3 py-2 bg-slate-50/70 border-t border-slate-900 text-[11px] leading-relaxed space-y-0.5">
@@ -924,7 +932,8 @@ export function WeeklyProgressReportSheet({
             </span>
           </div>
 
-          <table className="w-full table-fixed text-left border-collapse">
+          <div className="overflow-x-auto print:overflow-visible">
+          <table className="w-full min-w-[680px] print:min-w-0 table-fixed text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-900 bg-slate-50 text-[10.5px] font-bold uppercase text-slate-800">
                 <th className="px-2 py-1.5 border-r border-slate-900 w-9 text-center">
@@ -1042,6 +1051,7 @@ export function WeeklyProgressReportSheet({
               </tfoot>
             )}
           </table>
+          </div>
 
           {report.logHaulingNotes?.trim() && (
             <div className="px-3 py-2 bg-slate-50/70 border-t border-slate-900 text-[11px] leading-relaxed space-y-0.5">

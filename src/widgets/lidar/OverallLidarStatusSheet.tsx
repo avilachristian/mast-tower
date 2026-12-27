@@ -137,7 +137,8 @@ export function OverallLidarStatusSheet({
           <div className="px-3 py-1.5 bg-slate-100 border-b border-slate-900 font-bold uppercase text-[11px]">
             Station Structural, PV &amp; LiDAR Systems (6 Components)
           </div>
-          <table className="w-full text-left border-collapse text-[11px]">
+          <div className="overflow-x-auto print:overflow-visible">
+          <table className="w-full min-w-[640px] print:min-w-0 text-left border-collapse text-[11px]">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-900 text-[10px] uppercase text-slate-600">
                 <th className="px-2.5 py-1.5 border-r border-slate-900">ID</th>
@@ -186,6 +187,7 @@ export function OverallLidarStatusSheet({
               })}
             </tbody>
           </table>
+          </div>
         </div>
 
         {/* Concrete Footings Table */}
@@ -193,7 +195,8 @@ export function OverallLidarStatusSheet({
           <div className="px-3 py-1.5 bg-slate-100 border-b border-slate-900 font-bold uppercase text-[11px]">
             Concrete Footings &amp; Plinth Schedule ({metrics.pvFootingsTotal}× PV Footings + 1× LiDAR Plinth)
           </div>
-          <table className="w-full text-left border-collapse text-[11px]">
+          <div className="overflow-x-auto print:overflow-visible">
+          <table className="w-full min-w-[600px] print:min-w-0 text-left border-collapse text-[11px]">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-900 text-[10px] uppercase text-slate-600">
                 <th className="px-2.5 py-1.5 border-r border-slate-900">Pad ID</th>
@@ -234,6 +237,7 @@ export function OverallLidarStatusSheet({
               ))}
             </tbody>
           </table>
+          </div>
         </div>
 
         {additionalSections}

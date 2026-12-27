@@ -639,7 +639,7 @@ export function WeeklyDelaysEditor({
                             </div>
 
                             {/* Row 2: Cause Category & Affected Area */}
-                            <div className="pl-7 grid grid-cols-1 sm:grid-cols-12 gap-1.5 min-w-0">
+                            <div className="sm:pl-7 grid grid-cols-1 sm:grid-cols-12 gap-1.5 min-w-0">
                               <div className="sm:col-span-6 min-w-0">
                                 <label className="block space-y-0.5">
                                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
@@ -691,7 +691,7 @@ export function WeeklyDelaysEditor({
                             </div>
 
                             {/* Row 3: Schedule Impact & Mitigation / Recovery Action */}
-                            <div className="pl-7 grid grid-cols-1 sm:grid-cols-12 gap-1.5 min-w-0">
+                            <div className="sm:pl-7 grid grid-cols-1 sm:grid-cols-12 gap-1.5 min-w-0">
                               <div className="sm:col-span-6 min-w-0">
                                 <label className="block space-y-0.5">
                                   <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800">

@@ -1098,7 +1098,7 @@ export function WeeklyProgressReportView({
               aria-label="Select saved weekly progress report"
               value={selectedReportId ?? '__new__'}
               onChange={(e) => void handleSelectSavedReport(e.target.value)}
-              className="h-9 rounded-lg border border-slate-300 bg-slate-50 hover:bg-white px-2.5 text-xs font-semibold text-slate-800 focus:border-sky-500 focus:outline-none cursor-pointer max-w-[260px]"
+              className="w-full sm:w-auto sm:max-w-[260px] h-9 rounded-lg border border-slate-300 bg-slate-50 hover:bg-white px-2.5 text-xs font-semibold text-slate-800 focus:border-sky-500 focus:outline-none cursor-pointer"
             >
               {!selectedReportId && (
                 <option value="__new__">
@@ -1371,7 +1371,7 @@ export function WeeklyProgressReportView({
             <div
               role="tablist"
               aria-label="Weekly report editor sections"
-              className="grid grid-cols-2 sm:grid-cols-5 gap-1.5"
+              className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-1.5"
             >
               {[
                 {

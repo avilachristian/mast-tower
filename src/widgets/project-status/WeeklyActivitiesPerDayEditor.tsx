@@ -609,7 +609,7 @@ export function WeeklyActivitiesPerDayEditor({
                             </div>
 
                             {/* Row 2: Responsive metadata grid (Location, Status, Remarks) — strictly zero overflow */}
-                            <div className="pl-7 grid grid-cols-1 sm:grid-cols-12 gap-1.5 min-w-0">
+                            <div className="sm:pl-7 grid grid-cols-1 sm:grid-cols-12 gap-1.5 min-w-0">
                               <div className="sm:col-span-4 md:col-span-3 min-w-0">
                                 <select
                                   aria-label={`Activity ${itemIdx + 1} location for day ${dayIdx + 1}`}

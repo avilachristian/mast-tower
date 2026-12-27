@@ -58,7 +58,7 @@ export function SignatureUploadControl({
       </div>
 
       {activeUrl ? (
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 min-h-12">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 min-h-12">
           <div className="flex-1 flex items-center justify-start overflow-hidden h-10">
             <img
               src={activeUrl}
@@ -91,7 +91,7 @@ export function SignatureUploadControl({
           </div>
         </div>
       ) : fallbackUrl ? (
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-sky-300 bg-sky-50/40 px-2.5 py-1.5 min-h-12">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed border-sky-300 bg-sky-50/40 px-2.5 py-1.5 min-h-12">
           <div className="flex items-center gap-2 min-w-0">
             <img
               src={fallbackUrl}

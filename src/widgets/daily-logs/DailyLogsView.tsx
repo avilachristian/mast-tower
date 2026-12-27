@@ -1080,8 +1080,8 @@ export function DailyLogsView({
 
   return (
     <div className="p-3 sm:p-4 max-w-7xl w-full mx-auto space-y-3">
-      {/* Mobile Sub-Pane Switcher */}
-      <div className="lg:hidden flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-xl p-1.5 shadow-2xs">
+      {/* Mobile & Tablet Sub-Pane Switcher */}
+      <div className="sticky top-[3.75rem] z-20 xl:hidden flex items-center justify-between gap-2 bg-white/95 backdrop-blur-xs border border-slate-200 rounded-xl p-1.5 shadow-xs">
         <button
           type="button"
           onClick={() => setMobilePane('form')}
@@ -1106,12 +1106,12 @@ export function DailyLogsView({
         </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
         {/* LEFT COLUMN: Daily Log Form */}
         <form
           onSubmit={handleSubmit}
-          className={`lg:col-span-6 rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden ${
-            mobilePane === 'form' ? 'block' : 'hidden lg:block'
+          className={`xl:col-span-7 rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden ${
+            mobilePane === 'form' ? 'block' : 'hidden xl:block'
           }`}
         >
           {/* Form Header */}

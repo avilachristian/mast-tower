@@ -117,9 +117,9 @@ export function OverallVerticalMastStatusSheet({
         </div>
 
         {/* Second Full-Width Band: Executive Summary & Stage / Anchor Ring Breakdowns */}
-        <div className="grid grid-cols-1 md:grid-cols-12 pdf-desktop:grid-cols-12 print:grid-cols-12 border-b-2 border-slate-900 divide-y md:divide-y-0 md:divide-x-2 pdf-desktop:divide-y-0 pdf-desktop:divide-x-2 print:divide-y-0 print:divide-x-2 divide-slate-900">
+        <div className="grid grid-cols-1 lg:grid-cols-12 pdf-desktop:grid-cols-12 print:grid-cols-12 border-b-2 border-slate-900 divide-y lg:divide-y-0 lg:divide-x-2 pdf-desktop:divide-y-0 pdf-desktop:divide-x-2 print:divide-y-0 print:divide-x-2 divide-slate-900">
           {/* Left: Executive KPIs */}
-          <div className="md:col-span-5 pdf-desktop:col-span-5 print:col-span-5 flex flex-col">
+          <div className="lg:col-span-5 pdf-desktop:col-span-5 print:col-span-5 flex flex-col">
             <div className="border-b border-slate-900 px-3 py-1.5 font-bold text-xs bg-slate-100 uppercase tracking-wide">
               Executive Erection Summary
             </div>
@@ -139,7 +139,7 @@ export function OverallVerticalMastStatusSheet({
               </div>
             </div>
 
-            <div className="grid grid-cols-3 divide-x divide-slate-900 flex-1 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 pdf-desktop:grid-cols-3 print:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x pdf-desktop:divide-y-0 pdf-desktop:divide-x print:divide-y-0 print:divide-x divide-slate-900 flex-1 text-xs">
               <div className="p-2.5">
                 <div className="text-[10px] font-bold uppercase text-slate-500">
                   Tower Legs Installed
@@ -241,7 +241,8 @@ export function OverallVerticalMastStatusSheet({
             </span>
           </div>
 
-          <table className="w-full text-left border-collapse">
+          <div className="overflow-x-auto print:overflow-visible">
+          <table className="w-full min-w-[740px] print:min-w-0 text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-900 bg-slate-50 text-[10px] font-bold uppercase text-slate-800">
                 <th className="px-2 py-1.5 border-r border-slate-900 w-14">Layer</th>
@@ -321,6 +322,7 @@ export function OverallVerticalMastStatusSheet({
               })}
             </tbody>
           </table>
+          </div>
         </div>
 
         {/* Lower Section B: 41 Tower Sections Summary Grid */}
@@ -332,9 +334,10 @@ export function OverallVerticalMastStatusSheet({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 pdf-desktop:grid-cols-2 print:grid-cols-2 divide-y md:divide-y-0 md:divide-x pdf-desktop:divide-y-0 pdf-desktop:divide-x print:divide-y-0 print:divide-x divide-slate-900">
+          <div className="grid grid-cols-1 lg:grid-cols-2 pdf-desktop:grid-cols-2 print:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x pdf-desktop:divide-y-0 pdf-desktop:divide-x print:divide-y-0 print:divide-x divide-slate-900">
             {[vm.sections.slice(0, 21), vm.sections.slice(21)].map((chunk, colIdx) => (
-              <table key={colIdx} className="w-full text-left border-collapse">
+              <div key={colIdx} className="overflow-x-auto print:overflow-visible">
+              <table className="w-full min-w-[420px] print:min-w-0 text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-900 bg-slate-50 text-[9.5px] font-bold uppercase text-slate-800">
                     <th className="px-1.5 py-1 border-r border-slate-900 w-12">Sec</th>
@@ -388,6 +391,7 @@ export function OverallVerticalMastStatusSheet({
                   })}
                 </tbody>
               </table>
+              </div>
             ))}
           </div>
         </div>

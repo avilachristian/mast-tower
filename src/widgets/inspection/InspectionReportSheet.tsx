@@ -218,7 +218,8 @@ export function InspectionReportSheet({
               {foundation.id} · {spec.label}
             </span>
           </div>
-          <table className="w-full border-collapse text-xs">
+          <div className="overflow-x-auto print:overflow-visible">
+          <table className="w-full min-w-[680px] print:min-w-0 border-collapse text-xs">
             <thead>
               <tr className="border-b border-slate-900 bg-slate-50 text-[10px]">
                 <th className="border-r border-slate-900 px-1.5 py-1.5 text-center w-8">#</th>
@@ -355,6 +356,7 @@ export function InspectionReportSheet({
               )}
             </tbody>
           </table>
+          </div>
         </div>
 
         {/* General Remarks & Clearance Notes */}

@@ -20,8 +20,8 @@ import type {
 } from '@/shared/api/access';
 import { useAuthStore } from '@/shared/state/authStore';
 import { useFeedbackStore } from '@/shared/state/feedbackStore';
-import { useUiStore } from '@/shared/state/uiStore';
 import { todayLocalIso } from '@/shared/lib/dateUtils';
+import { PwaStatusBanner } from '@/widgets/pwa/PwaStatusBanner';
 import {
   MANPOWER_POSITIONS,
   computeCivilWorksPayrollPreview,
@@ -147,8 +147,6 @@ export function StaffWorkspace() {
   const user = useAuthStore((s) => s.user)!;
   const logout = useAuthStore((s) => s.logout);
   const check = useAuthStore((s) => s.checkSession);
-  const adminUiStyle = useUiStore((s) => s.adminUiStyle);
-  const setAdminUiStyle = useUiStore((s) => s.setAdminUiStyle);
   const pushToast = useFeedbackStore((s) => s.pushToast);
 
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
@@ -301,20 +299,20 @@ export function StaffWorkspace() {
   };
 
   return (
-    <div className="min-h-dvh bg-slate-50 text-slate-900 flex flex-col">
-      {/* Three-zone Top Navigation Header matching AdminWorkspace */}
-      <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-6 py-3 print:hidden">
-        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
+    <div className="min-h-dvh bg-[#F7F6F2] text-neutral-900 flex flex-col">
+      {/* Unified Swiss Top Navigation Header */}
+      <header className="sticky top-0 z-30 bg-[#F2F0EA] border-b border-stone-300 px-3 sm:px-6 py-2.5 print:hidden">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5 sm:gap-4">
           {/* Zone 1: Brand Wordmark & Staff Identity */}
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-sky-600 text-white flex items-center justify-center shrink-0">
-              <Building2 className="w-5 h-5" />
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 bg-neutral-950 text-white flex items-center justify-center shrink-0">
+              <Building2 className="w-4 h-4 sm:w-5 sm:h-5" />
             </div>
             <div className="min-w-0">
-              <div className="text-sm font-bold text-slate-900 whitespace-nowrap truncate">
+              <div className="text-xs sm:text-sm font-bold text-neutral-950 whitespace-nowrap truncate">
                 Mast Tower · Field Staff Portal
               </div>
-              <div className="text-[11px] text-slate-500 flex items-center gap-1.5 truncate">
+              <div className="text-[11px] text-neutral-600 flex items-center gap-1.5 truncate">
                 <span>{user.displayName}</span>
                 <span aria-hidden="true">·</span>
                 <span>Staff Access</span>
@@ -323,8 +321,8 @@ export function StaffWorkspace() {
           </div>
 
           {/* Zone 2: Assigned Project & Module Tabs */}
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex items-center gap-2 text-xs font-semibold text-slate-600">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
+            <label className="flex items-center gap-2 text-xs font-semibold text-neutral-700 w-full sm:w-auto">
               <span className="whitespace-nowrap">Project:</span>
               <select
                 aria-label="Assigned project"
@@ -335,7 +333,7 @@ export function StaffWorkspace() {
                   setError('');
                   setMessage('');
                 }}
-                className="min-h-10 sm:min-h-9 min-w-[180px] max-w-[260px] rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:border-sky-500 focus:outline-none cursor-pointer"
+                className="flex-1 sm:flex-initial min-h-10 sm:min-h-9 min-w-0 sm:min-w-[180px] max-w-full sm:max-w-[260px] border border-stone-400 bg-[#F7F6F2] px-2.5 py-1.5 text-xs font-semibold text-neutral-950 focus:border-neutral-950 focus:outline-none cursor-pointer"
               >
                 <option value="">Select project</option>
                 {projects.map((p) => (
@@ -349,7 +347,7 @@ export function StaffWorkspace() {
             {workspace && workspace.permissions.length > 0 && (
               <nav
                 aria-label="Staff modules"
-                className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 border border-slate-200"
+                className="flex flex-wrap items-center gap-1 p-1 bg-white border border-stone-300"
               >
                 {workspace.permissions.map((p) => {
                   const active = tab === p;
@@ -359,10 +357,10 @@ export function StaffWorkspace() {
                       type="button"
                       aria-pressed={active}
                       onClick={() => setTab(p)}
-                      className={`inline-flex items-center gap-1.5 min-h-9 sm:min-h-8 px-3 py-1 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                      className={`inline-flex items-center gap-1.5 min-h-9 sm:min-h-8 px-2.5 sm:px-3 py-1 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                         active
-                          ? 'bg-sky-600 text-white shadow-2xs'
-                          : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-neutral-950 text-white'
+                          : 'text-neutral-700 hover:text-neutral-950 hover:bg-stone-100'
                       }`}
                     >
                       {p === 'manpower_payroll' ? (
@@ -382,39 +380,8 @@ export function StaffWorkspace() {
             )}
           </div>
 
-          {/* Zone 3: Theme Switcher, Refresh & Sign Out */}
-          <div className="flex items-center gap-2 shrink-0">
-            <div
-              role="group"
-              aria-label="Workspace style"
-              className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-slate-100 border border-slate-200"
-            >
-              <button
-                type="button"
-                aria-pressed={adminUiStyle === 'classic'}
-                onClick={() => setAdminUiStyle('classic')}
-                className={`min-h-9 sm:min-h-8 px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                  adminUiStyle === 'classic'
-                    ? 'bg-white text-slate-900 shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Classic
-              </button>
-              <button
-                type="button"
-                aria-pressed={adminUiStyle === 'swiss'}
-                onClick={() => setAdminUiStyle('swiss')}
-                className={`min-h-9 sm:min-h-8 px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
-                  adminUiStyle === 'swiss'
-                    ? 'bg-sky-600 text-white shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Layout A
-              </button>
-            </div>
-
+          {/* Zone 3: Refresh & Sign Out */}
+          <div className="flex items-center gap-2 shrink-0 ml-auto sm:ml-0">
             <button
               type="button"
               onClick={() => void refresh()}
@@ -1926,6 +1893,7 @@ function Hauling({
           </div>
         </form>
       </Section>
+      <PwaStatusBanner hasBottomNav={false} />
     </div>
   );
 }

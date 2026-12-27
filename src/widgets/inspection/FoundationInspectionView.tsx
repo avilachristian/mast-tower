@@ -172,7 +172,7 @@ export function FoundationInspectionView({
           <div
             role="group"
             aria-label="Inspection template selector"
-            className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs"
+            className="inline-flex flex-wrap max-w-full rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs"
           >
             {(
               [
@@ -373,7 +373,7 @@ export function FoundationInspectionView({
                     </label>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                     <SignatureUploadControl
                       label="Inspector Signature"
                       value={meta.inspectorSignatureUrl}
@@ -682,7 +682,7 @@ export function FoundationInspectionView({
                       </div>
 
                       <div className="sm:col-span-8 space-y-2">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="text-xs font-bold text-slate-500 shrink-0">
                             {idx + 1}.
                           </span>
@@ -698,7 +698,7 @@ export function FoundationInspectionView({
                               )
                             }
                             placeholder="Checklist item title..."
-                            className="flex-1 min-w-0 rounded-md border border-slate-200 hover:border-slate-300 focus:border-sky-500 bg-white px-2 py-1 text-xs font-bold text-slate-900 focus:outline-none"
+                            className="flex-1 basis-full sm:basis-auto min-w-0 rounded-md border border-slate-200 hover:border-slate-300 focus:border-sky-500 bg-white px-2 py-1 text-xs font-bold text-slate-900 focus:outline-none"
                           />
                           {item.isCustom && (
                             <span className="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-[10px] font-semibold text-sky-700 shrink-0">

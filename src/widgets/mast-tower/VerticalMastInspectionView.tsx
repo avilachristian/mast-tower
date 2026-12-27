@@ -357,7 +357,7 @@ export function VerticalMastInspectionView() {
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <SignatureUploadControl
                   label="Inspector Signature"
                   value={meta.inspectorSignatureUrl}
@@ -492,7 +492,7 @@ export function VerticalMastInspectionView() {
                 return (
                   <div key={item.key} className="p-3.5 space-y-2.5 text-xs">
                     <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="flex-1 min-w-0 space-y-1.5">
+                      <div className="flex-1 min-w-[200px] space-y-1.5">
                         <div className="flex items-center gap-2">
                           <span className="inline-flex items-center justify-center w-6 h-6 sm:w-5 sm:h-5 shrink-0 rounded-full bg-slate-100 text-slate-700 font-bold text-[10px]">
                             {idx + 1}

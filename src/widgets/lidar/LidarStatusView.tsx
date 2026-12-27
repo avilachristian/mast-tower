@@ -472,7 +472,97 @@ export function LidarStatusView() {
             </div>
 
             {tableTab === 'subsystems' ? (
-              <div className="overflow-x-auto">
+              <>
+              <div className="md:hidden divide-y divide-slate-200">
+                {lidar.subsystems.map((sub) => (
+                  <div
+                    key={sub.id}
+                    className={`p-3 space-y-2 text-xs ${
+                      selectedLidarTarget.kind === 'subsystem' &&
+                      selectedLidarTarget.id === sub.id
+                        ? 'bg-sky-50/60'
+                        : ''
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSelectTarget({ kind: 'subsystem', id: sub.id })
+                          }
+                          className="font-bold text-sky-700 hover:underline cursor-pointer"
+                        >
+                          {sub.id} · {sub.name}
+                        </button>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          {sub.dimensionsSummary} · {sub.specSummary}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingSubId(sub.id);
+                            setSubForm({
+                              installedDate: sub.installedDate ?? '',
+                              verifiedDate: sub.verifiedDate ?? '',
+                              notes: sub.notes ?? '',
+                            });
+                          }}
+                          className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                          title="Edit dates & notes"
+                          aria-label={`Edit ${sub.id}`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleJumpToActivity({ kind: 'subsystem', id: sub.id })
+                          }
+                          className="h-9 px-2.5 inline-flex items-center gap-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold cursor-pointer"
+                        >
+                          <span>Log</span>
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <select
+                      aria-label={`Stage for ${sub.id}`}
+                      value={sub.status}
+                      onChange={(e) =>
+                        updateLidarSubsystemStatus(
+                          sub.id,
+                          e.target.value as LidarSubsystemStatus
+                        )
+                      }
+                      className="w-full h-10 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800"
+                    >
+                      {LIDAR_SUBSYSTEM_STAGE_ORDER.map((st) => (
+                        <option key={st} value={st}>
+                          {LIDAR_SUBSYSTEM_STATUS_META[st].label}
+                        </option>
+                      ))}
+                    </select>
+                    {(sub.installedDate || sub.verifiedDate || sub.notes) && (
+                      <div className="text-[11px] text-slate-600 space-y-0.5">
+                        {sub.installedDate && (
+                          <div>Mounted: {formatDateWithWeekday(sub.installedDate)}</div>
+                        )}
+                        {sub.verifiedDate && (
+                          <div>Verified: {formatDateWithWeekday(sub.verifiedDate)}</div>
+                        )}
+                        {sub.notes && (
+                          <div className="text-slate-500">{sub.notes}</div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
                     <tr>
@@ -578,8 +668,97 @@ export function LidarStatusView() {
                   </tbody>
                 </table>
               </div>
+              </>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+              <div className="md:hidden divide-y divide-slate-200">
+                {lidar.footings.map((f) => (
+                  <div
+                    key={f.id}
+                    className={`p-3 space-y-2 text-xs ${
+                      selectedLidarTarget.kind === 'footing' &&
+                      selectedLidarTarget.id === f.id
+                        ? 'bg-sky-50/60'
+                        : ''
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleSelectTarget({ kind: 'footing', id: f.id })
+                          }
+                          className="font-bold text-sky-700 hover:underline cursor-pointer"
+                        >
+                          {f.id} · {f.name}
+                        </button>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          {f.rowLabel} · {f.widthMm}×{f.lengthMm}×{f.heightMm} mm ({f.concreteCuM} m³)
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingFootingId(f.id);
+                            setFootingForm({
+                              pourDate: f.pourDate ?? '',
+                              completedDate: f.completedDate ?? '',
+                              notes: f.notes ?? '',
+                            });
+                          }}
+                          className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+                          title="Edit dates & notes"
+                          aria-label={`Edit ${f.id}`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleJumpToActivity({ kind: 'footing', id: f.id })
+                          }
+                          className="h-9 px-2.5 inline-flex items-center gap-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-semibold cursor-pointer"
+                        >
+                          <span>Log</span>
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                    <select
+                      aria-label={`Stage for ${f.id}`}
+                      value={f.status}
+                      onChange={(e) =>
+                        updateLidarFootingStatus(
+                          f.id,
+                          e.target.value as FoundationStatus
+                        )
+                      }
+                      className="w-full h-10 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800"
+                    >
+                      {LIDAR_FOOTING_STATUS_ORDER.map((st) => (
+                        <option key={st} value={st}>
+                          {STATUS_META[st].label}
+                        </option>
+                      ))}
+                    </select>
+                    {(f.pourDate || f.completedDate || f.notes) && (
+                      <div className="text-[11px] text-slate-600 space-y-0.5">
+                        {f.pourDate && (
+                          <div>Pour: {formatDateWithWeekday(f.pourDate)}</div>
+                        )}
+                        {f.completedDate && (
+                          <div>Done: {formatDateWithWeekday(f.completedDate)}</div>
+                        )}
+                        {f.notes && <div className="text-slate-500">{f.notes}</div>}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500">
                     <tr>
@@ -679,6 +858,7 @@ export function LidarStatusView() {
                   </tbody>
                 </table>
               </div>
+              </>
             )}
           </div>
         </>
@@ -687,11 +867,11 @@ export function LidarStatusView() {
       {/* Edit Footing Modal */}
       {editingFootingId && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setEditingFootingId(null)}
         >
           <div
-            className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md p-4 space-y-3 text-xs"
+            className="bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 shadow-xl w-full max-w-md max-h-[90dvh] overflow-y-auto p-4 space-y-3 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -769,11 +949,11 @@ export function LidarStatusView() {
       {/* Edit Subsystem Modal */}
       {editingSubId && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setEditingSubId(null)}
         >
           <div
-            className="bg-white rounded-xl border border-slate-200 shadow-xl w-full max-w-md p-4 space-y-3 text-xs"
+            className="bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 shadow-xl w-full max-w-md max-h-[90dvh] overflow-y-auto p-4 space-y-3 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">

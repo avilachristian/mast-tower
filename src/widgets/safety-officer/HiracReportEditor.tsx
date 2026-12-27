@@ -399,8 +399,267 @@ export function HiracReportEditor({
               </div>
             </div>
 
+            {/* Mobile HIRAC Hazard Cards */}
+            <div className="md:hidden space-y-3">
+              {report.rows.length === 0 ? (
+                <div className="rounded-lg border border-slate-200 bg-white px-4 py-6 text-center text-xs text-slate-500">
+                  No hazards added yet. Tap <strong>Add Hazard Row</strong> or pick a quick preset above.
+                </div>
+              ) : (
+                report.rows.map((row, idx) => {
+                  const initial = computeHiracRiskScore(row.likelihood, row.severity);
+                  const residual = computeHiracRiskScore(
+                    row.residualLikelihood,
+                    row.residualSeverity
+                  );
+                  return (
+                    <div
+                      key={row.id}
+                      className="rounded-lg border border-slate-200 bg-white p-3 space-y-2.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100">
+                        <span className="font-bold text-slate-900">
+                          Hazard #{idx + 1}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`px-2 py-0.5 rounded border text-[10px] font-bold ${RISK_PILL[initial.level]}`}
+                          >
+                            Init {initial.score} ({initial.level})
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded border text-[10px] font-bold ${RISK_PILL[residual.level]}`}
+                          >
+                            Res {residual.score} ({residual.level})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => removeRow(row.id)}
+                            aria-label={`Remove hazard ${idx + 1}`}
+                            className="p-1.5 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <label className="block">
+                          <span className="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">
+                            Work Activity
+                          </span>
+                          <textarea
+                            rows={2}
+                            value={row.workActivity}
+                            onChange={(e) =>
+                              updateRow(row.id, { workActivity: e.target.value })
+                            }
+                            placeholder="e.g. Excavation & Trenching"
+                            className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs"
+                          />
+                        </label>
+                        <div className="space-y-1">
+                          <span className="block text-[10px] font-bold uppercase text-slate-500">
+                            Hazard Identification
+                          </span>
+                          <select
+                            value={row.hazardCategory}
+                            onChange={(e) =>
+                              updateRow(row.id, {
+                                hazardCategory: e.target.value as HiracHazardCategory,
+                              })
+                            }
+                            className="w-full h-9 rounded border border-slate-300 bg-slate-50 px-2 text-xs font-semibold"
+                          >
+                            {HIRAC_HAZARD_CATEGORIES.map((cat) => (
+                              <option key={cat} value={cat}>
+                                {cat}
+                              </option>
+                            ))}
+                          </select>
+                          <textarea
+                            rows={2}
+                            value={row.hazardDescription}
+                            onChange={(e) =>
+                              updateRow(row.id, { hazardDescription: e.target.value })
+                            }
+                            placeholder="Describe hazard..."
+                            className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs"
+                          />
+                        </div>
+                        <label className="block">
+                          <span className="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">
+                            Possible Effects
+                          </span>
+                          <textarea
+                            rows={2}
+                            value={row.possibleEffects}
+                            onChange={(e) =>
+                              updateRow(row.id, { possibleEffects: e.target.value })
+                            }
+                            placeholder="Injury / illness / damage..."
+                            className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="block text-[10px] font-bold uppercase text-slate-500 mb-0.5">
+                            Existing Controls
+                          </span>
+                          <textarea
+                            rows={2}
+                            value={row.existingControls}
+                            onChange={(e) =>
+                              updateRow(row.id, { existingControls: e.target.value })
+                            }
+                            placeholder="Current site controls..."
+                            className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs"
+                          />
+                        </label>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                        <label className="block">
+                          <span className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                            Init L
+                          </span>
+                          <select
+                            value={row.likelihood}
+                            onChange={(e) =>
+                              updateRow(row.id, {
+                                likelihood: Number(e.target.value) as 1 | 2 | 3 | 4 | 5,
+                              })
+                            }
+                            className="w-full h-9 rounded border border-slate-300 text-center font-mono"
+                          >
+                            {[1, 2, 3, 4, 5].map((n) => (
+                              <option key={n} value={n}>{n}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                            Init S
+                          </span>
+                          <select
+                            value={row.severity}
+                            onChange={(e) =>
+                              updateRow(row.id, {
+                                severity: Number(e.target.value) as 1 | 2 | 3 | 4 | 5,
+                              })
+                            }
+                            className="w-full h-9 rounded border border-slate-300 text-center font-mono"
+                          >
+                            {[1, 2, 3, 4, 5].map((n) => (
+                              <option key={n} value={n}>{n}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                            Res L
+                          </span>
+                          <select
+                            value={row.residualLikelihood}
+                            onChange={(e) =>
+                              updateRow(row.id, {
+                                residualLikelihood: Number(e.target.value) as 1 | 2 | 3 | 4 | 5,
+                              })
+                            }
+                            className="w-full h-9 rounded border border-slate-300 text-center font-mono"
+                          >
+                            {[1, 2, 3, 4, 5].map((n) => (
+                              <option key={n} value={n}>{n}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="block">
+                          <span className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                            Res S
+                          </span>
+                          <select
+                            value={row.residualSeverity}
+                            onChange={(e) =>
+                              updateRow(row.id, {
+                                residualSeverity: Number(e.target.value) as 1 | 2 | 3 | 4 | 5,
+                              })
+                            }
+                            className="w-full h-9 rounded border border-slate-300 text-center font-mono"
+                          >
+                            {[1, 2, 3, 4, 5].map((n) => (
+                              <option key={n} value={n}>{n}</option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <span className="block text-[10px] font-bold uppercase text-slate-500">
+                          Proposed Controls
+                        </span>
+                        <select
+                          value={row.controlHierarchy}
+                          onChange={(e) =>
+                            updateRow(row.id, {
+                              controlHierarchy: e.target.value as HiracControlHierarchy,
+                            })
+                          }
+                          className="w-full h-9 rounded border border-slate-300 bg-emerald-50/70 px-2 text-xs font-semibold text-emerald-900"
+                        >
+                          {HIRAC_CONTROL_HIERARCHIES.map((h) => (
+                            <option key={h} value={h}>{h}</option>
+                          ))}
+                        </select>
+                        <textarea
+                          rows={2}
+                          value={row.proposedControls}
+                          onChange={(e) =>
+                            updateRow(row.id, { proposedControls: e.target.value })
+                          }
+                          placeholder="Additional control measures..."
+                          className="w-full rounded border border-slate-300 px-2 py-1.5 text-xs"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <input
+                          type="text"
+                          value={row.personInCharge}
+                          onChange={(e) =>
+                            updateRow(row.id, { personInCharge: e.target.value })
+                          }
+                          placeholder="Person-in-charge"
+                          className="w-full h-9 rounded border border-slate-300 px-2 text-xs"
+                        />
+                        <input
+                          type="date"
+                          value={row.targetDate}
+                          onChange={(e) =>
+                            updateRow(row.id, { targetDate: e.target.value })
+                          }
+                          className="w-full h-9 rounded border border-slate-300 px-2 text-xs"
+                        />
+                        <select
+                          value={row.status}
+                          onChange={(e) =>
+                            updateRow(row.id, {
+                              status: e.target.value as SafetyActionStatus,
+                            })
+                          }
+                          className="w-full h-9 rounded border border-slate-300 bg-white px-2 text-xs font-semibold"
+                        >
+                          <option value="Open">Open</option>
+                          <option value="Ongoing">Ongoing</option>
+                          <option value="Closed">Closed</option>
+                        </select>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
             {/* Responsive HIRAC Table */}
-            <div className="overflow-x-auto border border-slate-200 rounded-lg">
+            <div className="hidden md:block overflow-x-auto border border-slate-200 rounded-lg">
               <table className="w-full min-w-[1160px] border-collapse text-xs">
                 <thead>
                   <tr className="bg-slate-900 text-white text-[10px] uppercase tracking-wider">

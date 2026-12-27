@@ -292,7 +292,7 @@ export function ManpowerView() {
               ))}
             </div>
 
-            <div className="relative flex-1 sm:w-56">
+            <div className="relative flex-1 basis-full sm:basis-auto min-w-[220px] sm:w-56">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"

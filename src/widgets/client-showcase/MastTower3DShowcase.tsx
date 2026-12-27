@@ -1017,8 +1017,8 @@ export const MastTower3DShowcase: React.FC<MastTower3DShowcaseProps> = ({
       </div>
 
       {/* Interactive WebGL canvas */}
-      <div className="relative w-full h-[500px] sm:h-[560px]">
-        <div ref={containerRef} className="w-full h-full" />
+      <div className="relative w-full h-[380px] sm:h-[480px] lg:h-[560px]">
+        <div ref={containerRef} className="w-full h-full touch-pan-y" />
 
         {/* Coordinate & status HUD overlay */}
         <div className="pointer-events-none absolute top-3 left-3 right-3 flex flex-col items-start gap-1">

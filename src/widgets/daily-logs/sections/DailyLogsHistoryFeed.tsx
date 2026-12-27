@@ -90,8 +90,8 @@ export const DailyLogsHistoryFeed = memo(function DailyLogsHistoryFeed({
 
   return (
     <div
-      className={`lg:col-span-6 space-y-3 ${
-        mobilePane === 'history' ? 'block' : 'hidden lg:block'
+      className={`xl:col-span-5 space-y-3 ${
+        mobilePane === 'history' ? 'block' : 'hidden xl:block'
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">

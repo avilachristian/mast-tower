@@ -773,9 +773,29 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
 
       {/* Option 2 · Swiss Drafting Index Architectural Layout */}
       {!loading && !error && activeDto && renderProject && civilOverview && vmOverview && (
+        <>
+        {/* Sticky Mobile & Tablet Summary Bar (<1024px) */}
+        <div className="lg:hidden sticky top-0 z-30 bg-[#F2F0EA]/95 backdrop-blur-xs border-b border-stone-300 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0 flex items-center gap-2.5">
+            <span className="font-bold text-xs text-neutral-950 truncate">
+              {activeDto.projectName}
+            </span>
+            <span className="shrink-0 px-1.5 py-0.5 border border-neutral-900 bg-white text-[10px] font-mono font-bold text-neutral-950 tabular-nums">
+              {headlineProgressPct}%
+            </span>
+          </div>
+          <nav aria-label="Quick section jump" className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-wider text-neutral-700">
+            <a href="#section-summary" className="hover:underline">01 Summary</a>
+            <a href="#section-drawings" className="hover:underline">02 Drawings</a>
+            {activeDto.settings.showPhotos && (
+              <a href="#section-logs" className="hover:underline">03 Logs</a>
+            )}
+          </nav>
+        </div>
+
         <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 items-start">
           {/* Sticky Left Architectural Dossier Rail */}
-          <aside className="lg:col-span-3 bg-[#F2F0EA] border-b lg:border-b-0 lg:border-r border-stone-300 lg:sticky lg:top-0 lg:h-dvh lg:overflow-y-auto p-6 sm:p-8 flex flex-col justify-between gap-8">
+          <aside className="lg:col-span-3 bg-[#F2F0EA] border-b lg:border-b-0 lg:border-r border-stone-300 lg:sticky lg:top-0 lg:h-dvh lg:overflow-y-auto p-4 sm:p-6 lg:p-8 flex flex-col justify-between gap-5 lg:gap-8">
             <div className="space-y-6">
               <div className="flex items-center justify-between gap-2 text-[11px] font-mono uppercase tracking-widest text-neutral-500">
                 <span className="truncate">
@@ -909,7 +929,7 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
               </nav>
 
               {activeDto.settings.showReports && (
-                <div className="pt-4 border-t border-stone-300 space-y-2">
+                <div className="hidden lg:block pt-4 border-t border-stone-300 space-y-2">
                   <div className="text-[10px] font-mono uppercase tracking-widest text-neutral-500">
                     Reports (PDF / Print)
                   </div>
@@ -1295,7 +1315,7 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
                 <div className="space-y-6">
                   <Suspense
                     fallback={
-                      <div className="border border-stone-300 bg-[#F7F6F2] h-[520px] sm:h-[580px] flex items-center justify-center text-xs font-mono uppercase tracking-widest text-neutral-500">
+                      <div className="border border-stone-300 bg-[#F7F6F2] h-[380px] sm:h-[480px] lg:h-[560px] flex items-center justify-center text-xs font-mono uppercase tracking-widest text-neutral-500">
                         Initializing 3D Viewport...
                       </div>
                     }
@@ -1985,6 +2005,7 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
             </footer>
           </main>
         </div>
+        </>
       )}
 
       {/* Client-Safe Print / PDF Report Modals (Controlled by Admin showReports setting) */}
@@ -2071,7 +2092,7 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
                         (lightboxIndex - 1 + galleryPhotos.length) % galleryPhotos.length
                       )
                     }
-                    className="absolute left-3 p-2.5 bg-neutral-950/85 border border-neutral-700 text-white hover:bg-neutral-900 cursor-pointer"
+                    className="absolute left-2 sm:left-3 p-2.5 bg-neutral-950/85 border border-neutral-700 text-white hover:bg-neutral-900 cursor-pointer"
                     aria-label="Previous photo"
                   >
                     <ChevronLeft className="w-5 h-5" />
@@ -2079,7 +2100,7 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
                   <button
                     type="button"
                     onClick={() => setLightboxIndex((lightboxIndex + 1) % galleryPhotos.length)}
-                    className="absolute right-3 p-2.5 bg-neutral-950/85 border border-neutral-700 text-white hover:bg-neutral-900 cursor-pointer"
+                    className="absolute right-2 sm:right-3 p-2.5 bg-neutral-950/85 border border-neutral-700 text-white hover:bg-neutral-900 cursor-pointer"
                     aria-label="Next photo"
                   >
                     <ChevronRight className="w-5 h-5" />

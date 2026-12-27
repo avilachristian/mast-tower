@@ -67,12 +67,14 @@ export function PwaStatusBanner({ hasBottomNav = true }: PwaStatusBannerProps) {
     return null;
   }
 
-  const bottomOffsetClass = hasBottomNav ? 'bottom-20 md:bottom-4' : 'bottom-4';
+  const bottomOffsetClass = hasBottomNav
+    ? 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))] md:bottom-4'
+    : 'bottom-4';
 
   return (
     <div
       aria-live="polite"
-      className={`print:hidden fixed ${bottomOffsetClass} right-3 left-3 sm:left-auto sm:max-w-sm z-40 flex flex-col gap-2 pointer-events-none`}
+      className={`print:hidden fixed ${bottomOffsetClass} left-3 right-3 sm:left-4 sm:right-auto sm:max-w-sm z-40 flex flex-col gap-2 pointer-events-none`}
     >
       {showOfflineNotice && (
         <div

@@ -222,7 +222,7 @@ export function FoundationRebarWorkControlEditor({
         </div>
         <div className="p-3.5 space-y-4 text-xs">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
+            <table className="w-full min-w-[640px] text-left border-collapse text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-[10.5px] font-bold text-slate-600">
                 <tr>
                   <th className="py-1.5 px-2 w-40">Bar Layer</th>

@@ -83,7 +83,7 @@ export function FoundationPourCardEditor({
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse text-xs">
+        <table className="w-full min-w-[640px] text-left border-collapse text-xs">
           <thead className="bg-slate-50 border-b border-slate-200 text-[10.5px] font-bold text-slate-600">
             <tr>
               <th className="py-2 px-3 min-w-[230px]">

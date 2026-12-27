@@ -73,7 +73,7 @@ export function OverallProjectStatusSheet({
           }`}
         >
           {/* Left: Overall 2D Color-Coded Foundation Layout */}
-          <div className="col-span-12 md:col-span-7 pdf-desktop:col-span-7 print:col-span-7 border-b-2 md:border-b-0 md:border-r-2 pdf-desktop:border-b-0 pdf-desktop:border-r-2 print:border-b-0 print:border-r-2 border-slate-900 flex flex-col p-1.5">
+          <div className="col-span-12 lg:col-span-7 pdf-desktop:col-span-7 print:col-span-7 border-b-2 lg:border-b-0 lg:border-r-2 pdf-desktop:border-b-0 pdf-desktop:border-r-2 print:border-b-0 print:border-r-2 border-slate-900 flex flex-col p-1.5">
             <div className="text-[11px] font-bold text-slate-700 text-center py-0.5 shrink-0 uppercase tracking-wide">
               Site Foundation Status Map ({metrics.totalFoundations} Pads)
             </div>
@@ -90,7 +90,7 @@ export function OverallProjectStatusSheet({
           </div>
 
           {/* Right: Project Progress Summary, Stage Distribution, Sector Rollup */}
-          <div className="col-span-12 md:col-span-5 pdf-desktop:col-span-5 print:col-span-5 flex flex-col">
+          <div className="col-span-12 lg:col-span-5 pdf-desktop:col-span-5 print:col-span-5 flex flex-col">
             <div className="border-b border-slate-900 px-3 py-1.5 text-center font-bold text-xs sm:text-sm pdf-desktop:text-sm bg-slate-50 uppercase tracking-wide">
               Executive Progress Summary
             </div>
@@ -112,7 +112,7 @@ export function OverallProjectStatusSheet({
             </div>
 
             {/* Key KPI Grid */}
-            <div className="grid grid-cols-3 divide-x divide-slate-900 border-b border-slate-900 text-[11px]">
+            <div className="grid grid-cols-1 sm:grid-cols-3 pdf-desktop:grid-cols-3 print:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x pdf-desktop:divide-y-0 pdf-desktop:divide-x print:divide-y-0 print:divide-x divide-slate-900 border-b border-slate-900 text-[11px]">
               <div className="p-2">
                 <div className="text-[10px] font-bold uppercase text-slate-500">
                   Completed Pads
@@ -208,7 +208,8 @@ export function OverallProjectStatusSheet({
               </span>
             </div>
 
-            <table className="w-full text-left border-collapse">
+            <div className="overflow-x-auto print:overflow-visible">
+            <table className="w-full min-w-[720px] print:min-w-0 text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-900 bg-slate-50 text-[10.5px] font-bold uppercase text-slate-800">
                   <th className="px-2 py-1.5 border-r border-slate-900 w-16">Pad ID</th>
@@ -294,6 +295,7 @@ export function OverallProjectStatusSheet({
                 })}
               </tbody>
             </table>
+            </div>
           </div>
         )}
 

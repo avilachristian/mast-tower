@@ -187,8 +187,8 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2 max-w-full">
+          <div className="inline-flex flex-wrap max-w-full rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs">
             <button
               type="button"
               onClick={() => setProjectStatusSubTab('dashboard')}
@@ -657,7 +657,11 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
                 </button>
               </div>
 
-              <form onSubmit={handleSaveDetailsModal} className="p-4 space-y-4 text-xs overflow-y-auto">
+              <form
+                id="edit-foundation-details-form"
+                onSubmit={handleSaveDetailsModal}
+                className="flex-1 min-h-0 p-4 space-y-4 text-xs overflow-y-auto"
+              >
                 <label className="block space-y-1">
                   <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
                     Stage Status
@@ -871,23 +875,24 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
                   />
                 </label>
-
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
-                  <button
-                    type="button"
-                    onClick={() => setEditingRowId(null)}
-                    className="min-h-11 sm:min-h-0 px-4 sm:px-3 py-2 sm:py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="min-h-11 sm:min-h-0 px-5 sm:px-4 py-2 sm:py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-xs cursor-pointer"
-                  >
-                    Save Changes
-                  </button>
-                </div>
               </form>
+
+              <div className="shrink-0 flex items-center justify-end gap-2 px-4 py-3 border-t border-slate-200 bg-slate-50">
+                <button
+                  type="button"
+                  onClick={() => setEditingRowId(null)}
+                  className="min-h-11 sm:min-h-0 px-4 sm:px-3 py-2 sm:py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  form="edit-foundation-details-form"
+                  className="min-h-11 sm:min-h-0 px-5 sm:px-4 py-2 sm:py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-xs cursor-pointer"
+                >
+                  Save Changes
+                </button>
+              </div>
             </div>
           </div>,
           document.body

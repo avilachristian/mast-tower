@@ -30,7 +30,8 @@ import {
   useSafetyWorkspaceStore,
 } from '@/shared/storage/safetyCloudSync';
 import { SafetyOfficerReportsView } from '@/widgets/safety-officer/SafetyOfficerReportsView';
-import { R2StorageHeaderPill } from '@/widgets/storage/R2StorageStatusBadge';
+import { R2StorageHeaderPill, R2StorageAlertBanner } from '@/widgets/storage/R2StorageStatusBadge';
+import { PwaStatusBanner } from '@/widgets/pwa/PwaStatusBanner';
 import { SafetyCloudSyncControls } from '@/widgets/storage/SafetyCloudSyncControls';
 
 export function SafetyOfficerWorkspace() {
@@ -226,9 +227,9 @@ export function SafetyOfficerWorkspace() {
   const showInitialLoading = !storageHydrated && projects.length === 0;
 
   return (
-    <div className="min-h-dvh h-dvh flex flex-col bg-slate-50 overflow-hidden">
+    <div className="min-h-dvh flex flex-col bg-[#F7F6F2] text-neutral-900">
       {/* Safety Officer Portal Header */}
-      <header className="relative z-30 shrink-0 bg-white border-b border-slate-200 px-3 sm:px-5 py-2.5 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 shadow-2xs print:hidden">
+      <header className="sticky top-0 z-30 shrink-0 bg-[#F2F0EA] border-b border-stone-300 px-3 sm:px-5 py-2.5 flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5 print:hidden">
         <div className="flex items-center gap-2.5 min-w-0 w-full sm:w-auto sm:flex-1">
           <div className="w-9 h-9 rounded-xl bg-emerald-700 text-white flex items-center justify-center shrink-0 shadow-xs">
             <ShieldCheck className="w-5 h-5" />
@@ -249,7 +250,7 @@ export function SafetyOfficerWorkspace() {
                   aria-label="Select Safety Project"
                   value={activeRecord?.id ?? ''}
                   onChange={(e) => setActiveProjectId(e.target.value)}
-                  className="w-full sm:w-auto max-w-full sm:max-w-sm h-8 sm:h-7 rounded-md border border-slate-300 bg-slate-50 px-2 text-xs font-bold text-slate-900 focus:border-emerald-600 focus:outline-none cursor-pointer truncate"
+                  className="w-full sm:w-auto max-w-full sm:max-w-sm min-h-10 sm:min-h-8 rounded-none border border-stone-400 bg-[#F7F6F2] px-2.5 text-xs font-bold text-neutral-950 focus:border-neutral-950 focus:outline-none cursor-pointer truncate"
                 >
                   {projects.map((p) => {
                     const label =
@@ -299,7 +300,7 @@ export function SafetyOfficerWorkspace() {
 
           <SafetyCloudSyncControls />
 
-          <div className="hidden xl:block">
+          <div className="hidden md:block">
             <R2StorageHeaderPill showAlways readOnly />
           </div>
 
@@ -389,6 +390,9 @@ export function SafetyOfficerWorkspace() {
       )}
 
       {/* Alerts / Error Banner */}
+      <div className="shrink-0 print:hidden">
+        <R2StorageAlertBanner />
+      </div>
       {lastError && !conflictProject && (
         <div className="shrink-0 bg-rose-50 border-b border-rose-200 px-4 py-2 text-xs font-medium text-rose-800 flex items-center justify-between gap-2 print:hidden">
           <span>{lastError}</span>
@@ -475,7 +479,7 @@ export function SafetyOfficerWorkspace() {
       )}
 
       {/* Workspace Body */}
-      <main className="flex-1 overflow-hidden">
+      <main className="flex-1 min-w-0">
         {showInitialLoading ? (
           <div className="h-full flex items-center justify-center p-6">
             <div className="rounded-xl border border-slate-200 bg-white px-6 py-5 text-center space-y-2 shadow-2xs">
@@ -520,6 +524,7 @@ export function SafetyOfficerWorkspace() {
           />
         )}
       </main>
+      <PwaStatusBanner hasBottomNav={false} />
     </div>
   );
 }

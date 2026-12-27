@@ -999,9 +999,9 @@ export function VerticalMastStatusView() {
                 })}
               </div>
 
-              <div className="hidden md:block overflow-x-auto max-h-[540px] overflow-y-auto">
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-xs">
-                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-200 sticky top-0 z-10">
+                  <thead className="bg-slate-50 text-slate-600 border-b border-slate-200">
                     <tr>
                       <th className="text-left px-3 py-2 font-semibold">Section</th>
                       <th className="text-left px-3 py-2 font-semibold">Elevation</th>
@@ -1225,7 +1225,7 @@ export function VerticalMastStatusView() {
                 />
               </div>
             </div>
-            <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
+            <div className="shrink-0 px-4 py-3 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setEditingSectionId(null)}
@@ -1247,9 +1247,9 @@ export function VerticalMastStatusView() {
 
       {/* Edit Guy Layer Modal */}
       {editingLayer && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 shadow-2xl w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">
                   Edit Guy Layer {editingLayer.id} (+{editingLayer.elevationM} m ·{' '}
@@ -1268,7 +1268,7 @@ export function VerticalMastStatusView() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-4 space-y-3 text-xs">
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
@@ -1312,7 +1312,7 @@ export function VerticalMastStatusView() {
                 />
               </div>
             </div>
-            <div className="px-4 py-3 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
+            <div className="shrink-0 px-4 py-3 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setEditingLayerId(null)}

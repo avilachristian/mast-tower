@@ -345,7 +345,7 @@ export function CivilWorksPayrollPanel({
         </div>
 
         {/* 7-day quick strip */}
-        <div className="grid grid-cols-7 gap-1">
+        <div className="grid grid-cols-4 sm:grid-cols-7 gap-1">
           {weekStripDates.map((d) => {
             const count = attendanceMap.get(d)?.size ?? 0;
             const selected = d === attendanceDate;
@@ -638,7 +638,66 @@ export function CivilWorksPayrollPanel({
             No Civil Works attendance ticked inside this {periodType} period.
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-slate-200">
+          <>
+          <div className="md:hidden divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+            {displayedRows.map((row) => (
+              <div key={row.memberId} className="p-3 space-y-2 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-slate-900">{row.name}</div>
+                    <div className="text-[11px] text-slate-500">
+                      {row.position} · ₱{row.dailyRatePhp.toLocaleString()}/day
+                    </div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-800 font-bold tabular-nums">
+                    {row.daysPresent}d
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 items-center pt-1">
+                  <div>
+                    <div className="text-[10px] uppercase text-slate-500">Gross</div>
+                    <div className="font-semibold text-slate-800 tabular-nums">
+                      ₱{row.grossPayPhp.toLocaleString()}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase text-slate-500 mb-0.5">
+                      Ded. (₱)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      disabled={row.daysPresent === 0}
+                      aria-label={`Mobile deduction for ${row.name}`}
+                      value={
+                        row.daysPresent === 0
+                          ? ''
+                          : (deductionDraftsByMember[row.memberId] ?? '')
+                      }
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setDeductionDraftsByMember((prev) => ({
+                          ...prev,
+                          [row.memberId]: raw,
+                        }));
+                      }}
+                      placeholder="0"
+                      className="w-full h-9 rounded-md border border-slate-300 bg-white px-2 text-right text-xs font-semibold text-slate-900 focus:border-sky-500 focus:outline-none tabular-nums disabled:bg-slate-100 disabled:text-slate-400"
+                    />
+                  </div>
+                  <div className="text-right">
+                    <div className="text-[10px] uppercase text-slate-500">Net Pay</div>
+                    <div className="font-extrabold text-emerald-700 text-sm tabular-nums">
+                      ₱{(row.netPayPhp ?? row.grossPayPhp).toLocaleString()}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto rounded-lg border border-slate-200">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-[11px] text-slate-600">
                 <tr>
@@ -709,10 +768,11 @@ export function CivilWorksPayrollPanel({
               </tbody>
             </table>
           </div>
+          </>
         )}
 
         {/* Action Buttons */}
-        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 pt-1">
           <button
             type="button"
             onClick={() => void handleCopyPlainText(buildDraftSnapshot('generated'))}

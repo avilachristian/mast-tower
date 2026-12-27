@@ -492,11 +492,11 @@ export function UnifiedMaterialsBoard({
               <span>Add Foundation Row</span>
             </button>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-nowrap overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => setSelectedFoundation('__all__')}
-              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
+              className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
                 selectedFoundation === '__all__'
                   ? 'bg-slate-900 border-slate-900 text-white shadow-2xs'
                   : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
@@ -535,7 +535,7 @@ export function UnifiedMaterialsBoard({
                   key={f.id}
                   type="button"
                   onClick={() => setSelectedFoundation(f.id)}
-                  className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
+                  className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
                     isSelected
                       ? 'bg-sky-600 border-sky-600 text-white shadow-2xs'
                       : stat
@@ -558,7 +558,7 @@ export function UnifiedMaterialsBoard({
             <button
               type="button"
               onClick={() => setSelectedFoundation('__general__')}
-              className={`inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
+              className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
                 selectedFoundation === '__general__'
                   ? 'bg-sky-600 border-sky-600 text-white shadow-2xs'
                   : foundationStatsMap.has('')

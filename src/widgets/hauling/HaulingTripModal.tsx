@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AlertTriangle, Plus, Scale, Trash2, Truck, X } from 'lucide-react';
 import {
   computeHaulerCreditLedgers,
@@ -303,7 +304,7 @@ export function HaulingTripModal({
     onClose();
   };
 
-  return (
+  const modalContent = (
     <div
       role="dialog"
       aria-modal="true"
@@ -700,7 +701,7 @@ export function HaulingTripModal({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+          <div className="flex items-center justify-end gap-2 pt-2 pb-[calc(0.25rem+env(safe-area-inset-bottom))] sm:pb-0 border-t border-slate-100">
             <button
               type="button"
               onClick={onClose}
@@ -720,5 +721,9 @@ export function HaulingTripModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined'
+    ? createPortal(modalContent, document.body)
+    : modalContent;
 }
 

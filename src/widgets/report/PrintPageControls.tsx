@@ -222,7 +222,7 @@ export function PrintModalHeader({
   );
 
   return (
-    <div className="sticky top-0 z-20 px-4 py-3 sm:px-5 sm:py-3.5 bg-slate-100/95 backdrop-blur-sm border-b border-slate-200 text-slate-900 shrink-0 no-print print:hidden">
+    <div className="sticky top-0 z-20 px-3.5 py-2.5 sm:px-5 sm:py-3.5 max-h-[42dvh] sm:max-h-none overflow-y-auto bg-slate-100/95 backdrop-blur-sm border-b border-slate-200 text-slate-900 shrink-0 no-print print:hidden">
       {/* Row 1: Title/Switcher on Left, Desktop Actions + Pinned Top-Right Close Button on Right */}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">

@@ -695,7 +695,7 @@ export function SiteSurveyReportEditor({
                           })
                         }
                         placeholder="Assessment category (e.g. Water Source / Power Availability)"
-                        className="flex-1 min-w-[200px] h-8 px-2.5 rounded-md border border-slate-300 bg-white font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none"
+                        className="flex-1 min-w-0 h-8 px-2.5 rounded-md border border-slate-300 bg-white font-semibold text-slate-900 focus:border-indigo-500 focus:outline-none"
                       />
                       <select
                         aria-label={`Condition rating for ${item.category || `Item ${idx + 1}`}`}
@@ -1189,7 +1189,7 @@ export function SiteSurveyReportEditor({
                           </select>
                         </label>
                       </div>
-                      <div className="md:col-span-2">
+                      <div className="md:col-span-3">
                         <label className="block">
                           <span className="block text-[10.5px] font-semibold text-slate-600 mb-1">
                             Responsible Party
@@ -1207,7 +1207,7 @@ export function SiteSurveyReportEditor({
                           />
                         </label>
                       </div>
-                      <div className="md:col-span-2">
+                      <div className="md:col-span-3">
                         <label className="block">
                           <span className="block text-[10.5px] font-semibold text-slate-600 mb-1">
                             Target Timeline
@@ -1225,6 +1225,7 @@ export function SiteSurveyReportEditor({
                           />
                         </label>
                       </div>
+                      <div className="md:col-span-10" hidden />
                       <div className="md:col-span-1 flex md:justify-end md:pt-5">
                         <button
                           type="button"
@@ -1340,7 +1341,7 @@ export function SiteSurveyReportEditor({
                         patchReport({ siteSketchCaption: e.target.value })
                       }
                       placeholder="Caption for site sketch / map..."
-                      className="flex-1 min-w-[220px] h-8 px-2.5 rounded-md border border-slate-300 bg-white text-slate-900"
+                      className="flex-1 min-w-0 h-8 px-2.5 rounded-md border border-slate-300 bg-white text-slate-900"
                     />
                     <label className="px-3 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer">
                       Replace Image

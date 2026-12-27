@@ -266,7 +266,7 @@ export function ProjectReportDetailsPanel({
                       value={logo?.caption ?? ''}
                       disabled={!logo?.dataUrl}
                       onChange={(e) => handleUpdateLogoCaption(slot, e.target.value)}
-                      className="flex-1 h-9 sm:h-7 px-2 text-xs sm:text-[11px] border border-slate-200 rounded bg-white disabled:bg-slate-100 disabled:text-slate-400"
+                      className="flex-1 min-w-0 h-9 sm:h-7 px-2 text-xs sm:text-[11px] border border-slate-200 rounded bg-white disabled:bg-slate-100 disabled:text-slate-400"
                     />
                     {logo?.dataUrl && (
                       <label className="h-9 sm:h-7 px-3 sm:px-2 rounded border border-slate-300 bg-white hover:bg-slate-100 text-xs sm:text-[10px] font-semibold text-slate-700 inline-flex items-center cursor-pointer">
@@ -619,7 +619,7 @@ export function ProjectReportDetailsPanel({
                 Auto-fills site coordinates, tower details, and Sub-Contractor / GEDI / PGPC representative signoffs across Client DSR, Foundation Pour Card, and Rebar Work Control reports.
               </p>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
               <label className="block">
                 <span className="block text-[11px] font-semibold text-slate-600 mb-1">
                   Region

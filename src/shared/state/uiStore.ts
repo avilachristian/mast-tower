@@ -41,36 +41,9 @@ export type LidarSelectionTarget = {
 export type PrintPaperSize = 'A4' | 'A3' | 'letter' | 'legal';
 export type PrintOrientation = 'portrait' | 'landscape';
 export type MastVerticalScale = 1 | 1.5 | 2 | 3;
-export type AdminUiStyle = 'classic' | 'swiss';
 
-export const ADMIN_UI_STYLE_STORAGE_KEY = 'mast2-admin-ui-style-v1';
 export const PAYROLL_SHOW_SIGNATURE_STORAGE_KEY = 'mast2-payroll-show-signature-v1';
 export const PAYROLL_SHOW_STATUS_STORAGE_KEY = 'mast2-payroll-show-status-v1';
-
-export function readSavedAdminUiStyle(
-  storage?: Pick<Storage, 'getItem'> | null
-): AdminUiStyle {
-  if (!storage) return 'classic';
-  try {
-    return storage.getItem(ADMIN_UI_STYLE_STORAGE_KEY) === 'swiss'
-      ? 'swiss'
-      : 'classic';
-  } catch {
-    return 'classic';
-  }
-}
-
-export function persistAdminUiStyle(
-  style: AdminUiStyle,
-  storage?: Pick<Storage, 'setItem'> | null
-): void {
-  if (!storage) return;
-  try {
-    storage.setItem(ADMIN_UI_STYLE_STORAGE_KEY, style);
-  } catch {
-    // Ignore storage quota or private-mode errors
-  }
-}
 
 function readSavedBooleanPref(
   key: string,
@@ -179,7 +152,6 @@ interface UiState {
   printOrientation: PrintOrientation;
   mastOrderViolation: VerticalMastOrderViolation | null;
   foundationOrderViolation: FoundationChecklistViolation | null;
-  adminUiStyle: AdminUiStyle;
   payrollShowSignature: boolean;
   payrollShowStatus: boolean;
 
@@ -209,7 +181,6 @@ interface UiState {
   setFoundationOrderViolation: (
     violation: FoundationChecklistViolation | null
   ) => void;
-  setAdminUiStyle: (style: AdminUiStyle) => void;
   setPayrollShowSignature: (show: boolean) => void;
   setPayrollShowStatus: (show: boolean) => void;
 }
@@ -239,9 +210,6 @@ export const useUiStore = create<UiState>((set) => ({
   printOrientation: 'portrait',
   mastOrderViolation: null,
   foundationOrderViolation: null,
-  adminUiStyle: readSavedAdminUiStyle(
-    typeof window !== 'undefined' ? window.localStorage : null
-  ),
   payrollShowSignature: readSavedPayrollShowSignature(
     typeof window !== 'undefined' ? window.localStorage : null
   ),
@@ -335,13 +303,6 @@ export const useUiStore = create<UiState>((set) => ({
   setMastOrderViolation: (mastOrderViolation) => set({ mastOrderViolation }),
   setFoundationOrderViolation: (foundationOrderViolation) =>
     set({ foundationOrderViolation }),
-  setAdminUiStyle: (adminUiStyle) => {
-    persistAdminUiStyle(
-      adminUiStyle,
-      typeof window !== 'undefined' ? window.localStorage : null
-    );
-    set({ adminUiStyle });
-  },
   setPayrollShowSignature: (payrollShowSignature) => {
     persistPayrollShowSignature(
       payrollShowSignature,

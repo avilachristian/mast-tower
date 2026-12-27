@@ -115,7 +115,7 @@ export function App() {
   const authStatus = useAuthStore((s) => s.status);
   const checkSession = useAuthStore((s) => s.checkSession);
   const projectBrowserOpen = useUiStore((s) => s.projectBrowserOpen);
-  const adminUiStyle = useUiStore((s) => s.adminUiStyle);
+  const activeProjectType = useProjectStore((s) => s.project.projectType);
 
   useEffect(() => {
     if (route.kind !== 'admin') return;
@@ -127,7 +127,7 @@ export function App() {
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const rootEl = document.documentElement;
-    if (route.kind === 'admin' && adminUiStyle === 'swiss') {
+    if (route.kind === 'admin') {
       rootEl.dataset.adminStyle = 'swiss';
     } else {
       delete rootEl.dataset.adminStyle;
@@ -135,7 +135,7 @@ export function App() {
     return () => {
       delete rootEl.dataset.adminStyle;
     };
-  }, [route.kind, adminUiStyle]);
+  }, [route.kind]);
 
   useEffect(() => {
     useFeedbackStore.getState().clearAllFeedback();
@@ -144,7 +144,10 @@ export function App() {
   const showAdminBottomNav =
     route.kind === 'admin' &&
     authStatus === 'authenticated' &&
-    !projectBrowserOpen;
+    user?.role === 'super_admin' &&
+    !projectBrowserOpen &&
+    activeProjectType !== 'safety_officer' &&
+    activeProjectType !== 'site_survey';
 
   return (
     <AppErrorBoundary>

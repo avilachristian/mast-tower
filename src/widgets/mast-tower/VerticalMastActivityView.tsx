@@ -459,7 +459,7 @@ export function VerticalMastActivityView() {
 
             {/* ZT-120-01 Reference Specs + Inspection Shortcut */}
             <div className="bg-white rounded-xl border border-slate-200 p-4 space-y-3 text-xs">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="font-bold text-slate-900">
                   {VERTICAL_MAST_DESIGN_SPECS.drawingNo} Erection Standards
                 </h4>
