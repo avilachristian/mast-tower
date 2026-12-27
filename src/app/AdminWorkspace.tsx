@@ -3,29 +3,24 @@ import { createPortal } from 'react-dom';
 import { useShallow } from 'zustand/react/shallow';
 import {
   AlertTriangle,
+  ArrowLeft,
   BarChart3,
   Building2,
-  CalendarRange,
   Camera,
-  ChevronDown,
   ClipboardCheck,
   ClipboardList,
-  Download,
-  ExternalLink,
-  FileCheck2,
   FileText,
   FolderKanban,
-  Globe,
   Layers,
-  Loader2,
-  LogOut,
-  Menu,
-  Package,
+  MoreHorizontal,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Printer,
+  RadioTower,
   RefreshCw,
-  RotateCcw,
   Search,
+  Settings,
   Truck,
-  Upload,
   Users,
   X,
 } from 'lucide-react';
@@ -63,19 +58,22 @@ import {
   useCloudSyncStore,
 } from '@/shared/storage/cloudSync';
 import { PwaStatusBanner } from '@/widgets/pwa/PwaStatusBanner';
-import {
-  CloudSyncControls,
-  CloudSyncPanel,
-} from '@/widgets/storage/CloudSyncControls';
-import {
-  R2StorageAlertBanner,
-  R2StorageHeaderPill,
-} from '@/widgets/storage/R2StorageStatusBadge';
+import { R2StorageAlertBanner } from '@/widgets/storage/R2StorageStatusBadge';
 import type { PayrollSheetData } from '@/widgets/manpower/PayrollPrintModal';
 
 const ProjectLauncherView = lazy(() =>
   import('@/widgets/projects/ProjectLauncherView').then((m) => ({
     default: m.ProjectLauncherView,
+  }))
+);
+const ReportsHubPanel = lazy(() =>
+  import('@/widgets/reports/ReportsHubPanel').then((m) => ({
+    default: m.ReportsHubPanel,
+  }))
+);
+const WorkspaceSettingsPanel = lazy(() =>
+  import('@/widgets/settings/WorkspaceSettingsPanel').then((m) => ({
+    default: m.WorkspaceSettingsPanel,
   }))
 );
 const VerticalMastStatusView = lazy(() =>
@@ -268,7 +266,6 @@ export function AdminWorkspace() {
     project,
     selectedFoundationId,
     selectFoundation,
-    switchProject,
     setProjectPhase,
     updateReportDetails,
     updateSafetyData,
@@ -283,7 +280,6 @@ export function AdminWorkspace() {
       project: s.project,
       selectedFoundationId: s.selectedFoundationId,
       selectFoundation: s.selectFoundation,
-      switchProject: s.switchProject,
       setProjectPhase: s.setProjectPhase,
       updateReportDetails: s.updateReportDetails,
       updateSafetyData: s.updateSafetyData,
@@ -298,6 +294,7 @@ export function AdminWorkspace() {
   const offlineCached = useAuthStore((s) => s.offlineCached);
   const browserOnline = usePwaStore((s) => s.isOnline);
   const logout = useAuthStore((s) => s.logout);
+  const isCloudSyncing = useCloudSyncStore((s) => s.isSyncing);
   const storedConflictProjectId = useCloudSyncStore((s) => s.conflictProjectId);
   const conflictServerRecord = useCloudSyncStore((s) => s.conflictServerRecord);
   const [showConflictDiff, setShowConflictDiff] = useState(false);
@@ -306,9 +303,7 @@ export function AdminWorkspace() {
   const pendingDeleteCount = useCloudSyncStore((s) => s.pendingDeleteIds.length);
   const r2StatusLevel = useStorageQuotaStore((s) => s.status?.level);
   const [clientModalProjectId, setClientModalProjectId] = useState<string | null>(null);
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [reportsMenuOpen, setReportsMenuOpen] = useState(false);
-  const reportsMenuRef = useRef<HTMLDivElement>(null);
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [openingClientView, setOpeningClientView] = useState(false);
   const activeRecord = useMemo(
     () => projects.find((p) => p.id === activeProjectId),
@@ -422,12 +417,12 @@ export function AdminWorkspace() {
     activeAppTab,
     setActiveAppTab,
     projectStatusSubTab,
-    setProjectStatusSubTab,
-    setActiveCloseoutDoc,
     clientCloseoutPrintTarget,
     setClientCloseoutPrintTarget,
     projectBrowserOpen,
     setProjectBrowserOpen,
+    sidebarCollapsed,
+    setSidebarCollapsed,
     reportOpen,
     setReportOpen,
     inspectionReportOpen,
@@ -457,12 +452,12 @@ export function AdminWorkspace() {
       activeAppTab: s.activeAppTab,
       setActiveAppTab: s.setActiveAppTab,
       projectStatusSubTab: s.projectStatusSubTab,
-      setProjectStatusSubTab: s.setProjectStatusSubTab,
-      setActiveCloseoutDoc: s.setActiveCloseoutDoc,
       clientCloseoutPrintTarget: s.clientCloseoutPrintTarget,
       setClientCloseoutPrintTarget: s.setClientCloseoutPrintTarget,
       projectBrowserOpen: s.projectBrowserOpen,
       setProjectBrowserOpen: s.setProjectBrowserOpen,
+      sidebarCollapsed: s.sidebarCollapsed,
+      setSidebarCollapsed: s.setSidebarCollapsed,
       reportOpen: s.reportOpen,
       setReportOpen: s.setReportOpen,
       inspectionReportOpen: s.inspectionReportOpen,
@@ -694,39 +689,18 @@ export function AdminWorkspace() {
   };
 
   useEffect(() => {
-    if (!mobileMenuOpen) return;
+    if (!mobileMoreOpen) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileMenuOpen(false);
+      if (e.key === 'Escape') setMobileMoreOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [mobileMenuOpen]);
-
-  useEffect(() => {
-    if (!reportsMenuOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setReportsMenuOpen(false);
-    };
-    const onMouseDown = (e: MouseEvent) => {
-      if (
-        reportsMenuRef.current &&
-        !reportsMenuRef.current.contains(e.target as Node)
-      ) {
-        setReportsMenuOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('mousedown', onMouseDown);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('mousedown', onMouseDown);
-    };
-  }, [reportsMenuOpen]);
+  }, [mobileMoreOpen]);
 
   const isOffline = offlineCached || !browserOnline;
   const mobileMenuDotTone =
@@ -740,6 +714,36 @@ export function AdminWorkspace() {
         : updateAvailable
           ? 'bg-emerald-500'
           : null;
+
+  const syncStatusChip = conflictProjectId
+    ? {
+        label: 'Conflict',
+        dotClass: 'bg-rose-500',
+        pillClass: 'border-rose-300 bg-rose-50 text-rose-800 hover:border-rose-500',
+      }
+    : isCloudSyncing
+      ? {
+          label: 'Syncing...',
+          dotClass: 'bg-sky-500 animate-pulse',
+          pillClass: 'border-sky-300 bg-sky-50 text-sky-800 hover:border-sky-500',
+        }
+      : isOffline
+        ? {
+            label: 'Offline',
+            dotClass: 'bg-amber-500',
+            pillClass: 'border-amber-300 bg-amber-50 text-amber-800 hover:border-amber-500',
+          }
+        : hasUnsyncedProjects || pendingDeleteCount > 0
+          ? {
+              label: 'Unsynced',
+              dotClass: 'bg-amber-500',
+              pillClass: 'border-amber-300 bg-amber-50 text-amber-800 hover:border-amber-500',
+            }
+          : {
+              label: 'Synced',
+              dotClass: 'bg-emerald-500',
+              pillClass: 'border-stone-400 bg-white text-neutral-800 hover:border-neutral-950',
+            };
 
   const handleOpenReport = () => {
     if (activeAppTab === 'project_status') {
@@ -791,9 +795,16 @@ export function AdminWorkspace() {
       await syncPendingChangesForClientPreview(activeProjectId);
     } finally {
       setOpeningClientView(false);
-      setMobileMenuOpen(false);
+      setMobileMoreOpen(false);
     }
     navigateTo('/');
+  };
+
+  const handleCloseProjectBrowser = () => {
+    if (activeAppTab === 'settings') {
+      setActiveAppTab('activity');
+    }
+    setProjectBrowserOpen(false);
   };
 
   const projectDisplayName =
@@ -812,7 +823,7 @@ export function AdminWorkspace() {
     setMaterialsReportOpen(false);
   };
 
-  const workspaceTabs = useMemo(
+  const progressTabs = useMemo(
     () => [
       {
         id: 'project_status' as const,
@@ -884,15 +895,6 @@ export function AdminWorkspace() {
         Icon: Users,
         badge: manpowerRoster.length > 0 ? activeManpowerCount : undefined,
       },
-      {
-        id: 'project_details' as const,
-        num: '07',
-        label: 'Project Details',
-        mobileShortLabel: 'Details',
-        mobileTitle: 'Project Details',
-        Icon: Building2,
-        badge: undefined as number | undefined,
-      },
     ],
     [
       isVerticalMast,
@@ -903,6 +905,13 @@ export function AdminWorkspace() {
       activeManpowerCount,
     ]
   );
+
+  const isMobileMoreActive =
+    activeAppTab === 'inspection' ||
+    activeAppTab === 'hauling_inventory' ||
+    activeAppTab === 'manpower' ||
+    activeAppTab === 'project_details' ||
+    activeAppTab === 'settings';
 
   const alertsBanner = (
     <div className="print:hidden max-w-[1440px] px-3 sm:px-6 pt-2.5 w-full mx-auto space-y-2 empty:hidden">
@@ -950,14 +959,46 @@ export function AdminWorkspace() {
   const mainContentElement = (
     <main
       className={`flex-1 min-w-0 w-full max-w-[1440px] mx-auto ${
-        !projectBrowserOpen && !isStandaloneProject
+        !projectBrowserOpen
           ? 'pb-[calc(4.75rem+env(safe-area-inset-bottom))] md:pb-6'
           : 'pb-6'
       } ${anyPrintModalOpen ? 'print:hidden' : ''}`}
     >
       <Suspense fallback={<WorkspaceTabFallback />}>
         {projectBrowserOpen ? (
-          <ProjectLauncherView onClose={() => setProjectBrowserOpen(false)} />
+          <ProjectLauncherView onClose={handleCloseProjectBrowser} />
+        ) : activeAppTab === 'settings' ? (
+          <WorkspaceSettingsPanel
+            isStandaloneProject={isStandaloneProject}
+            projectDisplayName={projectDisplayName}
+            clientEnabled={Boolean(activeRecord?.clientSettings?.enabled)}
+            onOpenClientShare={
+              !isStandaloneProject
+                ? () => setClientModalProjectId(activeProjectId)
+                : undefined
+            }
+            onOpenClientView={
+              !isStandaloneProject ? () => void handleOpenClientView() : undefined
+            }
+            openingClientView={openingClientView}
+            conflictProjectId={conflictProjectId}
+            fetchingConflictServer={fetchingConflictServer}
+            onOpenConflictDiff={() => void handleOpenConflictDiff()}
+            onOpenProjectDetails={
+              !isStandaloneProject
+                ? () => setActiveAppTab('project_details')
+                : undefined
+            }
+            onExportJson={handleExportJson}
+            onImportJsonClick={() => fileInputRef.current?.click()}
+            onResetAll={() => void handleResetAll()}
+            authUsername={authUser?.username ?? 'Admin'}
+            onSignOut={() => void logout()}
+            updateAvailable={updateAvailable}
+            isUpdating={isUpdating}
+            onApplyUpdate={() => void applyUpdate()}
+            isOffline={isOffline}
+          />
         ) : isSafetyProject ? (
           <SafetyOfficerReportsView
             key={activeProjectId}
@@ -975,6 +1016,8 @@ export function AdminWorkspace() {
             onUpdateSiteSurveyData={updateSiteSurveyData}
             onUpdateReportDetails={updateReportDetails}
           />
+        ) : activeAppTab === 'reports' ? (
+          <ReportsHubPanel key={activeProjectId} />
         ) : activeAppTab === 'project_status' ? (
           isLidarProject ? (
             <LidarStatusView key={activeProjectId} />
@@ -1041,83 +1084,77 @@ export function AdminWorkspace() {
         className="hidden"
       />
 
-      {/* Unified Swiss Top Header + Horizontal Navigation (Mobile, Tablet & Laptop/Desktop) */}
+      {/* Minimal Swiss Top Bar */}
       <header className="print:hidden sticky top-0 z-30 bg-[#F2F0EA] text-neutral-900 border-b border-stone-300">
-        <div className="max-w-[1440px] mx-auto px-3 sm:px-5 min-h-14 py-1.5 flex items-center justify-between gap-2">
+        <div className="w-full px-3 sm:px-4 min-h-13 py-1.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 flex-1 min-w-0">
-            <button
-              type="button"
-              onClick={() => setProjectBrowserOpen(!projectBrowserOpen)}
-              title="Open Project Browser & Launcher"
-              aria-label="Open Project Browser & Launcher"
-              className={`inline-flex items-center justify-center gap-1.5 min-h-10 sm:min-h-9 px-2.5 py-1.5 text-[11px] font-mono uppercase tracking-wider cursor-pointer shrink-0 transition-colors ${
-                projectBrowserOpen
-                  ? 'bg-neutral-950 text-white font-bold'
-                  : 'bg-neutral-950 hover:bg-neutral-800 text-white'
-              }`}
-            >
-              <FolderKanban className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">Projects</span>
-              <span className="px-1 bg-white/20 text-[10px] font-bold">
-                {projects.length}
-              </span>
-            </button>
-
-            {projects.length > 1 && !projectBrowserOpen ? (
-              <select
-                aria-label="Switch Active Project"
-                value={activeProjectId}
-                onChange={(e) => switchProject(e.target.value)}
-                className="flex-1 min-w-0 max-w-full sm:max-w-[300px] lg:max-w-[340px] min-h-10 sm:min-h-9 truncate border border-stone-400 bg-[#F7F6F2] px-2.5 py-1.5 text-xs sm:text-sm font-bold text-neutral-950 focus:border-neutral-950 focus:outline-none cursor-pointer"
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.state.reportDetails?.projectName?.trim() || p.state.projectName}
-                  </option>
-                ))}
-              </select>
+            {projectBrowserOpen ? (
+              <>
+                <span className="inline-flex items-center justify-center w-8 h-8 bg-neutral-950 text-white shrink-0">
+                  <FolderKanban className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <h1 className="text-xs sm:text-sm font-bold tracking-tight text-neutral-950 truncate">
+                    Project Browser
+                  </h1>
+                </div>
+                <span className="px-1.5 py-0.5 border border-stone-300 bg-white text-[10px] font-mono font-bold text-neutral-700 shrink-0 tabular-nums">
+                  {projects.length}
+                </span>
+              </>
             ) : (
-              <h1 className="text-xs sm:text-sm font-bold tracking-tight text-neutral-950 truncate">
-                {projectDisplayName}
-              </h1>
-            )}
+              <>
+                <button
+                  type="button"
+                  onClick={() => setProjectBrowserOpen(true)}
+                  title="Back to Project Browser"
+                  aria-label="Back to Project Browser"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-9 px-2.5 py-1.5 bg-neutral-950 hover:bg-neutral-800 text-white text-[11px] font-mono uppercase tracking-wider cursor-pointer shrink-0 transition-colors"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                  <span>Projects</span>
+                </button>
 
-            {!projectBrowserOpen && (
-              isSiteSurveyProject ? (
-                <span className="hidden xl:inline-flex items-center px-2 py-1 border border-indigo-300 bg-indigo-50 text-[10px] font-mono font-bold uppercase text-indigo-800 shrink-0">
-                  Site Survey
-                </span>
-              ) : isLidarProject && lidarMetrics ? (
-                <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 border border-cyan-300 bg-cyan-50 text-[10px] font-mono text-cyan-900 shrink-0 tabular-nums">
-                  <span className="font-bold">PV LiDAR</span>
-                  <span className="text-cyan-400">·</span>
-                  <span>
-                    Footings: <strong>{lidarMetrics.completedFootings}/{lidarMetrics.totalFootings}</strong>
+                <h1 className="text-xs sm:text-sm font-bold tracking-tight text-neutral-950 truncate min-w-0">
+                  {projectDisplayName}
+                </h1>
+
+                {isSiteSurveyProject ? (
+                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 border border-indigo-300 bg-indigo-50 text-[10px] font-mono font-bold uppercase text-indigo-800 shrink-0">
+                    Site Survey
                   </span>
-                  <span className="text-cyan-400">·</span>
-                  <span>
-                    Sys: <strong>{lidarMetrics.commissionedSubsystems}/{lidarMetrics.totalSubsystems}</strong>
+                ) : isLidarProject && lidarMetrics ? (
+                  <span className="hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 border border-cyan-300 bg-cyan-50 text-[10px] font-mono text-cyan-900 shrink-0 tabular-nums">
+                    <span className="font-bold">PV LiDAR</span>
+                    <span className="text-cyan-400">·</span>
+                    <span>
+                      Pads {lidarMetrics.completedFootings}/{lidarMetrics.totalFootings}
+                    </span>
+                    <span className="text-cyan-400">·</span>
+                    <span>
+                      Sys {lidarMetrics.commissionedSubsystems}/{lidarMetrics.totalSubsystems}
+                    </span>
                   </span>
-                </span>
-              ) : isSafetyProject ? (
-                <span className="hidden xl:inline-flex items-center px-2 py-1 border border-emerald-300 bg-emerald-50 text-[10px] font-mono font-bold uppercase text-emerald-800 shrink-0">
-                  Safety / OSH
-                </span>
-              ) : (
-                <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 border border-stone-300 bg-[#F7F6F2] text-[10px] font-mono text-neutral-700 shrink-0 tabular-nums">
-                  <span className={!isVerticalMast ? 'font-bold text-neutral-950' : ''}>
-                    Found: {completedCount}/{project.foundations.length}
+                ) : isSafetyProject ? (
+                  <span className="hidden sm:inline-flex items-center px-2 py-0.5 border border-emerald-300 bg-emerald-50 text-[10px] font-mono font-bold uppercase text-emerald-800 shrink-0">
+                    Safety / OSH
                   </span>
-                  <span className="text-stone-400">·</span>
-                  <span className={isVerticalMast ? 'font-bold text-neutral-950' : ''}>
-                    Mast: {verticalMastMetrics ? `${verticalMastMetrics.erectedSections}/${verticalMastMetrics.totalSections}` : '0/41'} Sec
+                ) : (
+                  <span className="hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 border border-stone-300 bg-white text-[10px] font-mono text-neutral-700 shrink-0 tabular-nums">
+                    <span className={!isVerticalMast ? 'font-bold text-neutral-950' : ''}>
+                      Found {completedCount}/{project.foundations.length}
+                    </span>
+                    <span className="text-stone-400">·</span>
+                    <span className={isVerticalMast ? 'font-bold text-neutral-950' : ''}>
+                      Mast {verticalMastMetrics ? `${verticalMastMetrics.erectedSections}/${verticalMastMetrics.totalSections}` : '0/41'}
+                    </span>
                   </span>
-                </span>
-              )
+                )}
+              </>
             )}
           </div>
 
-          {/* Right Action Cluster (Clean & Uncluttered across Mobile, Tablet & Desktop) */}
+          {/* Minimal Right Status & Quick Actions */}
           <div className="flex items-center gap-1.5 shrink-0">
             {updateAvailable && (
               <button
@@ -1125,320 +1162,52 @@ export function AdminWorkspace() {
                 onClick={() => void applyUpdate()}
                 disabled={isUpdating}
                 title="Update to newest app version"
-                className="hidden sm:inline-flex items-center justify-center gap-1 min-h-9 px-2.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-mono uppercase tracking-wider cursor-pointer disabled:opacity-70"
+                className="inline-flex items-center justify-center gap-1 min-h-9 px-2.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-mono uppercase tracking-wider cursor-pointer disabled:opacity-70"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isUpdating ? 'animate-spin' : ''}`} />
-                <span>{isUpdating ? 'Updating...' : 'Update'}</span>
+                <span className="hidden sm:inline">
+                  {isUpdating ? 'Updating...' : 'Update'}
+                </span>
               </button>
             )}
 
             {!projectBrowserOpen && !isStandaloneProject && (
-              <div ref={reportsMenuRef} className="hidden md:inline-flex relative items-center">
-                <button
-                  type="button"
-                  onClick={handleOpenReport}
-                  title="Open Report Preview for current tab"
-                  aria-label="Open Report Preview"
-                  className="inline-flex items-center justify-center gap-1.5 min-h-9 px-2.5 py-1.5 bg-neutral-950 hover:bg-neutral-800 text-white text-[11px] font-mono uppercase tracking-wider cursor-pointer whitespace-nowrap"
-                >
-                  <FileText className="w-3.5 h-3.5 shrink-0" />
-                  <span>Report</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setReportsMenuOpen((v) => !v)}
-                  aria-expanded={reportsMenuOpen}
-                  aria-haspopup="menu"
-                  aria-label="Print Reports menu"
-                  title="All Print Reports"
-                  className="inline-flex items-center justify-center min-h-9 px-1.5 py-1.5 bg-neutral-950 hover:bg-neutral-800 border-l border-stone-700 text-white text-[11px] cursor-pointer"
-                >
-                  <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-                </button>
-
-                {reportsMenuOpen && (
-                  <div
-                    role="menu"
-                    aria-label="Print Reports"
-                    className="absolute right-0 top-full mt-1.5 w-64 border border-stone-300 bg-white py-1 shadow-xl z-50 text-xs"
-                  >
-                    <div className="px-3 py-1 text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-400">
-                      Print Reports
-                    </div>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setReportsMenuOpen(false);
-                        setMaterialsReportOpen(true, 'active');
-                      }}
-                      className="w-full px-3 py-1.5 text-left text-neutral-800 hover:bg-stone-100 flex items-center gap-2 font-semibold cursor-pointer"
-                    >
-                      <Package className="w-3.5 h-3.5 text-neutral-700 shrink-0" />
-                      <span>Materials Inventory Report</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setReportsMenuOpen(false);
-                        setOverallReportOpen(true);
-                      }}
-                      className="w-full px-3 py-1.5 text-left text-neutral-800 hover:bg-stone-100 flex items-center gap-2 cursor-pointer"
-                    >
-                      <BarChart3 className="w-3.5 h-3.5 text-neutral-600 shrink-0" />
-                      <span>Overall Project Status Report</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setReportsMenuOpen(false);
-                        setWeeklyReportPrintId('__latest__');
-                      }}
-                      className="w-full px-3 py-1.5 text-left text-neutral-800 hover:bg-stone-100 flex items-center gap-2 font-semibold cursor-pointer"
-                    >
-                      <CalendarRange className="w-3.5 h-3.5 text-neutral-700 shrink-0" />
-                      <span>Weekly Progress Report</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setReportsMenuOpen(false);
-                        setReportOpen(true);
-                      }}
-                      className="w-full px-3 py-1.5 text-left text-neutral-800 hover:bg-stone-100 flex items-center gap-2 cursor-pointer"
-                    >
-                      <Layers className="w-3.5 h-3.5 text-neutral-600 shrink-0" />
-                      <span>
-                        {isLidarProject
-                          ? 'PV LiDAR Station Activity Report'
-                          : isVerticalMast
-                            ? 'Vertical Mast Erection Report'
-                            : 'Foundation Activity Report'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setReportsMenuOpen(false);
-                        setInspectionReportOpen(true);
-                      }}
-                      className="w-full px-3 py-1.5 text-left text-neutral-800 hover:bg-stone-100 flex items-center gap-2 cursor-pointer"
-                    >
-                      <ClipboardCheck className="w-3.5 h-3.5 text-neutral-600 shrink-0" />
-                      <span>Inspection Report</span>
-                    </button>
-                    {project.dailyLogs.length > 0 && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setReportsMenuOpen(false);
-                          setDailyLogPrintId(project.dailyLogs[0].id);
-                        }}
-                        className="w-full px-3 py-1.5 text-left text-neutral-800 hover:bg-stone-100 flex items-center gap-2 cursor-pointer"
-                      >
-                        <ClipboardList className="w-3.5 h-3.5 text-neutral-600 shrink-0" />
-                        <span>Daily Construction Log</span>
-                      </button>
-                    )}
-                    <div className="my-1 border-t border-stone-200" />
-                    <div className="px-3 pt-1 pb-0.5 text-[10px] font-mono uppercase tracking-wider text-neutral-500 flex items-center justify-between gap-2">
-                      <span>Client Closeout</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setReportsMenuOpen(false);
-                          setActiveAppTab('project_status');
-                          setProjectStatusSubTab('client_closeout');
-                        }}
-                        className="text-sky-700 hover:underline font-sans font-semibold normal-case cursor-pointer"
-                      >
-                        Edit Inputs
-                      </button>
-                    </div>
-                    {(
-                      [
-                        { id: 'self_check', label: 'Self-Check Report (1.0–1.6)' },
-                        { id: 'punchlist', label: 'Punchlist Clearing Form' },
-                        { id: 'completion_report', label: 'Civil Work Completion Report' },
-                        { id: 'completion_certificate', label: 'Completion Certificate' },
-                        { id: 'pat', label: 'PAT Civil Work Form' },
-                      ] as const
-                    ).map((doc) => (
-                      <button
-                        key={doc.id}
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setReportsMenuOpen(false);
-                          setActiveCloseoutDoc(doc.id);
-                          setClientCloseoutPrintTarget(doc.id);
-                        }}
-                        className="w-full px-3 py-1.5 text-left text-neutral-800 hover:bg-stone-100 flex items-center gap-2 cursor-pointer"
-                      >
-                        <FileCheck2 className="w-3.5 h-3.5 text-neutral-600 shrink-0" />
-                        <span>{doc.label}</span>
-                      </button>
-                    ))}
-                    <div className="my-1 border-t border-stone-200" />
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setReportsMenuOpen(false);
-                        setPayrollPrintTarget({ kind: 'civil' });
-                      }}
-                      className="w-full px-3 py-1.5 text-left text-neutral-800 hover:bg-stone-100 flex items-center gap-2 cursor-pointer"
-                    >
-                      <Users className="w-3.5 h-3.5 text-neutral-600 shrink-0" />
-                      <span>Civil Works Payroll</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setReportsMenuOpen(false);
-                        setPayrollPrintTarget({ kind: 'hauler' });
-                      }}
-                      className="w-full px-3 py-1.5 text-left text-neutral-800 hover:bg-stone-100 flex items-center gap-2 cursor-pointer"
-                    >
-                      <Truck className="w-3.5 h-3.5 text-neutral-600 shrink-0" />
-                      <span>Hauler Payroll</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {!isStandaloneProject && (
               <button
                 type="button"
                 onClick={() => setGlobalSearchOpen(true)}
                 aria-label="Search project"
                 title="Search project (Ctrl+K)"
-                className="inline-flex items-center justify-center gap-1.5 min-h-10 sm:min-h-9 min-w-10 sm:min-w-0 px-2.5 py-1.5 border border-stone-400 bg-white hover:border-neutral-950 text-neutral-900 text-[11px] font-mono uppercase tracking-wider transition cursor-pointer"
+                className="md:hidden inline-flex items-center justify-center min-h-9 min-w-9 px-2 border border-stone-400 bg-white hover:border-neutral-950 text-neutral-900 cursor-pointer"
               >
-                <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                <span className="hidden lg:inline">Search</span>
+                <Search className="w-4 h-4" />
               </button>
             )}
 
             <button
               type="button"
               onClick={() => {
-                setPhotoGalleryInitialId(undefined);
-                setPhotoGalleryOpen(true);
+                if (projectBrowserOpen) {
+                  setProjectBrowserOpen(false);
+                }
+                setActiveAppTab('settings');
               }}
-              aria-label="Open photo gallery"
-              title="Project Photo Gallery"
-              className="inline-flex items-center justify-center gap-1.5 min-h-10 sm:min-h-9 min-w-10 sm:min-w-0 px-2.5 py-1.5 border border-stone-400 bg-white hover:border-neutral-950 text-neutral-900 text-[11px] font-mono uppercase tracking-wider transition cursor-pointer"
+              aria-label="Open Sync & Workspace Settings"
+              title="Open Sync & Workspace Settings"
+              className={`inline-flex items-center justify-center gap-1.5 min-h-9 px-2.5 py-1.5 border text-[11px] font-mono uppercase tracking-wider cursor-pointer transition ${
+                activeAppTab === 'settings' && !projectBrowserOpen
+                  ? 'border-neutral-950 bg-neutral-950 text-white font-bold'
+                  : syncStatusChip.pillClass
+              }`}
             >
-              <Camera className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-              <span className="hidden xl:inline">Photos</span>
-            </button>
-
-            <div className="hidden lg:inline-flex items-center gap-1.5">
-              <CloudSyncControls />
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              aria-expanded={mobileMenuOpen}
-              aria-label={mobileMenuOpen ? 'Close workspace tools drawer' : 'Open workspace tools drawer'}
-              title="Workspace Tools, Cloud Sync, Export & Account"
-              className="relative inline-flex items-center justify-center gap-1.5 min-h-10 sm:min-h-9 px-2.5 py-1.5 border border-stone-400 bg-white hover:border-neutral-950 text-neutral-900 text-[11px] font-mono uppercase tracking-wider transition cursor-pointer shrink-0"
-            >
-              {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
-              <span className="hidden sm:inline">Tools</span>
-              {mobileMenuDotTone && (
-                <span
-                  aria-hidden="true"
-                  className={`absolute top-1.5 right-1.5 w-2 h-2 rounded-full ring-2 ring-white ${mobileMenuDotTone}`}
-                />
-              )}
+              <span
+                aria-hidden="true"
+                className={`w-2 h-2 rounded-full shrink-0 ${syncStatusChip.dotClass}`}
+              />
+              <span className="hidden sm:inline">{syncStatusChip.label}</span>
+              <Settings className="w-3.5 h-3.5 shrink-0 sm:hidden" />
             </button>
           </div>
         </div>
-
-        {/* Clean Responsive Module Navigation (Tablet md+ and Laptop/Desktop lg+) */}
-        {!projectBrowserOpen && !isStandaloneProject && (
-          <nav
-            aria-label="Workspace modules"
-            className="hidden md:block border-t border-stone-300 bg-[#F7F6F2]"
-          >
-            <div className="max-w-[1440px] mx-auto px-3 sm:px-5 py-1.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1 text-[10.5px] xl:text-[11px] font-mono uppercase min-w-0">
-                {workspaceTabs.map((tab) => {
-                  const active = activeAppTab === tab.id;
-                  const TabIcon = tab.Icon;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setActiveAppTab(tab.id)}
-                      className={`shrink-0 px-2 xl:px-2.5 py-1.5 inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
-                        active
-                          ? 'bg-neutral-950 text-white font-bold'
-                          : 'border border-stone-300 bg-white text-neutral-700 hover:border-neutral-950'
-                      }`}
-                    >
-                      <TabIcon className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        <span className="hidden 2xl:inline">{tab.num} · </span>
-                        {tab.label}
-                      </span>
-                      {tab.badge !== undefined && (
-                        <span
-                          className={`px-1 text-[10px] tabular-nums ${
-                            active ? 'bg-white/20 text-white' : 'bg-stone-100 text-neutral-700'
-                          }`}
-                        >
-                          {tab.badge}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {!isLidarProject && (
-                <div
-                  role="group"
-                  aria-label="Project Phase Toggle"
-                  className="shrink-0 inline-flex items-center border border-stone-400 bg-white p-0.5 text-[10.5px] xl:text-[11px] font-mono uppercase ml-auto"
-                >
-                  <button
-                    type="button"
-                    onClick={() => handleSelectPhase('foundation')}
-                    className={`px-2.5 py-1 text-center cursor-pointer transition whitespace-nowrap ${
-                      !isVerticalMast
-                        ? 'bg-neutral-950 text-white font-bold'
-                        : 'text-neutral-600 hover:text-neutral-950'
-                    }`}
-                  >
-                    Foundation
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSelectPhase('vertical_mast')}
-                    className={`px-2.5 py-1 text-center cursor-pointer transition whitespace-nowrap ${
-                      isVerticalMast
-                        ? 'bg-neutral-950 text-white font-bold'
-                        : 'text-neutral-600 hover:text-neutral-950'
-                    }`}
-                  >
-                    Vertical Mast
-                  </button>
-                </div>
-              )}
-            </div>
-          </nav>
-        )}
 
         {/* Mobile Phase Switcher (< md) when not LiDAR/standalone */}
         {!projectBrowserOpen && !isStandaloneProject && !isLidarProject && (
@@ -1475,346 +1244,572 @@ export function AdminWorkspace() {
         )}
       </header>
 
-      {alertsBanner}
-      {mainContentElement}
-
-      {/* Unified Slide-Over Workspace Tools Drawer (All Viewports: Mobile, Tablet & Desktop) */}
-      {mobileMenuOpen &&
-        createPortal(
-          <div className="fixed inset-0 z-50 flex justify-end print:hidden">
+      {/* Workspace Body: Minimizable Desktop/Tablet Sidebar (md+) + Main Content */}
+      <div className="flex-1 flex min-w-0">
+        {!projectBrowserOpen && (
+          <aside
+            aria-label="Workspace Navigation Sidebar"
+            className={`hidden md:flex print:hidden flex-col shrink-0 sticky top-[3.3rem] h-[calc(100dvh-3.3rem)] border-r border-stone-300 bg-[#F2F0EA] transition-[width] duration-150 overflow-y-auto overflow-x-hidden ${
+              sidebarCollapsed ? 'w-14' : 'w-60'
+            }`}
+          >
+            {/* Sidebar Collapse Header */}
             <div
-              className="fixed inset-0 bg-neutral-950/45 backdrop-blur-[1px]"
-              onClick={() => setMobileMenuOpen(false)}
+              className={`px-2.5 py-2 border-b border-stone-300 flex items-center ${
+                sidebarCollapsed ? 'justify-center' : 'justify-between'
+              } gap-2 shrink-0`}
+            >
+              {!sidebarCollapsed && (
+                <span className="text-[10px] font-mono font-bold uppercase tracking-widest text-neutral-500 truncate">
+                  Workspace Menu
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+                aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Minimize sidebar'}
+                title={sidebarCollapsed ? 'Expand sidebar' : 'Minimize sidebar'}
+                className="p-1.5 border border-stone-300 bg-white hover:border-neutral-950 text-neutral-700 hover:text-neutral-950 cursor-pointer shrink-0 transition"
+              >
+                {sidebarCollapsed ? (
+                  <PanelLeftOpen className="w-4 h-4" />
+                ) : (
+                  <PanelLeftClose className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+
+            {/* Phase Selector (Foundation / Vertical Mast) */}
+            {!isStandaloneProject && !isLidarProject && (
+              <div className="px-2 py-2.5 border-b border-stone-300 shrink-0">
+                {sidebarCollapsed ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSelectPhase(isVerticalMast ? 'foundation' : 'vertical_mast')
+                    }
+                    title={`Active Phase: ${
+                      isVerticalMast ? 'Vertical Mast' : 'Foundation'
+                    } (Click to switch)`}
+                    aria-label={`Active Phase: ${
+                      isVerticalMast ? 'Vertical Mast' : 'Foundation'
+                    }. Click to switch phase.`}
+                    className="w-full py-2 border border-stone-400 bg-white hover:border-neutral-950 text-neutral-950 flex flex-col items-center justify-center gap-0.5 cursor-pointer"
+                  >
+                    {isVerticalMast ? (
+                      <RadioTower className="w-4 h-4" />
+                    ) : (
+                      <Layers className="w-4 h-4" />
+                    )}
+                    <span className="text-[9px] font-mono font-bold uppercase">
+                      {isVerticalMast ? 'MAST' : 'FND'}
+                    </span>
+                  </button>
+                ) : (
+                  <div className="space-y-1.5">
+                    <div className="px-1 text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
+                      Project Phase
+                    </div>
+                    <div
+                      role="group"
+                      aria-label="Project Phase Toggle"
+                      className="grid grid-cols-2 border border-stone-400 bg-white p-0.5 text-[10.5px] font-mono uppercase"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleSelectPhase('foundation')}
+                        className={`px-1.5 py-1.5 text-center cursor-pointer transition ${
+                          !isVerticalMast
+                            ? 'bg-neutral-950 text-white font-bold'
+                            : 'text-neutral-600 hover:text-neutral-950'
+                        }`}
+                      >
+                        Foundation
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectPhase('vertical_mast')}
+                        className={`px-1.5 py-1.5 text-center cursor-pointer transition ${
+                          isVerticalMast
+                            ? 'bg-neutral-950 text-white font-bold'
+                            : 'text-neutral-600 hover:text-neutral-950'
+                        }`}
+                      >
+                        Mast
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex-1 flex flex-col gap-3 px-2 py-2.5">
+              {/* Group 1: Progress */}
+              {!isStandaloneProject ? (
+                <section aria-label="Progress modules" className="space-y-1">
+                  {!sidebarCollapsed && (
+                    <div className="px-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
+                      Progress
+                    </div>
+                  )}
+                  <div className="space-y-1">
+                    {progressTabs.map((tab) => {
+                      const active = activeAppTab === tab.id;
+                      const TabIcon = tab.Icon;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setActiveAppTab(tab.id)}
+                          title={tab.label}
+                          aria-label={tab.label}
+                          aria-current={active ? 'page' : undefined}
+                          className={`relative w-full flex items-center ${
+                            sidebarCollapsed
+                              ? 'justify-center px-0 py-2'
+                              : 'justify-between px-2.5 py-2 gap-2'
+                          } text-xs transition cursor-pointer ${
+                            active
+                              ? 'bg-neutral-950 text-white font-semibold'
+                              : 'text-neutral-700 hover:bg-white hover:text-neutral-950 border border-transparent hover:border-stone-300'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-2 min-w-0">
+                            <TabIcon className="w-4 h-4 shrink-0" />
+                            {!sidebarCollapsed && (
+                              <span className="truncate">{tab.label}</span>
+                            )}
+                          </span>
+                          {!sidebarCollapsed && tab.badge !== undefined && (
+                            <span
+                              className={`px-1.5 py-0.5 text-[10px] font-mono tabular-nums shrink-0 ${
+                                active
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-white border border-stone-300 text-neutral-700'
+                              }`}
+                            >
+                              {tab.badge}
+                            </span>
+                          )}
+                          {sidebarCollapsed &&
+                            tab.badge !== undefined &&
+                            tab.badge > 0 && (
+                              <span
+                                aria-hidden="true"
+                                className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-sky-600"
+                              />
+                            )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              ) : (
+                <section aria-label="Workspace view" className="space-y-1">
+                  {!sidebarCollapsed && (
+                    <div className="px-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
+                      Workspace
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveAppTab('activity')}
+                    title={isSafetyProject ? 'Safety Reports' : 'Site Survey'}
+                    className={`w-full flex items-center ${
+                      sidebarCollapsed
+                        ? 'justify-center px-0 py-2'
+                        : 'px-2.5 py-2 gap-2'
+                    } text-xs transition cursor-pointer ${
+                      activeAppTab !== 'settings'
+                        ? 'bg-neutral-950 text-white font-semibold'
+                        : 'text-neutral-700 hover:bg-white hover:text-neutral-950 border border-transparent hover:border-stone-300'
+                    }`}
+                  >
+                    <Layers className="w-4 h-4 shrink-0" />
+                    {!sidebarCollapsed && (
+                      <span className="truncate">
+                        {isSafetyProject ? 'Safety Reports' : 'Site Survey'}
+                      </span>
+                    )}
+                  </button>
+                </section>
+              )}
+
+              {/* Group 2: Reports */}
+              {!isStandaloneProject && (
+                <section
+                  aria-label="Reports"
+                  className="space-y-1 pt-2 border-t border-stone-300/80"
+                >
+                  {!sidebarCollapsed && (
+                    <div className="px-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
+                      Reports
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setActiveAppTab('reports')}
+                    title="Reports Hub (All Print & Closeout Forms)"
+                    aria-label="Reports Hub"
+                    aria-current={activeAppTab === 'reports' ? 'page' : undefined}
+                    className={`w-full flex items-center ${
+                      sidebarCollapsed
+                        ? 'justify-center px-0 py-2'
+                        : 'px-2.5 py-2 gap-2'
+                    } text-xs transition cursor-pointer ${
+                      activeAppTab === 'reports'
+                        ? 'bg-neutral-950 text-white font-semibold'
+                        : 'text-neutral-700 hover:bg-white hover:text-neutral-950 border border-transparent hover:border-stone-300'
+                    }`}
+                  >
+                    <FileText className="w-4 h-4 shrink-0" />
+                    {!sidebarCollapsed && (
+                      <span className="truncate">Print &amp; Client Reports</span>
+                    )}
+                  </button>
+
+                  {activeAppTab !== 'reports' &&
+                    activeAppTab !== 'settings' &&
+                    activeAppTab !== 'project_details' && (
+                      <button
+                        type="button"
+                        onClick={handleOpenReport}
+                        title="Quick Preview Current View Report"
+                        aria-label="Quick Preview Current View Report"
+                        className={`w-full flex items-center ${
+                          sidebarCollapsed
+                            ? 'justify-center px-0 py-2'
+                            : 'px-2.5 py-1.5 gap-2'
+                        } text-[11px] border border-stone-300 bg-white hover:border-neutral-950 text-neutral-800 transition cursor-pointer`}
+                      >
+                        <Printer className="w-3.5 h-3.5 shrink-0" />
+                        {!sidebarCollapsed && (
+                          <span className="truncate font-mono uppercase">
+                            Print Current View
+                          </span>
+                        )}
+                      </button>
+                    )}
+                </section>
+              )}
+
+              {/* Group 3: Tools */}
+              <section
+                aria-label="Workspace tools"
+                className="space-y-1 pt-2 border-t border-stone-300/80"
+              >
+                {!sidebarCollapsed && (
+                  <div className="px-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
+                    Tools
+                  </div>
+                )}
+                {!isStandaloneProject && (
+                  <button
+                    type="button"
+                    onClick={() => setGlobalSearchOpen(true)}
+                    title="Search Project (Ctrl+K)"
+                    aria-label="Search Project"
+                    className={`w-full flex items-center ${
+                      sidebarCollapsed
+                        ? 'justify-center px-0 py-2'
+                        : 'justify-between px-2.5 py-2 gap-2'
+                    } text-xs text-neutral-700 hover:bg-white hover:text-neutral-950 border border-transparent hover:border-stone-300 transition cursor-pointer`}
+                  >
+                    <span className="inline-flex items-center gap-2 min-w-0">
+                      <Search className="w-4 h-4 shrink-0" />
+                      {!sidebarCollapsed && <span className="truncate">Search</span>}
+                    </span>
+                    {!sidebarCollapsed && (
+                      <kbd className="px-1 py-0.2 bg-white border border-stone-300 text-[9px] font-mono text-neutral-500">
+                        Ctrl+K
+                      </kbd>
+                    )}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPhotoGalleryInitialId(undefined);
+                    setPhotoGalleryOpen(true);
+                  }}
+                  title="Project Photo Gallery"
+                  aria-label="Project Photo Gallery"
+                  className={`w-full flex items-center ${
+                    sidebarCollapsed
+                      ? 'justify-center px-0 py-2'
+                      : 'px-2.5 py-2 gap-2'
+                  } text-xs text-neutral-700 hover:bg-white hover:text-neutral-950 border border-transparent hover:border-stone-300 transition cursor-pointer`}
+                >
+                  <Camera className="w-4 h-4 shrink-0" />
+                  {!sidebarCollapsed && (
+                    <span className="truncate">Photo Gallery</span>
+                  )}
+                </button>
+              </section>
+
+              {/* Group 4: Settings & Setup */}
+              <section
+                aria-label="Project and workspace settings"
+                className="mt-auto space-y-1 pt-2 border-t border-stone-300"
+              >
+                {!sidebarCollapsed && (
+                  <div className="px-1.5 text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
+                    Settings
+                  </div>
+                )}
+                {!isStandaloneProject && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveAppTab('project_details')}
+                    title="Project Details, Logos & Signatories"
+                    aria-label="Project Details"
+                    aria-current={activeAppTab === 'project_details' ? 'page' : undefined}
+                    className={`w-full flex items-center ${
+                      sidebarCollapsed
+                        ? 'justify-center px-0 py-2'
+                        : 'px-2.5 py-2 gap-2'
+                    } text-xs transition cursor-pointer ${
+                      activeAppTab === 'project_details'
+                        ? 'bg-neutral-950 text-white font-semibold'
+                        : 'text-neutral-700 hover:bg-white hover:text-neutral-950 border border-transparent hover:border-stone-300'
+                    }`}
+                  >
+                    <Building2 className="w-4 h-4 shrink-0" />
+                    {!sidebarCollapsed && (
+                      <span className="truncate">Project Details</span>
+                    )}
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setActiveAppTab('settings')}
+                  title="Sync, Storage, Backups & Account Settings"
+                  aria-label="Sync and Settings"
+                  aria-current={activeAppTab === 'settings' ? 'page' : undefined}
+                  className={`relative w-full flex items-center ${
+                    sidebarCollapsed
+                      ? 'justify-center px-0 py-2'
+                      : 'justify-between px-2.5 py-2 gap-2'
+                  } text-xs transition cursor-pointer ${
+                    activeAppTab === 'settings'
+                      ? 'bg-neutral-950 text-white font-semibold'
+                      : 'text-neutral-700 hover:bg-white hover:text-neutral-950 border border-transparent hover:border-stone-300'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2 min-w-0">
+                    <Settings className="w-4 h-4 shrink-0" />
+                    {!sidebarCollapsed && (
+                      <span className="truncate">Sync &amp; Settings</span>
+                    )}
+                  </span>
+                  {mobileMenuDotTone && (
+                    <span
+                      aria-hidden="true"
+                      className={`w-2 h-2 rounded-full shrink-0 ${mobileMenuDotTone} ${
+                        sidebarCollapsed ? 'absolute top-1.5 right-1.5' : ''
+                      }`}
+                    />
+                  )}
+                </button>
+              </section>
+            </div>
+          </aside>
+        )}
+
+        <div className="flex-1 min-w-0 flex flex-col">
+          {alertsBanner}
+          {mainContentElement}
+        </div>
+      </div>
+
+      {/* Optimized Mobile More / Tools & Modules Sheet (< md) */}
+      {mobileMoreOpen &&
+        createPortal(
+          <div className="md:hidden fixed inset-0 z-50 flex flex-col justify-end print:hidden">
+            <div
+              className="fixed inset-0 bg-neutral-950/50 backdrop-blur-[1px]"
+              onClick={() => setMobileMoreOpen(false)}
               aria-hidden="true"
             />
             <aside
               role="dialog"
               aria-modal="true"
-              aria-label="Workspace Tools Drawer"
-              className="relative w-[min(23rem,92vw)] h-full bg-[#F7F6F2] shadow-2xl border-l border-stone-300 flex flex-col overflow-hidden"
+              aria-label="More Modules, Tools & Settings"
+              className="relative w-full max-h-[84dvh] bg-[#F7F6F2] border-t-2 border-neutral-950 shadow-2xl flex flex-col overflow-hidden safe-area-pb"
             >
-              <div className="px-4 py-3 border-b border-stone-300 bg-[#F2F0EA] flex items-start justify-between gap-2 shrink-0">
+              <div className="px-4 py-3 border-b border-stone-300 bg-[#F2F0EA] flex items-center justify-between gap-2 shrink-0">
                 <div className="min-w-0">
                   <div className="text-[10px] font-mono font-bold uppercase tracking-widest text-neutral-500">
-                    Workspace Tools &amp; Reports
+                    Workspace Menu
                   </div>
-                  <div className="text-xs font-bold text-neutral-950 truncate mt-0.5">
+                  <div className="text-xs font-bold text-neutral-950 truncate">
                     {projectDisplayName}
                   </div>
-                  {!projectBrowserOpen && (
-                    <div className="text-[11px] font-mono text-neutral-600 mt-0.5 tabular-nums">
-                      {isSiteSurveyProject
-                        ? 'Site Survey Report Project'
-                        : isLidarProject && lidarMetrics
-                          ? `PV LiDAR: ${lidarMetrics.overallProgressPct}% · ${lidarMetrics.completedFootings}/${lidarMetrics.totalFootings} Pads · ${lidarMetrics.commissionedSubsystems}/${lidarMetrics.totalSubsystems} Sys`
-                          : isSafetyProject
-                            ? 'Safety Officer / OSH Project'
-                            : `Foundation: ${completedCount}/${project.foundations.length} · Mast: ${
-                                verticalMastMetrics
-                                  ? `${verticalMastMetrics.erectedSections}/${verticalMastMetrics.totalSections}`
-                                  : '0/41'
-                              } Sec`}
-                    </div>
-                  )}
                 </div>
                 <button
                   type="button"
-                  onClick={() => setMobileMenuOpen(false)}
-                  aria-label="Close workspace drawer"
-                  className="p-1.5 border border-stone-300 bg-white text-neutral-600 hover:text-neutral-950 transition cursor-pointer shrink-0"
+                  onClick={() => setMobileMoreOpen(false)}
+                  aria-label="Close workspace menu"
+                  className="p-2 border border-stone-300 bg-white text-neutral-700 cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
-                {/* Quick Search & Photos */}
+                {!isStandaloneProject && (
+                  <section className="space-y-1.5">
+                    <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
+                      Additional Modules
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      {progressTabs
+                        .filter(
+                          (t) =>
+                            t.id === 'inspection' ||
+                            t.id === 'hauling_inventory' ||
+                            t.id === 'manpower'
+                        )
+                        .map((tab) => {
+                          const active = activeAppTab === tab.id;
+                          const TabIcon = tab.Icon;
+                          return (
+                            <button
+                              key={tab.id}
+                              type="button"
+                              onClick={() => {
+                                setActiveAppTab(tab.id);
+                                setMobileMoreOpen(false);
+                              }}
+                              className={`min-h-11 px-3 py-2 border flex items-center justify-between gap-1.5 text-left cursor-pointer ${
+                                active
+                                  ? 'border-neutral-950 bg-neutral-950 text-white font-semibold'
+                                  : 'border-stone-300 bg-white text-neutral-800'
+                              }`}
+                            >
+                              <span className="inline-flex items-center gap-2 min-w-0">
+                                <TabIcon className="w-4 h-4 shrink-0" />
+                                <span className="truncate">{tab.mobileShortLabel}</span>
+                              </span>
+                              {tab.badge !== undefined && (
+                                <span
+                                  className={`px-1.5 py-0.5 text-[10px] font-mono ${
+                                    active
+                                      ? 'bg-white/20 text-white'
+                                      : 'bg-stone-100 text-neutral-700'
+                                  }`}
+                                >
+                                  {tab.badge}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveAppTab('project_details');
+                          setMobileMoreOpen(false);
+                        }}
+                        className={`min-h-11 px-3 py-2 border flex items-center gap-2 text-left cursor-pointer ${
+                          activeAppTab === 'project_details'
+                            ? 'border-neutral-950 bg-neutral-950 text-white font-semibold'
+                            : 'border-stone-300 bg-white text-neutral-800'
+                        }`}
+                      >
+                        <Building2 className="w-4 h-4 shrink-0" />
+                        <span className="truncate">Details</span>
+                      </button>
+                    </div>
+                  </section>
+                )}
+
                 <section className="space-y-1.5">
                   <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
-                    Quick Tools
+                    Tools &amp; Media
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-xs">
+                    {!isStandaloneProject && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileMoreOpen(false);
+                          setGlobalSearchOpen(true);
+                        }}
+                        className="min-h-11 px-3 py-2 border border-stone-300 bg-white text-neutral-800 font-semibold inline-flex items-center gap-2 cursor-pointer"
+                      >
+                        <Search className="w-4 h-4 shrink-0" />
+                        <span>Search</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
-                        setMobileMenuOpen(false);
-                        setGlobalSearchOpen(true);
-                      }}
-                      className="py-2 px-2.5 border border-stone-300 bg-white hover:border-neutral-950 font-semibold text-neutral-800 inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
-                    >
-                      <Search className="w-3.5 h-3.5" />
-                      <span>Search</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileMenuOpen(false);
+                        setMobileMoreOpen(false);
                         setPhotoGalleryInitialId(undefined);
                         setPhotoGalleryOpen(true);
                       }}
-                      className="py-2 px-2.5 border border-stone-300 bg-white hover:border-neutral-950 font-semibold text-neutral-800 inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                      className="min-h-11 px-3 py-2 border border-stone-300 bg-white text-neutral-800 font-semibold inline-flex items-center gap-2 cursor-pointer"
                     >
-                      <Camera className="w-3.5 h-3.5" />
+                      <Camera className="w-4 h-4 shrink-0" />
                       <span>Photo Gallery</span>
                     </button>
+                    {!isStandaloneProject &&
+                      activeAppTab !== 'reports' &&
+                      activeAppTab !== 'settings' &&
+                      activeAppTab !== 'project_details' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMobileMoreOpen(false);
+                            handleOpenReport();
+                          }}
+                          className="col-span-2 min-h-11 px-3 py-2 border border-stone-300 bg-white text-neutral-800 font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+                        >
+                          <Printer className="w-4 h-4 shrink-0" />
+                          <span>Quick Print Current View</span>
+                        </button>
+                      )}
                   </div>
                 </section>
 
-                {/* Cloud Sync & Storage */}
-                <section className="space-y-2">
+                <section className="space-y-1.5">
                   <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
-                    Cloud Sync &amp; Storage
+                    System &amp; Sync
                   </div>
-                  <R2StorageHeaderPill showAlways />
-                  <div className="border border-stone-300 bg-white p-3">
-                    <CloudSyncPanel onActionComplete={() => setMobileMenuOpen(false)} />
-                  </div>
-                </section>
-
-                {/* Client Showcase */}
-                <section className="space-y-2">
-                  <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
-                    Client Showcase
-                  </div>
-                  {!projectBrowserOpen && !isStandaloneProject && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileMenuOpen(false);
-                        setClientModalProjectId(activeProjectId);
-                      }}
-                      className={`w-full py-2 px-3 border text-xs font-semibold inline-flex items-center justify-between gap-2 cursor-pointer ${
-                        activeRecord?.clientSettings?.enabled
-                          ? 'border-emerald-700 bg-emerald-50 text-emerald-900'
-                          : 'border-stone-300 bg-white text-neutral-800 hover:border-neutral-950'
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveAppTab('settings');
+                      setMobileMoreOpen(false);
+                    }}
+                    className={`w-full min-h-12 px-3.5 py-2.5 border flex items-center justify-between gap-2 text-xs cursor-pointer ${
+                      activeAppTab === 'settings'
+                        ? 'border-neutral-950 bg-neutral-950 text-white font-semibold'
+                        : 'border-stone-300 bg-white text-neutral-900 font-semibold'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Settings className="w-4 h-4 shrink-0" />
+                      <span>Sync, Backups &amp; Settings</span>
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2 py-0.5 border text-[10px] font-mono uppercase ${
+                        activeAppTab === 'settings'
+                          ? 'border-white/30 bg-white/10 text-white'
+                          : syncStatusChip.pillClass
                       }`}
                     >
-                      <span className="inline-flex items-center gap-2">
-                        <Globe className="w-4 h-4 shrink-0" />
-                        <span>Client Share Settings</span>
-                      </span>
-                      <span className="text-[10px] font-mono font-bold uppercase">
-                        {activeRecord?.clientSettings?.enabled ? 'Live' : 'Private'}
-                      </span>
-                    </button>
-                  )}
-
-                  {(projectBrowserOpen || !isStandaloneProject) && (
-                    <button
-                      type="button"
-                      disabled={openingClientView}
-                      onClick={() => void handleOpenClientView()}
-                      className="w-full py-2 px-3 border border-stone-300 bg-white hover:border-neutral-950 disabled:opacity-60 text-xs font-semibold text-neutral-800 inline-flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
-                    >
-                      {openingClientView ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <ExternalLink className="w-4 h-4" />
-                      )}
-                      <span>
-                        {openingClientView ? 'Syncing & Opening Client View...' : 'Open Client View'}
-                      </span>
-                    </button>
-                  )}
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${syncStatusChip.dotClass}`}
+                      />
+                      {syncStatusChip.label}
+                    </span>
+                  </button>
                 </section>
-
-                {/* Printable Reports & Backups */}
-                {!projectBrowserOpen && (
-                  <section className="space-y-1.5">
-                    <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
-                      Print Reports &amp; Backups
-                    </div>
-
-                    {updateAvailable && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMobileMenuOpen(false);
-                          void applyUpdate();
-                        }}
-                        disabled={isUpdating}
-                        className="w-full py-2 px-3 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-70"
-                      >
-                        <RefreshCw className={`w-4 h-4 ${isUpdating ? 'animate-spin' : ''}`} />
-                        <span>{isUpdating ? 'Updating App...' : 'Update App Version'}</span>
-                      </button>
-                    )}
-
-                    {!isStandaloneProject && (
-                      <div className="space-y-1.5 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMobileMenuOpen(false);
-                            setOverallReportOpen(true);
-                          }}
-                          className="w-full py-2 px-3 bg-neutral-950 hover:bg-neutral-800 text-white font-semibold inline-flex items-center justify-between gap-2 cursor-pointer"
-                        >
-                          <span>Overall Status Report</span>
-                          <BarChart3 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMobileMenuOpen(false);
-                            setWeeklyReportPrintId('__latest__');
-                          }}
-                          className="w-full py-1.5 px-3 border border-stone-300 bg-white hover:border-neutral-950 text-neutral-800 font-semibold inline-flex items-center justify-between gap-2 cursor-pointer"
-                        >
-                          <span>Weekly Progress Report</span>
-                          <CalendarRange className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMobileMenuOpen(false);
-                            setReportOpen(true);
-                          }}
-                          className="w-full py-1.5 px-3 border border-stone-300 bg-white hover:border-neutral-950 text-neutral-800 inline-flex items-center justify-between gap-2 cursor-pointer"
-                        >
-                          <span>
-                            {isLidarProject
-                              ? 'LiDAR Activity Report'
-                              : isVerticalMast
-                                ? 'Mast Erection Report'
-                                : 'Foundation Activity Report'}
-                          </span>
-                          <Layers className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMobileMenuOpen(false);
-                            setInspectionReportOpen(true);
-                          }}
-                          className="w-full py-1.5 px-3 border border-stone-300 bg-white hover:border-neutral-950 text-neutral-800 inline-flex items-center justify-between gap-2 cursor-pointer"
-                        >
-                          <span>QA/QC Inspection Report</span>
-                          <ClipboardCheck className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMobileMenuOpen(false);
-                            setMaterialsReportOpen(true, 'active');
-                          }}
-                          className="w-full py-1.5 px-3 border border-stone-300 bg-white hover:border-neutral-950 text-neutral-800 inline-flex items-center justify-between gap-2 cursor-pointer"
-                        >
-                          <span>Materials Inventory Report</span>
-                          <Package className="w-3.5 h-3.5" />
-                        </button>
-                        {project.dailyLogs.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setMobileMenuOpen(false);
-                              setDailyLogPrintId(project.dailyLogs[0].id);
-                            }}
-                            className="w-full py-1.5 px-3 border border-stone-300 bg-white hover:border-neutral-950 text-neutral-800 inline-flex items-center justify-between gap-2 cursor-pointer"
-                          >
-                            <span>Daily Construction Log</span>
-                            <ClipboardList className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMobileMenuOpen(false);
-                            setActiveAppTab('project_status');
-                            setProjectStatusSubTab('client_closeout');
-                          }}
-                          className="w-full py-1.5 px-3 border border-stone-300 bg-white hover:border-neutral-950 text-neutral-800 inline-flex items-center justify-between gap-2 cursor-pointer"
-                        >
-                          <span>Closeout Reports (5 Client Forms)</span>
-                          <FileCheck2 className="w-3.5 h-3.5" />
-                        </button>
-                        <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setMobileMenuOpen(false);
-                              setPayrollPrintTarget({ kind: 'civil' });
-                            }}
-                            className="py-1.5 px-2.5 border border-stone-300 bg-white hover:border-neutral-950 text-neutral-800 text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer"
-                          >
-                            <Users className="w-3 h-3" />
-                            <span>Civil Payroll</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setMobileMenuOpen(false);
-                              setPayrollPrintTarget({ kind: 'hauler' });
-                            }}
-                            className="py-1.5 px-2.5 border border-stone-300 bg-white hover:border-neutral-950 text-neutral-800 text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer"
-                          >
-                            <Truck className="w-3 h-3" />
-                            <span>Hauler Payroll</span>
-                          </button>
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-2 gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMobileMenuOpen(false);
-                          handleExportJson();
-                        }}
-                        className="py-2 px-3 border border-stone-300 bg-white hover:border-neutral-950 text-xs font-semibold text-neutral-800 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Export JSON</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMobileMenuOpen(false);
-                          fileInputRef.current?.click();
-                        }}
-                        className="py-2 px-3 border border-stone-300 bg-white hover:border-neutral-950 text-xs font-semibold text-neutral-800 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>Import JSON</span>
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileMenuOpen(false);
-                        void handleResetAll();
-                      }}
-                      className="w-full py-2 px-3 border border-rose-300 bg-rose-50/70 hover:bg-rose-100 text-xs font-semibold text-rose-700 inline-flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Reset All Project Data</span>
-                    </button>
-                  </section>
-                )}
-              </div>
-
-              <div className="p-3.5 border-t border-stone-300 bg-[#F2F0EA] flex items-center justify-between gap-2 shrink-0">
-                <div className="min-w-0">
-                  <div className="text-[10px] font-mono text-neutral-500 font-semibold uppercase tracking-wider">
-                    Signed In As
-                  </div>
-                  <div className="text-xs font-bold text-neutral-950 truncate">
-                    {authUser?.username ?? 'Admin'}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    void logout();
-                  }}
-                  className="px-3 py-2 border border-stone-300 bg-white hover:bg-rose-50 hover:border-rose-300 text-xs font-semibold text-rose-700 inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Sign Out</span>
-                </button>
               </div>
             </aside>
           </div>,
@@ -2027,54 +2022,178 @@ export function AdminWorkspace() {
       )}
 
       {/* PWA Offline / Update Notification Banner */}
-      <PwaStatusBanner hasBottomNav={!projectBrowserOpen && !isStandaloneProject} />
+      <PwaStatusBanner hasBottomNav={!projectBrowserOpen} />
 
-      {/* Dedicated Mobile Bottom Navigation Bar (Swiss, Labeled & Safe-Area Aware) */}
+      {/* Optimized Mobile Bottom Navigation Bar (5 crisp slots for standard/LiDAR, 3 for standalone) */}
       {!projectBrowserOpen && !isStandaloneProject && (
         <nav
           aria-label="Mobile Bottom Navigation"
           className="md:hidden print:hidden fixed bottom-0 inset-x-0 z-30 border-t bg-[#F2F0EA] border-stone-300 safe-area-pb"
         >
-          <div className="grid grid-cols-7 min-h-16">
-            {workspaceTabs.map((tab) => {
-              const active = activeAppTab === tab.id;
-              const TabIcon = tab.Icon;
-              const showBadge =
-                tab.id === 'hauling_inventory' || tab.id === 'daily_logs'
-                  ? (tab.badge ?? 0) > 0
-                  : false;
+          <div className="grid grid-cols-5 min-h-16">
+            {progressTabs
+              .filter(
+                (t) =>
+                  t.id === 'project_status' ||
+                  t.id === 'activity' ||
+                  t.id === 'daily_logs'
+              )
+              .map((tab) => {
+                const active = activeAppTab === tab.id;
+                const TabIcon = tab.Icon;
+                const showBadge =
+                  tab.id === 'daily_logs' && (tab.badge ?? 0) > 0;
 
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveAppTab(tab.id)}
-                  title={tab.mobileTitle}
-                  aria-label={tab.mobileTitle}
-                  aria-current={active ? 'page' : undefined}
-                  className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-0.5 transition cursor-pointer ${
-                    active
-                      ? 'text-neutral-950 bg-white'
-                      : 'text-neutral-600 hover:bg-stone-200/60'
-                  }`}
-                >
-                  {active && (
-                    <span className="absolute top-0 inset-x-2 h-0.5 bg-neutral-950" />
-                  )}
-                  <div className="relative">
-                    <TabIcon className="w-5 h-5" />
-                    {showBadge && (
-                      <span className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 inline-flex items-center justify-center bg-neutral-950 text-white text-[9px] font-bold leading-none">
-                        {tab.badge}
-                      </span>
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveAppTab(tab.id)}
+                    title={tab.mobileTitle}
+                    aria-label={tab.mobileTitle}
+                    aria-current={active ? 'page' : undefined}
+                    className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 transition cursor-pointer ${
+                      active
+                        ? 'text-neutral-950 bg-white'
+                        : 'text-neutral-600 hover:bg-stone-200/60'
+                    }`}
+                  >
+                    {active && (
+                      <span className="absolute top-0 inset-x-3 h-0.5 bg-neutral-950" />
                     )}
-                  </div>
-                  <span className="text-[9px] font-mono uppercase tracking-tight leading-none truncate max-w-full">
-                    {tab.mobileShortLabel}
-                  </span>
-                </button>
-              );
-            })}
+                    <div className="relative">
+                      <TabIcon className="w-5 h-5" />
+                      {showBadge && (
+                        <span className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 inline-flex items-center justify-center bg-neutral-950 text-white text-[9px] font-bold leading-none">
+                          {tab.badge}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[10px] font-mono uppercase tracking-tight leading-none truncate max-w-full">
+                      {tab.mobileShortLabel}
+                    </span>
+                  </button>
+                );
+              })}
+
+            <button
+              type="button"
+              onClick={() => setActiveAppTab('reports')}
+              title="Print & Client Reports"
+              aria-label="Reports"
+              aria-current={activeAppTab === 'reports' ? 'page' : undefined}
+              className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 transition cursor-pointer ${
+                activeAppTab === 'reports'
+                  ? 'text-neutral-950 bg-white'
+                  : 'text-neutral-600 hover:bg-stone-200/60'
+              }`}
+            >
+              {activeAppTab === 'reports' && (
+                <span className="absolute top-0 inset-x-3 h-0.5 bg-neutral-950" />
+              )}
+              <FileText className="w-5 h-5" />
+              <span className="text-[10px] font-mono uppercase tracking-tight leading-none">
+                Reports
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileMoreOpen(true)}
+              title="More Modules, Tools & Settings"
+              aria-label="More Modules, Tools and Settings"
+              aria-expanded={mobileMoreOpen}
+              className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 transition cursor-pointer ${
+                isMobileMoreActive || mobileMoreOpen
+                  ? 'text-neutral-950 bg-white'
+                  : 'text-neutral-600 hover:bg-stone-200/60'
+              }`}
+            >
+              {isMobileMoreActive && (
+                <span className="absolute top-0 inset-x-3 h-0.5 bg-neutral-950" />
+              )}
+              <div className="relative">
+                <MoreHorizontal className="w-5 h-5" />
+                {mobileMenuDotTone && (
+                  <span
+                    aria-hidden="true"
+                    className={`absolute -top-0.5 -right-1 w-2 h-2 rounded-full ring-2 ring-[#F2F0EA] ${mobileMenuDotTone}`}
+                  />
+                )}
+              </div>
+              <span className="text-[10px] font-mono uppercase tracking-tight leading-none">
+                More
+              </span>
+            </button>
+          </div>
+        </nav>
+      )}
+
+      {!projectBrowserOpen && isStandaloneProject && (
+        <nav
+          aria-label="Standalone Mobile Bottom Navigation"
+          className="md:hidden print:hidden fixed bottom-0 inset-x-0 z-30 border-t bg-[#F2F0EA] border-stone-300 safe-area-pb"
+        >
+          <div className="grid grid-cols-3 min-h-16">
+            <button
+              type="button"
+              onClick={() => setActiveAppTab('activity')}
+              aria-current={activeAppTab !== 'settings' ? 'page' : undefined}
+              className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 transition cursor-pointer ${
+                activeAppTab !== 'settings'
+                  ? 'text-neutral-950 bg-white'
+                  : 'text-neutral-600 hover:bg-stone-200/60'
+              }`}
+            >
+              {activeAppTab !== 'settings' && (
+                <span className="absolute top-0 inset-x-4 h-0.5 bg-neutral-950" />
+              )}
+              <Layers className="w-5 h-5" />
+              <span className="text-[10px] font-mono uppercase tracking-tight leading-none">
+                Workspace
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPhotoGalleryInitialId(undefined);
+                setPhotoGalleryOpen(true);
+              }}
+              className="relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 text-neutral-600 hover:bg-stone-200/60 transition cursor-pointer"
+            >
+              <Camera className="w-5 h-5" />
+              <span className="text-[10px] font-mono uppercase tracking-tight leading-none">
+                Photos
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveAppTab('settings')}
+              aria-current={activeAppTab === 'settings' ? 'page' : undefined}
+              className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 transition cursor-pointer ${
+                activeAppTab === 'settings'
+                  ? 'text-neutral-950 bg-white'
+                  : 'text-neutral-600 hover:bg-stone-200/60'
+              }`}
+            >
+              {activeAppTab === 'settings' && (
+                <span className="absolute top-0 inset-x-4 h-0.5 bg-neutral-950" />
+              )}
+              <div className="relative">
+                <Settings className="w-5 h-5" />
+                {mobileMenuDotTone && (
+                  <span
+                    aria-hidden="true"
+                    className={`absolute -top-0.5 -right-1 w-2 h-2 rounded-full ring-2 ring-[#F2F0EA] ${mobileMenuDotTone}`}
+                  />
+                )}
+              </div>
+              <span className="text-[10px] font-mono uppercase tracking-tight leading-none">
+                Settings
+              </span>
+            </button>
           </div>
         </nav>
       )}

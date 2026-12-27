@@ -18,7 +18,9 @@ export type ActiveAppTab =
   | 'hauling_inventory'
   | 'daily_logs'
   | 'manpower'
-  | 'project_details';
+  | 'reports'
+  | 'project_details'
+  | 'settings';
 
 export type ProjectStatusSubTab =
   | 'dashboard'
@@ -55,6 +57,7 @@ export type MastVerticalScale = 1 | 1.5 | 2 | 3;
 
 export const PAYROLL_SHOW_SIGNATURE_STORAGE_KEY = 'mast2-payroll-show-signature-v1';
 export const PAYROLL_SHOW_STATUS_STORAGE_KEY = 'mast2-payroll-show-status-v1';
+export const SIDEBAR_COLLAPSED_STORAGE_KEY = 'mast2-sidebar-collapsed-v1';
 
 function readSavedBooleanPref(
   key: string,
@@ -109,6 +112,20 @@ export function persistPayrollShowStatus(
   storage?: Pick<Storage, 'setItem'> | null
 ): void {
   persistBooleanPref(PAYROLL_SHOW_STATUS_STORAGE_KEY, show, storage);
+}
+
+export function readSavedSidebarCollapsed(
+  storage?: Pick<Storage, 'getItem'> | null
+): boolean {
+  const fallback = typeof window !== 'undefined' ? window.innerWidth < 1024 : false;
+  return readSavedBooleanPref(SIDEBAR_COLLAPSED_STORAGE_KEY, fallback, storage);
+}
+
+export function persistSidebarCollapsed(
+  collapsed: boolean,
+  storage?: Pick<Storage, 'setItem'> | null
+): void {
+  persistBooleanPref(SIDEBAR_COLLAPSED_STORAGE_KEY, collapsed, storage);
 }
 
 const firstLaunchIdbWriter = createCoalescedIdbWriter<string>(FIRST_LAUNCH_COMPLETED_KEY);
@@ -167,6 +184,7 @@ interface UiState {
   foundationOrderViolation: FoundationChecklistViolation | null;
   payrollShowSignature: boolean;
   payrollShowStatus: boolean;
+  sidebarCollapsed: boolean;
 
   setActiveAppTab: (tab: ActiveAppTab) => void;
   setProjectStatusSubTab: (subTab: ProjectStatusSubTab) => void;
@@ -198,6 +216,7 @@ interface UiState {
   ) => void;
   setPayrollShowSignature: (show: boolean) => void;
   setPayrollShowStatus: (show: boolean) => void;
+  setSidebarCollapsed: (collapsed: boolean) => void;
 }
 
 export const useUiStore = create<UiState>((set) => ({
@@ -231,6 +250,9 @@ export const useUiStore = create<UiState>((set) => ({
     typeof window !== 'undefined' ? window.localStorage : null
   ),
   payrollShowStatus: readSavedPayrollShowStatus(
+    typeof window !== 'undefined' ? window.localStorage : null
+  ),
+  sidebarCollapsed: readSavedSidebarCollapsed(
     typeof window !== 'undefined' ? window.localStorage : null
   ),
 
@@ -336,6 +358,13 @@ export const useUiStore = create<UiState>((set) => ({
       typeof window !== 'undefined' ? window.localStorage : null
     );
     set({ payrollShowStatus });
+  },
+  setSidebarCollapsed: (sidebarCollapsed) => {
+    persistSidebarCollapsed(
+      sidebarCollapsed,
+      typeof window !== 'undefined' ? window.localStorage : null
+    );
+    set({ sidebarCollapsed });
   },
 }));
 
