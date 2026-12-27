@@ -378,30 +378,30 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
                   {stageCounts.map((stage) => (
                     <div
                       key={stage.status}
-                      className="px-3.5 py-2 flex items-center justify-between gap-2"
+                      className="px-3.5 py-2 flex items-start justify-between gap-3"
                     >
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex items-start gap-2 min-w-0 flex-1">
                         <span
-                          className="w-3 h-3 rounded-xs border border-slate-700 shrink-0"
+                          className="w-3 h-3 rounded-xs border border-slate-700 shrink-0 mt-0.5"
                           style={{
                             backgroundColor: stage.color,
                             opacity: stage.status === 'not_started' ? 0.3 : 0.9,
                           }}
                         />
-                        <span className="font-medium text-slate-800 truncate">
-                          {stage.label}
-                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="font-medium text-slate-800 leading-snug">
+                            {stage.label}
+                          </div>
+                          {stage.foundationIds.length > 0 && (
+                            <div className="text-[11px] text-slate-500 mt-0.5 leading-snug break-words hidden sm:block">
+                              {stage.foundationIds.join(', ')}
+                            </div>
+                          )}
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-[11px] text-slate-500 hidden sm:inline">
-                          {stage.foundationIds.length > 0
-                            ? stage.foundationIds.join(', ')
-                            : '—'}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-800 font-bold text-[11px] tabular-nums">
-                          {stage.count}
-                        </span>
-                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-800 font-bold text-[11px] tabular-nums shrink-0 mt-0.5">
+                        {stage.count}
+                      </span>
                     </div>
                   ))}
                 </div>

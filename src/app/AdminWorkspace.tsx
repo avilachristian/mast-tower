@@ -265,6 +265,93 @@ const ClientCloseoutPrintModal = lazy(() =>
 );
 import type { SearchResultItem } from '@/shared/search/globalProjectSearch';
 
+export interface MobileNavItemDescriptor {
+  id:
+    | 'project_status'
+    | 'activity'
+    | 'inspection'
+    | 'hauling_inventory'
+    | 'daily_logs'
+    | 'manpower'
+    | 'files'
+    | 'reports';
+  mobileShortLabel: string;
+  mobileTitle: string;
+  Icon: typeof BarChart3;
+  badge?: number;
+}
+
+/**
+ * Selects up to 4 direct mobile bottom-bar tabs so limited-access accounts
+ * surface their permitted modules directly instead of burying them in More.
+ */
+export function selectMobileBottomNavItems(params: {
+  progressTabs: ReadonlyArray<MobileNavItemDescriptor>;
+  canSeeFiles: boolean;
+  canSeeReportsHub: boolean;
+  projectFilesCount: number;
+}): MobileNavItemDescriptor[] {
+  const { progressTabs, canSeeFiles, canSeeReportsHub, projectFilesCount } =
+    params;
+  const items: MobileNavItemDescriptor[] = [];
+  const coreIds = new Set(['project_status', 'activity', 'daily_logs']);
+  const totalCandidates =
+    progressTabs.length + (canSeeFiles ? 1 : 0) + (canSeeReportsHub ? 1 : 0);
+
+  if (totalCandidates > 4) {
+    for (const tab of progressTabs) {
+      if (coreIds.has(tab.id)) {
+        items.push(tab);
+      }
+    }
+    for (const tab of progressTabs) {
+      if (!coreIds.has(tab.id) && items.length < (canSeeReportsHub ? 3 : 4)) {
+        items.push(tab);
+      }
+    }
+    if (canSeeFiles && items.length < (canSeeReportsHub ? 3 : 4)) {
+      items.push({
+        id: 'files',
+        mobileShortLabel: 'Files',
+        mobileTitle: 'Project Files',
+        Icon: FolderOpen,
+        badge: projectFilesCount > 0 ? projectFilesCount : undefined,
+      });
+    }
+    if (canSeeReportsHub && items.length < 4) {
+      items.push({
+        id: 'reports',
+        mobileShortLabel: 'Reports',
+        mobileTitle: 'Print & Client Reports',
+        Icon: FileText,
+      });
+    }
+  } else {
+    for (const tab of progressTabs) {
+      items.push(tab);
+    }
+    if (canSeeFiles && items.length < 4) {
+      items.push({
+        id: 'files',
+        mobileShortLabel: 'Files',
+        mobileTitle: 'Project Files',
+        Icon: FolderOpen,
+        badge: projectFilesCount > 0 ? projectFilesCount : undefined,
+      });
+    }
+    if (canSeeReportsHub && items.length < 4) {
+      items.push({
+        id: 'reports',
+        mobileShortLabel: 'Reports',
+        mobileTitle: 'Print & Client Reports',
+        Icon: FileText,
+      });
+    }
+  }
+
+  return items.slice(0, 4);
+}
+
 function WorkspaceTabFallback() {
   return (
     <div className="min-h-[260px] flex items-center justify-center p-6">
@@ -1043,15 +1130,36 @@ export function AdminWorkspace() {
     canSeeFiles,
   ]);
 
-  const isMobileMoreActive =
-    activeAppTab === 'inspection' ||
-    activeAppTab === 'hauling_inventory' ||
-    activeAppTab === 'manpower' ||
-    activeAppTab === 'files' ||
-    activeAppTab === 'project_details' ||
-    activeAppTab === 'settings';
-
   const projectFilesCount = project.projectFiles?.length ?? 0;
+
+  const mobileNavItems = useMemo(
+    () =>
+      selectMobileBottomNavItems({
+        progressTabs,
+        canSeeFiles,
+        canSeeReportsHub,
+        projectFilesCount,
+      }),
+    [progressTabs, canSeeFiles, canSeeReportsHub, projectFilesCount]
+  );
+
+  const mobileBottomTabIdSet = useMemo(
+    () => new Set(mobileNavItems.map((i) => i.id)),
+    [mobileNavItems]
+  );
+
+  const mobileOverflowProgressTabs = useMemo(
+    () => progressTabs.filter((t) => !mobileBottomTabIdSet.has(t.id)),
+    [progressTabs, mobileBottomTabIdSet]
+  );
+
+  const isMobileMoreActive =
+    activeAppTab === 'project_details' ||
+    activeAppTab === 'settings' ||
+    (!mobileBottomTabIdSet.has(activeAppTab) &&
+      (mobileOverflowProgressTabs.some((t) => t.id === activeAppTab) ||
+        activeAppTab === 'files' ||
+        activeAppTab === 'reports'));
 
   const alertsBanner = (
     <div className="print:hidden max-w-[1440px] px-3 sm:px-6 pt-2.5 w-full mx-auto space-y-2 empty:hidden">
@@ -1790,20 +1898,14 @@ export function AdminWorkspace() {
               </div>
 
               <div className="flex-1 overflow-y-auto p-3.5 space-y-4">
-                {!isStandaloneProject && (
+                {!isStandaloneProject &&
+                  (mobileOverflowProgressTabs.length > 0 || isSuperAdmin) && (
                   <section className="space-y-1.5">
                     <div className="text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">
                       Additional Modules
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-xs">
-                      {progressTabs
-                        .filter(
-                          (t) =>
-                            t.id === 'inspection' ||
-                            t.id === 'hauling_inventory' ||
-                            t.id === 'manpower'
-                        )
-                        .map((tab) => {
+                      {mobileOverflowProgressTabs.map((tab) => {
                           const active = activeAppTab === tab.id;
                           const TabIcon = tab.Icon;
                           return (
@@ -1868,7 +1970,7 @@ export function AdminWorkspace() {
                     Media &amp; Quick Actions
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-xs">
-                    {canSeeFiles && (
+                    {canSeeFiles && !mobileBottomTabIdSet.has('files') && (
                       <button
                         type="button"
                         onClick={() => {
@@ -1896,6 +1998,23 @@ export function AdminWorkspace() {
                             {projectFilesCount}
                           </span>
                         )}
+                      </button>
+                    )}
+                    {canSeeReportsHub && !mobileBottomTabIdSet.has('reports') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveAppTab('reports');
+                          setMobileMoreOpen(false);
+                        }}
+                        className={`min-h-11 px-3 py-2 border font-semibold inline-flex items-center gap-2 cursor-pointer ${
+                          activeAppTab === 'reports'
+                            ? 'border-neutral-950 bg-neutral-950 text-white'
+                            : 'border-stone-300 bg-white text-neutral-800'
+                        }`}
+                      >
+                        <FileText className="w-4 h-4 shrink-0" />
+                        <span className="truncate">Reports Hub</span>
                       </button>
                     )}
                     {canSeePhotoGallery && (
@@ -2209,74 +2328,48 @@ export function AdminWorkspace() {
           aria-label="Mobile Bottom Navigation"
           className="md:hidden print:hidden fixed bottom-0 inset-x-0 z-30 border-t bg-[#F2F0EA] border-stone-300 safe-area-pb"
         >
-          <div className="grid grid-cols-5 min-h-16">
-            {progressTabs
-              .filter(
-                (t) =>
-                  t.id === 'project_status' ||
-                  t.id === 'activity' ||
-                  t.id === 'daily_logs'
-              )
-              .map((tab) => {
-                const active = activeAppTab === tab.id;
-                const TabIcon = tab.Icon;
-                const showBadge =
-                  tab.id === 'daily_logs' && (tab.badge ?? 0) > 0;
+          <div
+            style={{
+              gridTemplateColumns: `repeat(${mobileNavItems.length + 1}, minmax(0, 1fr))`,
+            }}
+            className="grid min-h-16"
+          >
+            {mobileNavItems.map((tab) => {
+              const active = activeAppTab === tab.id;
+              const TabIcon = tab.Icon;
+              const showBadge = (tab.badge ?? 0) > 0;
 
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveAppTab(tab.id)}
-                    title={tab.mobileTitle}
-                    aria-label={tab.mobileTitle}
-                    aria-current={active ? 'page' : undefined}
-                    className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 transition cursor-pointer ${
-                      active
-                        ? 'text-neutral-950 bg-white'
-                        : 'text-neutral-600 hover:bg-stone-200/60'
-                    }`}
-                  >
-                    {active && (
-                      <span className="absolute top-0 inset-x-3 h-0.5 bg-neutral-950" />
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveAppTab(tab.id)}
+                  title={tab.mobileTitle}
+                  aria-label={tab.mobileTitle}
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 transition cursor-pointer ${
+                    active
+                      ? 'text-neutral-950 bg-white'
+                      : 'text-neutral-600 hover:bg-stone-200/60'
+                  }`}
+                >
+                  {active && (
+                    <span className="absolute top-0 inset-x-3 h-0.5 bg-neutral-950" />
+                  )}
+                  <div className="relative">
+                    <TabIcon className="w-5 h-5" />
+                    {showBadge && (
+                      <span className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 inline-flex items-center justify-center bg-neutral-950 text-white text-[9px] font-bold leading-none">
+                        {tab.badge}
+                      </span>
                     )}
-                    <div className="relative">
-                      <TabIcon className="w-5 h-5" />
-                      {showBadge && (
-                        <span className="absolute -top-1.5 -right-2 min-w-[16px] h-[16px] px-1 inline-flex items-center justify-center bg-neutral-950 text-white text-[9px] font-bold leading-none">
-                          {tab.badge}
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-[10px] font-mono uppercase tracking-tight leading-none truncate max-w-full">
-                      {tab.mobileShortLabel}
-                    </span>
-                  </button>
-                );
-              })}
-
-            {canSeeReportsHub && (
-              <button
-                type="button"
-                onClick={() => setActiveAppTab('reports')}
-                title="Print & Client Reports"
-                aria-label="Reports"
-                aria-current={activeAppTab === 'reports' ? 'page' : undefined}
-                className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 transition cursor-pointer ${
-                  activeAppTab === 'reports'
-                    ? 'text-neutral-950 bg-white'
-                    : 'text-neutral-600 hover:bg-stone-200/60'
-                }`}
-              >
-                {activeAppTab === 'reports' && (
-                  <span className="absolute top-0 inset-x-3 h-0.5 bg-neutral-950" />
-                )}
-                <FileText className="w-5 h-5" />
-                <span className="text-[10px] font-mono uppercase tracking-tight leading-none">
-                  Reports
-                </span>
-              </button>
-            )}
+                  </div>
+                  <span className="text-[10px] font-mono uppercase tracking-tight leading-none truncate max-w-full">
+                    {tab.mobileShortLabel}
+                  </span>
+                </button>
+              );
+            })}
 
             <button
               type="button"

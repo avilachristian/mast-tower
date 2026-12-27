@@ -1,8 +1,22 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { BarChart3, ClipboardCheck, ClipboardList, Layers, Truck, Users } from 'lucide-react';
 import { describe, expect, it } from 'vitest';
 import type { R2Bucket } from '../worker/cloudflareTypes';
 import { createWorkerApp } from '../worker/index';
 import type { Env } from '../worker/types';
+import {
+  selectMobileBottomNavItems,
+  type MobileNavItemDescriptor,
+} from '@/app/AdminWorkspace';
 import { createSampleMast2Project } from '@/entities/project/mast2Baseline';
+import {
+  canAccess,
+  canAccessAnyInventorySubTab,
+  canAccessAnyManpowerSubTab,
+  type AccessUser,
+} from '@/shared/api/access';
+import { ProjectStatusView } from '@/widgets/project-status/ProjectStatusView';
 import { createTestD1 } from './helpers/d1';
 
 async function setupScopedEnv() {
@@ -296,5 +310,77 @@ describe('Granular module-scoped access accounts', () => {
       password: 'Password123',
     });
     expect(loginAfter.status).toBe(401);
+  });
+
+  it('places permitted tabs directly on mobile bottom nav for limited-access accounts and wraps long Stage Breakdown lists cleanly', () => {
+    const project = createSampleMast2Project();
+    // Put 12 foundations into lean_concrete so the ID list wraps cleanly instead of overflowing
+    for (let i = 1; i < project.foundations.length; i++) {
+      project.foundations[i] = {
+        ...project.foundations[i],
+        status: 'lean_concrete',
+      };
+    }
+
+    const statusHtml = renderToStaticMarkup(
+      createElement(ProjectStatusView, { project })
+    );
+    expect(statusHtml).toContain('3. Lean Concrete Poured');
+    expect(statusHtml).toContain('break-words');
+    expect(statusHtml).toContain('I-C1, I-B1');
+
+    const allTabs: MobileNavItemDescriptor[] = [
+      { id: 'project_status', mobileShortLabel: 'Status', mobileTitle: 'Project Status', Icon: BarChart3 },
+      { id: 'activity', mobileShortLabel: 'Plan', mobileTitle: '2D Activity', Icon: Layers },
+      { id: 'inspection', mobileShortLabel: 'Inspect', mobileTitle: 'Inspection', Icon: ClipboardCheck },
+      { id: 'hauling_inventory', mobileShortLabel: 'Hauling', mobileTitle: 'Hauling', Icon: Truck },
+      { id: 'daily_logs', mobileShortLabel: 'Logs', mobileTitle: 'Daily Logs', Icon: ClipboardList },
+      { id: 'manpower', mobileShortLabel: 'Crew', mobileTitle: 'Manpower', Icon: Users },
+    ];
+
+    // 1. Hauling + Manpower + Reports Hub user -> all 3 shown directly in bottom nav
+    const limitedUser: AccessUser = {
+      id: 'u-limited',
+      username: 'limited.user',
+      displayName: 'Limited User',
+      role: 'staff',
+      permissions: ['hauling', 'manpower_roster', 'reports_hub'],
+      projectIds: ['proj-limited'],
+      isActive: true,
+    };
+    const filteredForLimited = allTabs.filter((tab) =>
+      tab.id === 'hauling_inventory'
+        ? canAccessAnyInventorySubTab(limitedUser)
+        : tab.id === 'manpower'
+          ? canAccessAnyManpowerSubTab(limitedUser)
+          : tab.id === 'reports'
+            ? canAccess(limitedUser, 'reports_hub')
+            : canAccess(limitedUser, tab.id)
+    );
+    const mobileLimited = selectMobileBottomNavItems({
+      progressTabs: filteredForLimited,
+      canSeeFiles: canAccess(limitedUser, 'files'),
+      canSeeReportsHub: canAccess(limitedUser, 'reports_hub'),
+      projectFilesCount: 0,
+    });
+    expect(mobileLimited.map((t) => t.id)).toEqual([
+      'hauling_inventory',
+      'manpower',
+      'reports',
+    ]);
+
+    // 2. Full Super Admin keeps standard 4 direct tabs + More
+    const mobileFull = selectMobileBottomNavItems({
+      progressTabs: allTabs,
+      canSeeFiles: true,
+      canSeeReportsHub: true,
+      projectFilesCount: 2,
+    });
+    expect(mobileFull.map((t) => t.id)).toEqual([
+      'project_status',
+      'activity',
+      'daily_logs',
+      'reports',
+    ]);
   });
 });
