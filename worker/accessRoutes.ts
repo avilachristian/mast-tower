@@ -8,7 +8,7 @@ import {
   sessionDto,
   sha256Hex,
 } from './auth';
-import { auditStatement, diffRecords } from './audit';
+import { auditStatement, diffRecords, projectChanges } from './audit';
 import {
   applyCommand,
   CommandError,
@@ -18,9 +18,40 @@ import {
   str,
   workspaceDto,
 } from './staffDomain';
-import type { StaffPermission } from '../src/shared/api/access';
-import type { MastProjectState } from '../src/entities/project/types';
+import {
+  applyScopedStatePatch,
+  buildRedactedProjectState,
+} from './scopedProjectState';
+import {
+  ALL_STAFF_PERMISSIONS,
+  canAccess,
+  canUploadProjectMedia,
+  expandEffectivePermissions,
+  type StaffPermission,
+} from '../src/shared/api/access';
+import {
+  MAX_GOOGLE_DRIVE_UPLOAD_BYTES,
+  PROJECT_FILE_CATEGORY_ORDER,
+} from '../src/entities/project/projectFiles';
+import type {
+  MastProjectState,
+  ProjectFileCategory,
+  ProjectFileItem,
+} from '../src/entities/project/types';
 import type { D1PreparedStatement } from './cloudflareTypes';
+import {
+  ensureProjectCategoryDriveFolder,
+  fetchGoogleDriveFileStream,
+  getGoogleDriveAccessToken,
+  GoogleDriveConfigError,
+  trashGoogleDriveFile,
+  uploadFileToGoogleDrive,
+} from './googleDriveService';
+import {
+  R2UploadRejectedError,
+  uploadImageToR2,
+  type MediaCategory,
+} from './r2Service';
 
 type Persist = (
   env: Env,
@@ -30,7 +61,12 @@ type Persist = (
 ) => D1PreparedStatement;
 export function accessRoutes(
   persist: Persist,
-  invalidate: (url: string, row: ProjectRow, env: Env) => Promise<void>
+  invalidate: (url: string, row: ProjectRow, env: Env) => Promise<void>,
+  linkMedia?: (
+    env: Env,
+    projectId: string,
+    next: MastProjectState
+  ) => Promise<void>
 ) {
   const app = new Hono<{
     Bindings: Env;
@@ -116,7 +152,7 @@ export function accessRoutes(
   function permissions(v: unknown): StaffPermission[] {
     if (
       !Array.isArray(v) ||
-      v.some((x) => x !== 'manpower_payroll' && x !== 'hauling_inventory')
+      v.some((x) => !ALL_STAFF_PERMISSIONS.includes(x as StaffPermission))
     )
       throw new CommandError('Invalid permissions.');
     return [...new Set(v)] as StaffPermission[];
@@ -335,6 +371,31 @@ export function accessRoutes(
     ]);
     return c.json({ ok: true });
   });
+  app.delete('/users/:id', async (c) => {
+    const id = c.req.param('id'),
+      row = await c.env.DB.prepare('SELECT * FROM admin_users WHERE id = ?')
+        .bind(id)
+        .first<AdminUserRow>();
+    if (!row) throw new CommandError('Account not found.', 404);
+    if (row.role === 'super_admin')
+      throw new CommandError('The Site Engineer account is protected.', 403);
+    if (isSafetyOfficerRow(row))
+      throw new CommandError(
+        'The Safety Officer account is managed via server secrets.',
+        403
+      );
+    const before = await sessionDto(c.env, row);
+    await c.env.DB.batch([
+      c.env.DB.prepare('DELETE FROM admin_sessions WHERE user_id = ?').bind(id),
+      c.env.DB.prepare('DELETE FROM admin_user_projects WHERE user_id = ?').bind(id),
+      c.env.DB.prepare('DELETE FROM admin_users WHERE id = ? AND role = ?').bind(
+        id,
+        'staff'
+      ),
+      accountAudit(c.env, c.get('adminUser')!, id, before, null, 'DELETE'),
+    ]);
+    return c.json({ ok: true });
+  });
   app.use('/staff/*', async (c, next) => {
     if (c.get('adminUser')?.role === 'safety_officer') {
       return c.json({ error: 'Staff workspace access required.' }, 403);
@@ -344,14 +405,14 @@ export function accessRoutes(
   app.get('/staff/projects', async (c) => {
     const user = c.get('adminUser')!;
     const projects = await c.env.DB.prepare(
-      'SELECT p.id, p.name FROM projects p JOIN admin_user_projects a ON a.project_id = p.id WHERE a.user_id = ? ORDER BY p.name'
+      'SELECT p.id, p.name, p.slug, p.project_type AS projectType, p.version, p.created_at AS createdAt, p.updated_at AS updatedAt FROM projects p JOIN admin_user_projects a ON a.project_id = p.id WHERE a.user_id = ? ORDER BY p.updated_at DESC, p.name'
     )
       .bind(user.id)
       .all();
     return c.json({ projects: projects.results });
   });
   async function assigned(env: Env, user: AdminSessionUser, id: string) {
-    if (!user.projectIds.includes(id))
+    if (user.role !== 'super_admin' && !user.projectIds.includes(id))
       throw new CommandError('Project not found.', 404);
     const row = await env.DB.prepare('SELECT * FROM projects WHERE id = ?')
       .bind(id)
@@ -359,6 +420,277 @@ export function accessRoutes(
     if (!row) throw new CommandError('Project not found.', 404);
     return row;
   }
+  app.get('/staff/projects/:id/state', async (c) => {
+    const user = c.get('adminUser')!;
+    const row = await assigned(c.env, user, c.req.param('id'));
+    const fullState = JSON.parse(row.state_json) as MastProjectState;
+    const redactedState = buildRedactedProjectState(fullState, user);
+    let clientSettings: unknown = undefined;
+    try {
+      clientSettings = JSON.parse(row.client_settings_json);
+    } catch {
+      clientSettings = undefined;
+    }
+    return c.json({
+      project: {
+        id: row.id,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        version: row.version,
+        syncStatus: 'synced' as const,
+        ...(clientSettings ? { clientSettings } : {}),
+        state: redactedState,
+      },
+      permissions: user.permissions,
+      expandedPermissions: Array.from(
+        expandEffectivePermissions(user.permissions)
+      ),
+    });
+  });
+  app.put('/staff/projects/:id/scoped-save', async (c) => {
+    const user = c.get('adminUser')!;
+    const row = await assigned(c.env, user, c.req.param('id'));
+    const body = object(await c.req.json());
+    exact(body, ['expectedVersion', 'patch']);
+    const expectedVersion = Number(body.expectedVersion);
+    if (!Number.isInteger(expectedVersion) || expectedVersion < 1) {
+      throw new CommandError('Invalid expectedVersion.');
+    }
+    const patch = object(body.patch);
+    if (expectedVersion !== row.version) {
+      const latestFull = JSON.parse(row.state_json) as MastProjectState;
+      return c.json(
+        {
+          error:
+            'This project was updated on another device. Reload the latest copy before saving.',
+          code: 'VERSION_CONFLICT',
+          latestProject: {
+            id: row.id,
+            createdAt: row.created_at,
+            updatedAt: row.updated_at,
+            version: row.version,
+            syncStatus: 'synced' as const,
+            state: buildRedactedProjectState(latestFull, user),
+          },
+        },
+        409
+      );
+    }
+    const prevState = JSON.parse(row.state_json) as MastProjectState;
+    const nextState = applyScopedStatePatch(prevState, patch, user);
+    const now = new Date().toISOString();
+    const nextVersion = row.version + 1;
+    const opId = `scoped-${crypto.randomUUID()}`;
+    const results = await c.env.DB.batch([
+      persist(c.env, row, nextState, now),
+      auditStatement(
+        c.env,
+        user,
+        row.id,
+        projectChanges(prevState, nextState),
+        opId,
+        row.version,
+        nextVersion
+      ),
+    ]);
+    if (results[0].meta.changes !== 1) {
+      throw new CommandError(
+        'Project changed concurrently. Refresh and retry.',
+        409
+      );
+    }
+    if (linkMedia) {
+      await linkMedia(c.env, row.id, nextState).catch(() => undefined);
+    }
+    await invalidate(c.req.url, row, c.env);
+    return c.json({
+      project: {
+        id: row.id,
+        createdAt: row.created_at,
+        updatedAt: now,
+        version: nextVersion,
+        syncStatus: 'synced' as const,
+        state: buildRedactedProjectState(nextState, user),
+      },
+      version: nextVersion,
+    });
+  });
+  app.post('/staff/projects/:id/images/upload', async (c) => {
+    const user = c.get('adminUser')!;
+    if (!canUploadProjectMedia(user)) {
+      throw new CommandError('Media upload is not permitted for this account.', 403);
+    }
+    const row = await assigned(c.env, user, c.req.param('id'));
+    try {
+      const formData = await c.req.formData();
+      const file = formData.get('file');
+      if (!file || typeof file === 'string') {
+        return c.json(
+          { error: 'Image file field is required.', code: 'MISSING_FILE' },
+          400
+        );
+      }
+      const categoryRaw = String(formData.get('category') || 'daily_log');
+      const category: MediaCategory =
+        categoryRaw === 'inspection' ||
+        categoryRaw === 'daily_log' ||
+        categoryRaw === 'weekly_report' ||
+        categoryRaw === 'logo' ||
+        categoryRaw === 'signature' ||
+        categoryRaw === 'manpower'
+          ? categoryRaw
+          : 'daily_log';
+      const uploadedFile = file as File;
+      const bytes = await uploadedFile.arrayBuffer();
+      const result = await uploadImageToR2(c.env, {
+        projectId: row.id,
+        category,
+        contentType: uploadedFile.type || 'image/jpeg',
+        originalName: uploadedFile.name,
+        bytes,
+      });
+      return c.json(result, 201);
+    } catch (err) {
+      if (err instanceof R2UploadRejectedError) {
+        return c.json(
+          { error: err.message, code: err.code, storage: err.storage },
+          err.statusCode
+        );
+      }
+      return c.json(
+        {
+          error:
+            err instanceof Error ? err.message : 'Failed to upload image.',
+          code: 'UPLOAD_FAILED',
+        },
+        500
+      );
+    }
+  });
+  app.post('/staff/projects/:id/files/upload', async (c) => {
+    const user = c.get('adminUser')!;
+    if (!canAccess(user, 'files')) {
+      throw new CommandError('Project Files access required.', 403);
+    }
+    const row = await assigned(c.env, user, c.req.param('id'));
+    const fullState = JSON.parse(row.state_json) as MastProjectState;
+    try {
+      const contentLength = Number(c.req.header('Content-Length') || 0);
+      if (contentLength > MAX_GOOGLE_DRIVE_UPLOAD_BYTES + 2 * 1024 * 1024) {
+        return c.json(
+          {
+            error:
+              'File exceeds the 25 MB direct upload limit. Upload large files in Google Drive and paste the link here.',
+            code: 'PAYLOAD_TOO_LARGE',
+          },
+          413
+        );
+      }
+      const formData = await c.req.formData();
+      const fileField = formData.get('file');
+      if (!fileField || typeof fileField === 'string') {
+        return c.json(
+          { error: 'File field is required.', code: 'MISSING_FILE' },
+          400
+        );
+      }
+      const uploadedFile = fileField as File;
+      if (uploadedFile.size > MAX_GOOGLE_DRIVE_UPLOAD_BYTES) {
+        return c.json(
+          {
+            error: 'File exceeds the 25 MB direct upload limit.',
+            code: 'PAYLOAD_TOO_LARGE',
+          },
+          413
+        );
+      }
+      const categoryRaw = String(
+        formData.get('category') || 'other'
+      ) as ProjectFileCategory;
+      const category: ProjectFileCategory = PROJECT_FILE_CATEGORY_ORDER.includes(
+        categoryRaw
+      )
+        ? categoryRaw
+        : 'other';
+      const notes = String(formData.get('notes') || '').trim() || undefined;
+      const { accessToken, integration } = await getGoogleDriveAccessToken(c.env);
+      const { projectFolderId, categoryFolderId } =
+        await ensureProjectCategoryDriveFolder(c.env, accessToken, integration, {
+          projectFolderId: fullState.googleDriveFolderId || null,
+          projectName: fullState.reportDetails?.projectName || fullState.projectName,
+          category,
+        });
+      const uploaded = await uploadFileToGoogleDrive(accessToken, {
+        folderId: categoryFolderId,
+        file: uploadedFile,
+        fileName: uploadedFile.name || 'project-file',
+        mimeType: uploadedFile.type || 'application/octet-stream',
+      });
+      const fileItem: ProjectFileItem = {
+        id: `pfile-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        name: uploaded.name,
+        category,
+        source: 'google_drive_upload',
+        driveFileId: uploaded.driveFileId,
+        driveFolderId: categoryFolderId,
+        webViewLink: uploaded.webViewLink,
+        previewUrl: uploaded.previewUrl,
+        mimeType: uploaded.mimeType,
+        sizeBytes: uploaded.sizeBytes,
+        uploadedBy: user.displayName || user.username || 'Staff',
+        uploadedAt: new Date().toISOString().slice(0, 10),
+        ...(notes ? { notes } : {}),
+      };
+      return c.json({ file: fileItem, projectFolderId }, 201);
+    } catch (err) {
+      if (err instanceof GoogleDriveConfigError) {
+        return c.json({ error: err.message, code: err.code }, err.status as 400);
+      }
+      return c.json(
+        { error: err instanceof Error ? err.message : 'Failed to upload file.' },
+        500
+      );
+    }
+  });
+  app.get('/staff/projects/:id/files/content/:driveFileId', async (c) => {
+    const user = c.get('adminUser')!;
+    if (!canAccess(user, 'files')) {
+      throw new CommandError('Project Files access required.', 403);
+    }
+    const row = await assigned(c.env, user, c.req.param('id'));
+    const fullState = JSON.parse(row.state_json) as MastProjectState;
+    const driveFileId = c.req.param('driveFileId').trim();
+    const linked = (fullState.projectFiles ?? []).some(
+      (f) => f.driveFileId === driveFileId
+    );
+    if (!linked) {
+      return c.json({ error: 'File not found in this project.' }, 404);
+    }
+    const { accessToken } = await getGoogleDriveAccessToken(c.env);
+    return fetchGoogleDriveFileStream(
+      accessToken,
+      driveFileId,
+      c.req.header('Range')
+    );
+  });
+  app.delete('/staff/projects/:id/files/:driveFileId', async (c) => {
+    const user = c.get('adminUser')!;
+    if (!canAccess(user, 'files')) {
+      throw new CommandError('Project Files access required.', 403);
+    }
+    const row = await assigned(c.env, user, c.req.param('id'));
+    const fullState = JSON.parse(row.state_json) as MastProjectState;
+    const driveFileId = c.req.param('driveFileId').trim();
+    const linked = (fullState.projectFiles ?? []).some(
+      (f) => f.driveFileId === driveFileId
+    );
+    if (!linked) {
+      return c.json({ error: 'File not found in this project.' }, 404);
+    }
+    const { accessToken } = await getGoogleDriveAccessToken(c.env);
+    const deleted = await trashGoogleDriveFile(accessToken, driveFileId);
+    return c.json({ deleted });
+  });
   app.get('/staff/projects/:id/workspace', async (c) => {
     const user = c.get('adminUser')!;
     return c.json({

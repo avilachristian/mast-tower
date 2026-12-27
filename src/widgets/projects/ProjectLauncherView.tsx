@@ -106,6 +106,8 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
   const [migratingCloud, setMigratingCloud] = useState(false);
 
   const authStatus = useAuthStore((s) => s.status);
+  const authUser = useAuthStore((s) => s.user);
+  const isSuperAdmin = !authUser || authUser.role === 'super_admin';
   const unsyncedCount = useMemo(
     () => projects.filter((p) => doesRecordNeedSync(p)).length,
     [projects]
@@ -337,52 +339,58 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="inline-flex items-center gap-1.5 min-h-10 sm:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-              <span>Workspace</span>
-            </button>
+            {projects.length > 0 && (
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex items-center gap-1.5 min-h-10 sm:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                <span>Workspace</span>
+              </button>
+            )}
 
-            <button
-              type="button"
-              onClick={() => importInputRef.current?.click()}
-              title="Import JSON as New Project"
-              className="inline-flex items-center gap-1.5 min-h-10 sm:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
-            >
-              <Upload className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-slate-500" />
-              <span className="sm:hidden">Import JSON</span>
-              <span className="hidden sm:inline">Import JSON as New Project</span>
-            </button>
-            <input
-              ref={importInputRef}
-              type="file"
-              accept="application/json"
-              onChange={handleImportFile}
-              className="hidden"
-            />
+            {isSuperAdmin && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => importInputRef.current?.click()}
+                  title="Import JSON as New Project"
+                  className="inline-flex items-center gap-1.5 min-h-10 sm:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                >
+                  <Upload className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-slate-500" />
+                  <span className="sm:hidden">Import JSON</span>
+                  <span className="hidden sm:inline">Import JSON as New Project</span>
+                </button>
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept="application/json"
+                  onChange={handleImportFile}
+                  className="hidden"
+                />
 
-            <button
-              type="button"
-              onClick={handleExportWorkspace}
-              title="Export all projects as a backup archive"
-              className="inline-flex items-center gap-1.5 min-h-10 sm:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
-            >
-              <Download className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-slate-500" />
-              <span className="sm:hidden">Backup All</span>
-              <span className="hidden sm:inline">Backup All Projects</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={handleExportWorkspace}
+                  title="Export all projects as a backup archive"
+                  className="inline-flex items-center gap-1.5 min-h-10 sm:min-h-0 px-3 py-2 sm:py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+                >
+                  <Download className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-slate-500" />
+                  <span className="sm:hidden">Backup All</span>
+                  <span className="hidden sm:inline">Backup All Projects</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={handleOpenCreate}
-              className="inline-flex items-center gap-1.5 min-h-10 sm:min-h-0 px-3.5 py-2 sm:py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-xs cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              New Project
-            </button>
+                <button
+                  type="button"
+                  onClick={handleOpenCreate}
+                  className="inline-flex items-center gap-1.5 min-h-10 sm:min-h-0 px-3.5 py-2 sm:py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-xs cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  New Project
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -1115,7 +1123,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                         {isActive ? 'Resume Workspace' : 'Open Project'}
                       </button>
 
-                      {!isStandalone && (
+                      {isSuperAdmin && !isStandalone && (
                         <button
                           type="button"
                           onClick={() => setVisibilityProjectId(record.id)}
@@ -1131,49 +1139,53 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                         </button>
                       )}
 
-                      <button
-                        type="button"
-                        onClick={() => handleDuplicate(record, displayName)}
-                        title="Duplicate project"
-                        aria-label={`Duplicate ${displayName}`}
-                        className="shrink-0 h-10 w-10 sm:h-auto sm:w-auto inline-flex items-center justify-center p-2 sm:p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 cursor-pointer"
-                      >
-                        <Copy className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                      </button>
+                      {isSuperAdmin && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleDuplicate(record, displayName)}
+                            title="Duplicate project"
+                            aria-label={`Duplicate ${displayName}`}
+                            className="shrink-0 h-10 w-10 sm:h-auto sm:w-auto inline-flex items-center justify-center p-2 sm:p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 cursor-pointer"
+                          >
+                            <Copy className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                          </button>
 
-                      <button
-                        type="button"
-                        onClick={() => handleExportRecord(record, displayName)}
-                        title="Export project JSON backup"
-                        aria-label={`Export ${displayName}`}
-                        className="shrink-0 h-10 w-10 sm:h-auto sm:w-auto inline-flex items-center justify-center p-2 sm:p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 cursor-pointer"
-                      >
-                        <Download className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                      </button>
+                          <button
+                            type="button"
+                            onClick={() => handleExportRecord(record, displayName)}
+                            title="Export project JSON backup"
+                            aria-label={`Export ${displayName}`}
+                            className="shrink-0 h-10 w-10 sm:h-auto sm:w-auto inline-flex items-center justify-center p-2 sm:p-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 cursor-pointer"
+                          >
+                            <Download className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                          </button>
 
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const msg =
-                            projects.length === 1
-                              ? `Delete "${displayName}" and start a fresh blank project?`
-                              : `Delete project "${displayName}"? Export a JSON backup first if you still need it.`;
-                          const ok = await requestConfirm({
-                            tone: 'danger',
-                            title: 'Delete Project?',
-                            message: msg,
-                            confirmLabel: 'Delete Project',
-                          });
-                          if (ok) {
-                            deleteProject(record.id);
-                          }
-                        }}
-                        title="Delete project"
-                        aria-label={`Delete ${displayName}`}
-                        className="h-10 w-10 sm:h-auto sm:w-auto inline-flex items-center justify-center p-2 sm:p-1.5 rounded-lg border border-slate-200 hover:border-rose-200 hover:bg-rose-50 text-slate-500 hover:text-rose-600 cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-                      </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const msg =
+                                projects.length === 1
+                                  ? `Delete "${displayName}" and start a fresh blank project?`
+                                  : `Delete project "${displayName}"? Export a JSON backup first if you still need it.`;
+                              const ok = await requestConfirm({
+                                tone: 'danger',
+                                title: 'Delete Project?',
+                                message: msg,
+                                confirmLabel: 'Delete Project',
+                              });
+                              if (ok) {
+                                deleteProject(record.id);
+                              }
+                            }}
+                            title="Delete project"
+                            aria-label={`Delete ${displayName}`}
+                            className="h-10 w-10 sm:h-auto sm:w-auto inline-flex items-center justify-center p-2 sm:p-1.5 rounded-lg border border-slate-200 hover:border-rose-200 hover:bg-rose-50 text-slate-500 hover:text-rose-600 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1181,22 +1193,35 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
             }
           )}
 
+          {!isSuperAdmin && projects.length === 0 && (
+            <div className="col-span-full rounded-xl border border-amber-300 bg-amber-50 p-6 text-center space-y-2">
+              <div className="text-sm font-bold text-amber-950">
+                No Cloud Projects Assigned Yet
+              </div>
+              <p className="text-xs text-amber-800 max-w-md mx-auto">
+                Ask the Site Engineer / Admin to assign your account (`@{authUser?.username}`) to one or more synced projects inside Settings → Accounts &amp; Access.
+              </p>
+            </div>
+          )}
+
           {/* Quick Add Project Dashed Card */}
-          <button
-            type="button"
-            onClick={handleOpenCreate}
-            className="rounded-xl border-2 border-dashed border-slate-300 hover:border-sky-400 hover:bg-sky-50/50 p-6 flex flex-col items-center justify-center text-center gap-2 min-h-[240px] transition cursor-pointer group"
-          >
-            <div className="w-11 h-11 rounded-full bg-slate-100 group-hover:bg-sky-100 text-slate-500 group-hover:text-sky-600 flex items-center justify-center transition">
-              <Plus className="w-6 h-6" />
-            </div>
-            <div className="text-sm font-bold text-slate-800 group-hover:text-sky-700">
-              Create New Project
-            </div>
-            <div className="text-xs text-slate-500 max-w-[210px]">
-              Start a new tower foundation &amp; reporting workspace cleanly
-            </div>
-          </button>
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={handleOpenCreate}
+              className="rounded-xl border-2 border-dashed border-slate-300 hover:border-sky-400 hover:bg-sky-50/50 p-6 flex flex-col items-center justify-center text-center gap-2 min-h-[240px] transition cursor-pointer group"
+            >
+              <div className="w-11 h-11 rounded-full bg-slate-100 group-hover:bg-sky-100 text-slate-500 group-hover:text-sky-600 flex items-center justify-center transition">
+                <Plus className="w-6 h-6" />
+              </div>
+              <div className="text-sm font-bold text-slate-800 group-hover:text-sky-700">
+                Create New Project
+              </div>
+              <div className="text-xs text-slate-500 max-w-[210px]">
+                Start a new tower foundation &amp; reporting workspace cleanly
+              </div>
+            </button>
+          )}
         </div>
 
         <div className="pb-16 sm:pb-12">

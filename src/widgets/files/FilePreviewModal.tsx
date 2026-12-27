@@ -8,6 +8,8 @@ import {
   resolveInAppPreviewKind,
 } from '@/entities/project/projectFiles';
 import type { ProjectFileItem } from '@/entities/project/types';
+import { useAuthStore } from '@/shared/state/authStore';
+import { useProjectStore } from '@/shared/state/projectStore';
 
 export function FilePreviewModal({
   file,
@@ -36,6 +38,9 @@ export function FilePreviewModal({
     };
   }, [file, onClose]);
 
+  const authRole = useAuthStore((s) => s.user?.role);
+  const activeProjectId = useProjectStore((s) => s.activeProjectId);
+
   if (!file) return null;
 
   const previewKind = resolveInAppPreviewKind(file);
@@ -43,7 +48,9 @@ export function FilePreviewModal({
     PROJECT_FILE_CATEGORY_META[file.category] ?? PROJECT_FILE_CATEGORY_META.other;
   const sizeLabel = formatFileSizeBytes(file.sizeBytes);
   const streamUrl = file.driveFileId
-    ? getAdminDriveFileContentUrl(file.driveFileId)
+    ? authRole === 'staff' && activeProjectId
+      ? `/api/admin/staff/projects/${encodeURIComponent(activeProjectId)}/files/content/${encodeURIComponent(file.driveFileId)}`
+      : getAdminDriveFileContentUrl(file.driveFileId)
     : undefined;
 
   const modal = (

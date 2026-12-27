@@ -62,10 +62,21 @@ import type {
   ProjectRow,
   PublicProjectSummary,
 } from './types';
+import {
+  resolveManpowerRoster,
+} from '../src/entities/project/manpowerPayroll';
+import {
+  isWorkerIdExpired,
+  resolveManpowerIdLogoUrl,
+  resolveMemberEmployeeId,
+  resolveMemberExpirationDate,
+  resolveMemberIssuedDate,
+} from '../src/entities/project/manpowerIdCard';
 import type {
   ClientProjectShowcaseDto,
   ProjectFileCategory,
   ProjectFileItem,
+  PublicWorkerIdVerificationDto,
 } from '../src/entities/project/types';
 
 export interface WorkerAppOptions {
@@ -666,6 +677,179 @@ export function createWorkerApp(options?: WorkerAppOptions) {
     return res;
   });
 
+  // ---------------------------------------------------------------------------
+  // Public Worker ID Verification Endpoints (No Auth, Strictly Sanitized)
+  // ---------------------------------------------------------------------------
+  app.get('/api/public/verify-id/:projectId/:memberId', async (c) => {
+    const projectIdOrSlug = decodeURIComponent(c.req.param('projectId')).trim();
+    const memberIdOrCode = decodeURIComponent(c.req.param('memberId')).trim();
+    const row = await c.env.DB.prepare(
+      'SELECT * FROM projects WHERE id = ? OR slug = ? LIMIT 1'
+    )
+      .bind(projectIdOrSlug, projectIdOrSlug)
+      .first<ProjectRow>();
+
+    if (!row) {
+      return c.json(
+        {
+          error: 'Worker ID record not found.',
+          code: 'NOT_FOUND',
+        },
+        404,
+        { 'Cache-Control': 'no-store' }
+      );
+    }
+
+    const state = parseJsonSafe<MastProjectState | null>(row.state_json, null);
+    if (!state) {
+      return c.json({ error: 'Project state unavailable.' }, 404);
+    }
+
+    const roster = resolveManpowerRoster(state);
+    const idConfig = state.manpowerIdConfig;
+    let memberIndex = roster.findIndex((m) => m.id === memberIdOrCode);
+    if (memberIndex === -1) {
+      const needle = memberIdOrCode.toLowerCase();
+      memberIndex = roster.findIndex(
+        (m, i) =>
+          resolveMemberEmployeeId(m, i, idConfig).toLowerCase() === needle
+      );
+    }
+
+    if (memberIndex === -1) {
+      return c.json(
+        {
+          error: 'Worker ID not registered in this project.',
+          code: 'NOT_FOUND',
+        },
+        404,
+        { 'Cache-Control': 'no-store' }
+      );
+    }
+
+    const member = roster[memberIndex];
+    const employeeIdNo = resolveMemberEmployeeId(member, memberIndex, idConfig);
+    const issuedDate = resolveMemberIssuedDate(member, idConfig) || undefined;
+    const expirationDate =
+      resolveMemberExpirationDate(member, idConfig) || undefined;
+    const todayIso = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Manila',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    const expired = isWorkerIdExpired(expirationDate, todayIso);
+
+    let status: PublicWorkerIdVerificationDto['status'] = 'valid';
+    let statusReason = 'Active & Verified Site Personnel';
+    if (!member.active) {
+      status = 'inactive';
+      statusReason = 'ID Deactivated / No Longer Active on Project';
+    } else if (expired) {
+      status = 'expired';
+      statusReason = `ID Validity Expired on ${expirationDate}`;
+    }
+
+    const rawPhoto = member.photoDataUrl?.trim() || '';
+    const rawLogo = resolveManpowerIdLogoUrl(state, idConfig);
+    const photoUrl = rawPhoto
+      ? rawPhoto.startsWith('/api/images/')
+        ? `/api/public/verify-id/${encodeURIComponent(row.id)}/${encodeURIComponent(member.id)}/asset/photo`
+        : rawPhoto
+      : undefined;
+    const logoUrl = rawLogo
+      ? rawLogo.startsWith('/api/images/')
+        ? `/api/public/verify-id/${encodeURIComponent(row.id)}/${encodeURIComponent(member.id)}/asset/logo`
+        : rawLogo
+      : undefined;
+
+    const payload: PublicWorkerIdVerificationDto = {
+      valid: status === 'valid',
+      status,
+      statusReason,
+      employeeIdNo,
+      name: member.name,
+      position: member.position,
+      category: member.category,
+      active: member.active,
+      issuedDate,
+      expirationDate,
+      projectName:
+        state.reportDetails?.projectName?.trim() ||
+        state.projectName ||
+        row.name,
+      projectLocation:
+        state.reportDetails?.projectLocation?.trim() || state.location || '',
+      companyName:
+        idConfig?.companyName?.trim() ||
+        state.reportDetails?.contractor?.trim() ||
+        state.contractor ||
+        'Contractor',
+      companyTagline: idConfig?.companyTagline?.trim() || undefined,
+      hasPhoto: Boolean(photoUrl),
+      photoUrl,
+      hasLogo: Boolean(logoUrl),
+      logoUrl,
+      verifiedAt: new Date().toISOString(),
+    };
+
+    return c.json({ verification: payload }, 200, {
+      'Cache-Control': 'no-store',
+    });
+  });
+
+  app.get(
+    '/api/public/verify-id/:projectId/:memberId/asset/:assetKind',
+    async (c) => {
+      const projectIdOrSlug = decodeURIComponent(
+        c.req.param('projectId')
+      ).trim();
+      const memberIdOrCode = decodeURIComponent(c.req.param('memberId')).trim();
+      const assetKind = c.req.param('assetKind');
+      if (assetKind !== 'photo' && assetKind !== 'logo') {
+        return c.json({ error: 'Invalid asset kind' }, 400);
+      }
+      const row = await c.env.DB.prepare(
+        'SELECT state_json, id FROM projects WHERE id = ? OR slug = ? LIMIT 1'
+      )
+        .bind(projectIdOrSlug, projectIdOrSlug)
+        .first<{ state_json: string; id: string }>();
+      if (!row) return c.json({ error: 'Not found' }, 404);
+      const state = parseJsonSafe<MastProjectState | null>(row.state_json, null);
+      if (!state) return c.json({ error: 'Not found' }, 404);
+      const roster = resolveManpowerRoster(state);
+      const idConfig = state.manpowerIdConfig;
+      const member =
+        roster.find((m) => m.id === memberIdOrCode) ??
+        roster.find(
+          (m, i) =>
+            resolveMemberEmployeeId(m, i, idConfig).toLowerCase() ===
+            memberIdOrCode.toLowerCase()
+        );
+      if (!member) return c.json({ error: 'Not found' }, 404);
+      const rawUrl =
+        assetKind === 'photo'
+          ? member.photoDataUrl?.trim()
+          : resolveManpowerIdLogoUrl(state, idConfig);
+      const objectKey = parseMediaObjectKeyFromPathname(
+        rawUrl || '',
+        MEDIA_URL_PREFIX
+      );
+      if (!objectKey) return c.json({ error: 'Asset not stored in R2' }, 404);
+      const r2Object = await c.env.IMAGES_BUCKET.get(objectKey);
+      if (!r2Object) return c.json({ error: 'Image missing' }, 404);
+      const headers = new Headers();
+      if (r2Object.httpMetadata?.contentType) {
+        headers.set('Content-Type', r2Object.httpMetadata.contentType);
+      } else {
+        headers.set('Content-Type', 'image/jpeg');
+      }
+      headers.set('Cache-Control', 'public, max-age=300');
+      headers.set('X-Content-Type-Options', 'nosniff');
+      return new Response(r2Object.body as BodyInit, { status: 200, headers });
+    }
+  );
+
   app.get('/api/client/projects/:idOrSlug', async (c) => {
     const idOrSlug = c.req.param('idOrSlug');
     const cacheReq = buildCanonicalCacheRequest(
@@ -788,6 +972,179 @@ export function createWorkerApp(options?: WorkerAppOptions) {
 
     return res;
   });
+
+  // ---------------------------------------------------------------------------
+  // Public Worker ID Verification Endpoints (No Auth, Strictly Sanitized)
+  // ---------------------------------------------------------------------------
+  app.get('/api/public/verify-id/:projectId/:memberId', async (c) => {
+    const projectIdOrSlug = decodeURIComponent(c.req.param('projectId')).trim();
+    const memberIdOrCode = decodeURIComponent(c.req.param('memberId')).trim();
+    const row = await c.env.DB.prepare(
+      'SELECT * FROM projects WHERE id = ? OR slug = ? LIMIT 1'
+    )
+      .bind(projectIdOrSlug, projectIdOrSlug)
+      .first<ProjectRow>();
+
+    if (!row) {
+      return c.json(
+        {
+          error: 'Worker ID record not found.',
+          code: 'NOT_FOUND',
+        },
+        404,
+        { 'Cache-Control': 'no-store' }
+      );
+    }
+
+    const state = parseJsonSafe<MastProjectState | null>(row.state_json, null);
+    if (!state) {
+      return c.json({ error: 'Project state unavailable.' }, 404);
+    }
+
+    const roster = resolveManpowerRoster(state);
+    const idConfig = state.manpowerIdConfig;
+    let memberIndex = roster.findIndex((m) => m.id === memberIdOrCode);
+    if (memberIndex === -1) {
+      const needle = memberIdOrCode.toLowerCase();
+      memberIndex = roster.findIndex(
+        (m, i) =>
+          resolveMemberEmployeeId(m, i, idConfig).toLowerCase() === needle
+      );
+    }
+
+    if (memberIndex === -1) {
+      return c.json(
+        {
+          error: 'Worker ID not registered in this project.',
+          code: 'NOT_FOUND',
+        },
+        404,
+        { 'Cache-Control': 'no-store' }
+      );
+    }
+
+    const member = roster[memberIndex];
+    const employeeIdNo = resolveMemberEmployeeId(member, memberIndex, idConfig);
+    const issuedDate = resolveMemberIssuedDate(member, idConfig) || undefined;
+    const expirationDate =
+      resolveMemberExpirationDate(member, idConfig) || undefined;
+    const todayIso = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Manila',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    const expired = isWorkerIdExpired(expirationDate, todayIso);
+
+    let status: PublicWorkerIdVerificationDto['status'] = 'valid';
+    let statusReason = 'Active & Verified Site Personnel';
+    if (!member.active) {
+      status = 'inactive';
+      statusReason = 'ID Deactivated / No Longer Active on Project';
+    } else if (expired) {
+      status = 'expired';
+      statusReason = `ID Validity Expired on ${expirationDate}`;
+    }
+
+    const rawPhoto = member.photoDataUrl?.trim() || '';
+    const rawLogo = resolveManpowerIdLogoUrl(state, idConfig);
+    const photoUrl = rawPhoto
+      ? rawPhoto.startsWith('/api/images/')
+        ? `/api/public/verify-id/${encodeURIComponent(row.id)}/${encodeURIComponent(member.id)}/asset/photo`
+        : rawPhoto
+      : undefined;
+    const logoUrl = rawLogo
+      ? rawLogo.startsWith('/api/images/')
+        ? `/api/public/verify-id/${encodeURIComponent(row.id)}/${encodeURIComponent(member.id)}/asset/logo`
+        : rawLogo
+      : undefined;
+
+    const payload: PublicWorkerIdVerificationDto = {
+      valid: status === 'valid',
+      status,
+      statusReason,
+      employeeIdNo,
+      name: member.name,
+      position: member.position,
+      category: member.category,
+      active: member.active,
+      issuedDate,
+      expirationDate,
+      projectName:
+        state.reportDetails?.projectName?.trim() ||
+        state.projectName ||
+        row.name,
+      projectLocation:
+        state.reportDetails?.projectLocation?.trim() || state.location || '',
+      companyName:
+        idConfig?.companyName?.trim() ||
+        state.reportDetails?.contractor?.trim() ||
+        state.contractor ||
+        'Contractor',
+      companyTagline: idConfig?.companyTagline?.trim() || undefined,
+      hasPhoto: Boolean(photoUrl),
+      photoUrl,
+      hasLogo: Boolean(logoUrl),
+      logoUrl,
+      verifiedAt: new Date().toISOString(),
+    };
+
+    return c.json({ verification: payload }, 200, {
+      'Cache-Control': 'no-store',
+    });
+  });
+
+  app.get(
+    '/api/public/verify-id/:projectId/:memberId/asset/:assetKind',
+    async (c) => {
+      const projectIdOrSlug = decodeURIComponent(
+        c.req.param('projectId')
+      ).trim();
+      const memberIdOrCode = decodeURIComponent(c.req.param('memberId')).trim();
+      const assetKind = c.req.param('assetKind');
+      if (assetKind !== 'photo' && assetKind !== 'logo') {
+        return c.json({ error: 'Invalid asset kind' }, 400);
+      }
+      const row = await c.env.DB.prepare(
+        'SELECT state_json, id FROM projects WHERE id = ? OR slug = ? LIMIT 1'
+      )
+        .bind(projectIdOrSlug, projectIdOrSlug)
+        .first<{ state_json: string; id: string }>();
+      if (!row) return c.json({ error: 'Not found' }, 404);
+      const state = parseJsonSafe<MastProjectState | null>(row.state_json, null);
+      if (!state) return c.json({ error: 'Not found' }, 404);
+      const roster = resolveManpowerRoster(state);
+      const idConfig = state.manpowerIdConfig;
+      const member =
+        roster.find((m) => m.id === memberIdOrCode) ??
+        roster.find(
+          (m, i) =>
+            resolveMemberEmployeeId(m, i, idConfig).toLowerCase() ===
+            memberIdOrCode.toLowerCase()
+        );
+      if (!member) return c.json({ error: 'Not found' }, 404);
+      const rawUrl =
+        assetKind === 'photo'
+          ? member.photoDataUrl?.trim()
+          : resolveManpowerIdLogoUrl(state, idConfig);
+      const objectKey = parseMediaObjectKeyFromPathname(
+        rawUrl || '',
+        MEDIA_URL_PREFIX
+      );
+      if (!objectKey) return c.json({ error: 'Asset not stored in R2' }, 404);
+      const r2Object = await c.env.IMAGES_BUCKET.get(objectKey);
+      if (!r2Object) return c.json({ error: 'Image missing' }, 404);
+      const headers = new Headers();
+      if (r2Object.httpMetadata?.contentType) {
+        headers.set('Content-Type', r2Object.httpMetadata.contentType);
+      } else {
+        headers.set('Content-Type', 'image/jpeg');
+      }
+      headers.set('Cache-Control', 'public, max-age=300');
+      headers.set('X-Content-Type-Options', 'nosniff');
+      return new Response(r2Object.body as BodyInit, { status: 200, headers });
+    }
+  );
 
   // ---------------------------------------------------------------------------
   // Same-Origin Image Serving from R2 (Edge Cached for Public + Scoped Auth for Internal)
@@ -1044,6 +1401,12 @@ export function createWorkerApp(options?: WorkerAppOptions) {
       (url, row, env) =>
         allVisibleProjectInvalidationPaths(env, [row.id, row.slug]).then(
           (paths) => purgeCacheKeys(edgeCache, url, paths)
+        ),
+      (env, projectId, nextState) =>
+        linkProjectMediaKeys(
+          env,
+          projectId,
+          extractMediaKeysFromProjectState(nextState)
         )
     )
   );
@@ -2308,7 +2671,8 @@ export function createWorkerApp(options?: WorkerAppOptions) {
         categoryRaw === 'safety_report' ||
         categoryRaw === 'site_survey' ||
         categoryRaw === 'logo' ||
-        categoryRaw === 'signature'
+        categoryRaw === 'signature' ||
+        categoryRaw === 'manpower'
           ? categoryRaw
           : 'daily_log';
 

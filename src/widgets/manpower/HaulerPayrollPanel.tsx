@@ -18,11 +18,11 @@ import { formatDateWithWeekday } from '@/entities/project/calculations';
 import { downloadHaulerPayrollCsv } from '@/entities/project/payrollCsvExport';
 import { resolveHaulingRateConfig } from '@/entities/project/haulingInventory';
 import {
-  addDaysIso,
   computeHaulerPayrollPreview,
   formatHaulerPayrollPlainText,
   getPayrollPeriodBounds,
   resolveKnownHaulerNames,
+  stepPayrollAnchorDate,
 } from '@/entities/project/manpowerPayroll';
 import type {
   HaulerLedgerEntryKind,
@@ -50,22 +50,6 @@ function formatNum(n: number): string {
   return Number.isInteger(n)
     ? n.toLocaleString()
     : n.toLocaleString(undefined, { maximumFractionDigits: 2 });
-}
-
-function stepAnchorDate(
-  periodType: PayrollPeriodType,
-  anchorDate: string,
-  delta: -1 | 1
-): string {
-  if (periodType === 'daily') return addDaysIso(anchorDate, delta);
-  if (periodType === 'weekly') return addDaysIso(anchorDate, delta * 7);
-  if (periodType === 'monthly') {
-    const [y, m] = anchorDate.split('-').map(Number);
-    if (!y || !m) return anchorDate;
-    const d = new Date(Date.UTC(y, m - 1 + delta, 1));
-    return d.toISOString().slice(0, 10);
-  }
-  return anchorDate;
 }
 
 export function HaulerPayrollPanel({
@@ -474,7 +458,7 @@ export function HaulerPayrollPanel({
                 <button
                   type="button"
                   onClick={() =>
-                    setAnchorDate(stepAnchorDate(periodType, anchorDate, -1))
+                    setAnchorDate(stepPayrollAnchorDate(periodType, anchorDate, -1))
                   }
                   aria-label="Previous period"
                   className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer shrink-0"
@@ -490,7 +474,7 @@ export function HaulerPayrollPanel({
                 <button
                   type="button"
                   onClick={() =>
-                    setAnchorDate(stepAnchorDate(periodType, anchorDate, 1))
+                    setAnchorDate(stepPayrollAnchorDate(periodType, anchorDate, 1))
                   }
                   aria-label="Next period"
                   className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 cursor-pointer shrink-0"

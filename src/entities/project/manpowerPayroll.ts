@@ -259,6 +259,22 @@ export function addDaysIso(dateStr: string, deltaDays: number): string {
   return formatUtcIsoDate(parsed);
 }
 
+export function stepPayrollAnchorDate(
+  periodType: PayrollPeriodType,
+  anchorDate: string,
+  delta: -1 | 1
+): string {
+  if (periodType === 'daily') return addDaysIso(anchorDate, delta);
+  if (periodType === 'weekly') return addDaysIso(anchorDate, delta * 7);
+  if (periodType === 'monthly') {
+    const [y, m] = anchorDate.split('-').map(Number);
+    if (!y || !m) return anchorDate;
+    const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+    return d.toISOString().slice(0, 10);
+  }
+  return anchorDate;
+}
+
 export type CivilAttendanceCode = 'P' | 'A' | 'NW';
 
 export interface PayrollAttendanceDayCol {

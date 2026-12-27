@@ -2,10 +2,29 @@ import { useEffect, useState } from 'react';
 
 export type AppRoute =
   | { kind: 'client'; slug?: string }
-  | { kind: 'admin' };
+  | { kind: 'admin' }
+  | { kind: 'verify_id'; projectId: string; memberId: string };
+
+function safeDecodeSegment(raw: string): string {
+  try {
+    return decodeURIComponent(raw).trim();
+  } catch {
+    return raw.trim();
+  }
+}
 
 export function parseAppRoute(pathname: string): AppRoute {
   const normalized = pathname.replace(/\/+$/, '') || '/';
+  if (normalized.startsWith('/verify-id/')) {
+    const parts = normalized.slice('/verify-id/'.length).split('/').filter(Boolean);
+    if (parts.length >= 2) {
+      return {
+        kind: 'verify_id',
+        projectId: safeDecodeSegment(parts[0]),
+        memberId: safeDecodeSegment(parts[1]),
+      };
+    }
+  }
   if (
     normalized === '/admin' ||
     normalized.startsWith('/admin/') ||
@@ -15,13 +34,7 @@ export function parseAppRoute(pathname: string): AppRoute {
   }
   if (normalized.startsWith('/p/')) {
     const rawSlug = normalized.slice(3).split('/')[0] || '';
-    let decodedSlug = rawSlug;
-    try {
-      decodedSlug = decodeURIComponent(rawSlug);
-    } catch {
-      decodedSlug = rawSlug;
-    }
-    const slug = decodedSlug.trim();
+    const slug = safeDecodeSegment(rawSlug);
     return { kind: 'client', slug: slug || undefined };
   }
   if (typeof window !== 'undefined') {

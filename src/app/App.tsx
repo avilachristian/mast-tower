@@ -1,4 +1,8 @@
-import { clearOwnerSyncMemory } from '@/shared/storage/cloudSync';
+import {
+  clearOwnerSyncMemory,
+  hydrateCloudWorkspace,
+  initializeCloudSync,
+} from '@/shared/storage/cloudSync';
 import { Suspense, useEffect, useState } from 'react';
 import { useAppRoute } from '@/shared/lib/router';
 import {
@@ -10,6 +14,7 @@ import { useFeedbackStore } from '@/shared/state/feedbackStore';
 import {
   useProjectStore,
   clearOwnerWorkspaceMemory,
+  setProjectStoreScopedMode,
 } from '@/shared/state/projectStore';
 import { useUiStore } from '@/shared/state/uiStore';
 import { AppDialogModal } from '@/widgets/common/AppDialogModal';
@@ -34,15 +39,42 @@ const AdminWorkspace = lazyWithRecovery(() =>
   }))
 );
 
-const StaffWorkspace = lazyWithRecovery(() =>
-  import('./StaffWorkspace').then((m) => ({ default: m.StaffWorkspace }))
-);
-
 const SafetyOfficerWorkspace = lazyWithRecovery(() =>
   import('./SafetyOfficerWorkspace').then((m) => ({
     default: m.SafetyOfficerWorkspace,
   }))
 );
+const WorkerIdVerificationView = lazyWithRecovery(() =>
+  import('@/widgets/manpower/WorkerIdVerificationView').then((m) => ({
+    default: m.WorkerIdVerificationView,
+  }))
+);
+
+function ScopedWorkspace() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setProjectStoreScopedMode(true);
+    const stopSync = initializeCloudSync();
+    void hydrateCloudWorkspace()
+      .catch(() => undefined)
+      .finally(() => {
+        if (live) setReady(true);
+      });
+    return () => {
+      live = false;
+      stopSync();
+      useFeedbackStore.getState().clearAllFeedback();
+      clearOwnerWorkspaceMemory();
+      clearOwnerSyncMemory();
+    };
+  }, []);
+  return ready ? (
+    <AdminWorkspace />
+  ) : (
+    <RouteLoadingFallback label="Loading assigned workspace..." />
+  );
+}
 
 function OwnerWorkspace() {
   const [ready, setReady] = useState(false);
@@ -144,14 +176,23 @@ export function App() {
   const showAdminBottomNav =
     route.kind === 'admin' &&
     authStatus === 'authenticated' &&
-    user?.role === 'super_admin' &&
+    (user?.role === 'super_admin' || user?.role === 'staff') &&
     !projectBrowserOpen &&
     activeProjectType !== 'safety_officer' &&
     activeProjectType !== 'site_survey';
 
   return (
     <AppErrorBoundary>
-      {route.kind === 'client' ? (
+      {route.kind === 'verify_id' ? (
+        <Suspense
+          fallback={<RouteLoadingFallback label="Verifying worker ID..." />}
+        >
+          <WorkerIdVerificationView
+            projectId={route.projectId}
+            memberId={route.memberId}
+          />
+        </Suspense>
+      ) : route.kind === 'client' ? (
         <Suspense
           fallback={<RouteLoadingFallback label="Loading client showcase..." />}
         >
@@ -176,7 +217,7 @@ export function App() {
           ) : user?.role === 'safety_officer' ? (
             <SafetyOfficerWorkspace key={user.id} />
           ) : (
-            <StaffWorkspace key={user?.id ?? 'staff'} />
+            <ScopedWorkspace key={user?.id ?? 'staff'} />
           )}
         </Suspense>
       )}

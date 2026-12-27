@@ -30,7 +30,8 @@ export type MediaCategory =
   | 'safety_report'
   | 'site_survey'
   | 'logo'
-  | 'signature';
+  | 'signature'
+  | 'manpower';
 
 const MIME_TO_EXT: Record<string, string> = {
   'image/jpeg': 'jpg',
@@ -162,6 +163,11 @@ export function extractMediaKeysFromProjectState(
       collectUrl(doc.photoDataUrl);
     }
   }
+
+  for (const member of state.manpowerRoster ?? []) {
+    collectUrl(member.photoDataUrl);
+  }
+  collectUrl(state.manpowerIdConfig?.customLogoUrl);
 
   for (const report of state.safetyData?.hiracReports ?? []) {
     for (const photo of report.photos ?? []) {

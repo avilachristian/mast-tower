@@ -1,11 +1,19 @@
 import { currentSessionEpoch } from './sessionEpoch';
 import type {
+  AccessUser,
+  AuditEntry,
+  ScopedStatePatch,
+  ScopedStateResponse,
+  StaffPermission,
+} from './access';
+import type {
   ClientProjectShowcaseDto,
   ClientShowcaseSettings,
   MastProjectState,
   ProjectFileCategory,
   ProjectFileItem,
   PublicProjectSummary,
+  PublicWorkerIdVerificationDto,
   SavedProjectRecord,
 } from '@/entities/project/types';
 import type { R2StorageStatus } from '@/shared/storage/r2Quota';
@@ -216,6 +224,11 @@ export const apiClient = {
       cache: 'no-cache',
     }),
 
+  verifyWorkerIdPublic: (projectId: string, memberId: string) =>
+    requestJson<{ verification: PublicWorkerIdVerificationDto }>(
+      `/api/public/verify-id/${encodeURIComponent(projectId)}/${encodeURIComponent(memberId)}`
+    ),
+
   // Admin Auth
   getSession: () =>
     requestJson<{ authenticated: boolean; user: AdminUserDto | null }>(
@@ -397,7 +410,8 @@ export const apiClient = {
       | 'safety_report'
       | 'site_survey'
       | 'logo'
-      | 'signature';
+      | 'signature'
+      | 'manpower';
   }) => {
     const formData = new FormData();
     formData.append('file', params.blob, params.filename);
@@ -471,6 +485,158 @@ export const apiClient = {
   deleteProjectFileFromDrive: (driveFileId: string) =>
     requestJson<{ deleted: boolean }>(
       `/api/admin/files/${encodeURIComponent(driveFileId)}`,
+      { method: 'DELETE' }
+    ),
+
+  // Team Account Management (super_admin) & Scoped Staff Endpoints
+  listUsers: () =>
+    requestJson<{
+      users: AccessUser[];
+      projects: Array<{ id: string; name: string }>;
+    }>('/api/admin/users'),
+
+  createUser: (payload: {
+    username: string;
+    displayName: string;
+    password: string;
+    permissions: StaffPermission[];
+    projectIds: string[];
+  }) =>
+    requestJson<{ user: AccessUser }>('/api/admin/users', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateUser: (
+    id: string,
+    patch: {
+      displayName?: string;
+      permissions?: StaffPermission[];
+      projectIds?: string[];
+      isActive?: boolean;
+    }
+  ) =>
+    requestJson<{ user: AccessUser }>(
+      `/api/admin/users/${encodeURIComponent(id)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+      }
+    ),
+
+  resetUserPassword: (id: string, password: string) =>
+    requestJson<{ ok: boolean }>(
+      `/api/admin/users/${encodeURIComponent(id)}/reset-password`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ password }),
+      }
+    ),
+
+  deleteUser: (id: string) =>
+    requestJson<{ ok: boolean }>(
+      `/api/admin/users/${encodeURIComponent(id)}`,
+      {
+        method: 'DELETE',
+      }
+    ),
+
+  listAuditLogs: (params?: {
+    projectId?: string;
+    userId?: string;
+    domain?: string;
+    cursor?: string;
+    limit?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (params?.projectId) qs.set('projectId', params.projectId);
+    if (params?.userId) qs.set('userId', params.userId);
+    if (params?.domain) qs.set('domain', params.domain);
+    if (params?.cursor) qs.set('cursor', params.cursor);
+    if (params?.limit) qs.set('limit', String(params.limit));
+    const q = qs.toString();
+    return requestJson<{ entries: AuditEntry[]; nextCursor: string | null }>(
+      `/api/admin/audit${q ? `?${q}` : ''}`
+    );
+  },
+
+  listScopedProjects: () =>
+    requestJson<{
+      projects: SavedProjectSummary[];
+    }>('/api/admin/staff/projects'),
+
+  getScopedProjectState: (projectId: string) =>
+    requestJson<ScopedStateResponse>(
+      `/api/admin/staff/projects/${encodeURIComponent(projectId)}/state`
+    ),
+
+  saveScopedProjectPatch: (
+    projectId: string,
+    payload: { expectedVersion: number; patch: ScopedStatePatch }
+  ) =>
+    requestJson<{ project: SavedProjectRecord; version: number }>(
+      `/api/admin/staff/projects/${encodeURIComponent(projectId)}/scoped-save`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  uploadScopedImageToR2: (params: {
+    blob: Blob;
+    filename: string;
+    projectId: string;
+    category:
+      | 'inspection'
+      | 'daily_log'
+      | 'weekly_report'
+      | 'logo'
+      | 'signature'
+      | 'manpower';
+  }) => {
+    const formData = new FormData();
+    formData.append('file', params.blob, params.filename);
+    formData.append('category', params.category);
+    return requestJson<{
+      objectKey: string;
+      url: string;
+      sizeBytes: number;
+      storage: R2StorageStatus;
+    }>(
+      `/api/admin/staff/projects/${encodeURIComponent(params.projectId)}/images/upload`,
+      {
+        method: 'POST',
+        body: formData,
+        timeoutMs: UPLOAD_API_TIMEOUT_MS,
+      }
+    );
+  },
+
+  uploadScopedProjectFileToDrive: (params: {
+    projectId: string;
+    file: File;
+    category: ProjectFileCategory;
+    notes?: string;
+  }) => {
+    const formData = new FormData();
+    formData.append('file', params.file, params.file.name);
+    formData.append('category', params.category);
+    if (params.notes?.trim()) {
+      formData.append('notes', params.notes.trim());
+    }
+    return requestJson<{ file: ProjectFileItem; projectFolderId: string }>(
+      `/api/admin/staff/projects/${encodeURIComponent(params.projectId)}/files/upload`,
+      {
+        method: 'POST',
+        body: formData,
+        timeoutMs: UPLOAD_API_TIMEOUT_MS,
+      }
+    );
+  },
+
+  deleteScopedProjectFileFromDrive: (projectId: string, driveFileId: string) =>
+    requestJson<{ deleted: boolean }>(
+      `/api/admin/staff/projects/${encodeURIComponent(projectId)}/files/${encodeURIComponent(driveFileId)}`,
       { method: 'DELETE' }
     ),
 };

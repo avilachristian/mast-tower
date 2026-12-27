@@ -3,10 +3,14 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { computeEquipmentToolsSummary } from '@/entities/project/equipmentTools';
 import { groupHaulingLogsByTrip } from '@/entities/project/haulingInventory';
+import { buildHaulingReportProjection } from '@/entities/project/haulingReport';
+import { stepPayrollAnchorDate } from '@/entities/project/manpowerPayroll';
 import { createCleanBaselineProject } from '@/entities/project/mast2Baseline';
 import { searchProject } from '@/shared/search/globalProjectSearch';
 import { useProjectStore } from '@/shared/state/projectStore';
+import { EquipmentToolsReportSheet } from '@/widgets/hauling/EquipmentToolsReportSheet';
 import { HaulingInventoryView } from '@/widgets/hauling/HaulingInventoryView';
+import { HaulingReportSheet } from '@/widgets/hauling/HaulingReportSheet';
 import { HaulingTripModal } from '@/widgets/hauling/HaulingTripModal';
 import { HaulerPayrollPanel } from '@/widgets/manpower/HaulerPayrollPanel';
 import { UnifiedMaterialsBoard } from '@/widgets/materials/UnifiedMaterialsBoard';
@@ -174,5 +178,165 @@ describe('Company equipment & tools inventory and hauling/materials separation',
     );
     expect(firstRender).toBe(secondRender);
     expect(firstRender).toContain('No company equipment or tools tracked yet');
+  });
+
+  it('builds hauling report projections for daily, weekly, monthly, and all-time scopes without rates or excess', () => {
+    const store = useProjectStore.getState();
+    store.addHaulingTrip({
+      date: '2026-06-10',
+      haulerName: 'Juan Dela Cruz',
+      tripNumber: 1,
+      remarks: 'Morning haul',
+      items: [
+        {
+          material: 'cement',
+          itemLabel: 'Cement',
+          unitLabel: 'bags',
+          quantity: 3,
+          totalKg: 120,
+        },
+        {
+          material: 'main_bar_a',
+          itemLabel: '16mm RSB',
+          unitLabel: 'pcs',
+          quantity: 4,
+          totalKg: 38,
+        },
+      ],
+    });
+    store.addHaulingTrip({
+      date: '2026-06-12',
+      haulerName: 'Pedro Santos',
+      tripNumber: 1,
+      items: [
+        {
+          material: 'cement',
+          itemLabel: 'Cement',
+          unitLabel: 'bags',
+          quantity: 2,
+          totalKg: 80,
+        },
+      ],
+    });
+    store.addHaulingTrip({
+      date: '2026-07-02',
+      haulerName: 'Juan Dela Cruz',
+      tripNumber: 1,
+      items: [
+        {
+          material: 'gravel',
+          itemLabel: 'Gravel',
+          unitLabel: 'sacks',
+          quantity: 5,
+          totalKg: 125,
+        },
+      ],
+    });
+
+    const project = useProjectStore.getState().project;
+
+    const daily = buildHaulingReportProjection(project, {
+      periodType: 'daily',
+      anchorDate: '2026-06-10',
+    });
+    expect(daily.tripCount).toBe(1);
+    expect(daily.totalKg).toBe(158);
+    expect(daily.byMaterial).toHaveLength(2);
+    expect(daily.distinctHaulers).toEqual(['Juan Dela Cruz', 'Pedro Santos']);
+
+    const weekly = buildHaulingReportProjection(project, {
+      periodType: 'weekly',
+      anchorDate: '2026-06-10',
+    });
+    expect(weekly.tripCount).toBe(2);
+    expect(weekly.totalKg).toBe(238);
+    expect(weekly.activeHaulersCount).toBe(2);
+
+    const monthly = buildHaulingReportProjection(project, {
+      periodType: 'monthly',
+      anchorDate: '2026-06-10',
+    });
+    expect(monthly.tripCount).toBe(2);
+    expect(monthly.totalKg).toBe(238);
+
+    const overall = buildHaulingReportProjection(project, {
+      periodType: 'overall',
+    });
+    expect(overall.tripCount).toBe(3);
+    expect(overall.totalKg).toBe(363);
+
+    const juanOnly = buildHaulingReportProjection(project, {
+      periodType: 'overall',
+      haulerFilter: 'Juan Dela Cruz',
+    });
+    expect(juanOnly.tripCount).toBe(2);
+    expect(juanOnly.totalKg).toBe(283);
+
+    expect(stepPayrollAnchorDate('daily', '2026-06-10', 1)).toBe('2026-06-11');
+    expect(stepPayrollAnchorDate('weekly', '2026-06-10', -1)).toBe('2026-06-03');
+    expect(stepPayrollAnchorDate('monthly', '2026-06-10', 1)).toBe('2026-07-01');
+
+    const haulingSheetHtml = renderToStaticMarkup(
+      createElement(HaulingReportSheet, {
+        project,
+        periodType: 'weekly',
+        anchorDate: '2026-06-10',
+      })
+    );
+    expect(haulingSheetHtml).toContain('MATERIAL HAULING LOG &amp; WEIGHT REPORT');
+    expect(haulingSheetHtml).toContain('238 kg');
+    expect(haulingSheetHtml).toContain('Juan Dela Cruz');
+    expect(haulingSheetHtml).toContain('Pedro Santos');
+    expect(haulingSheetHtml).toContain('Morning haul');
+    expect(haulingSheetHtml).not.toContain('Credit');
+    expect(haulingSheetHtml).not.toContain('Excess');
+    expect(haulingSheetHtml).not.toContain('PHP');
+    expect(haulingSheetHtml).not.toContain('₱');
+  });
+
+  it('renders printable EquipmentToolsReportSheet with category and status filters', () => {
+    const store = useProjectStore.getState();
+    store.addEquipmentTool({
+      name: 'Portable Bar Cutter',
+      category: 'power_tools',
+      serialNo: 'GSL-CUT-01',
+      unit: 'unit',
+      quantity: 2,
+      status: 'operational',
+      location: 'Mast 2 Pad A',
+      custodian: 'Foreman Alex',
+      lastCheckedDate: '2026-06-10',
+    });
+    store.addEquipmentTool({
+      name: 'Submersible Pump',
+      category: 'heavy_equipment',
+      serialNo: 'GSL-PUMP-09',
+      unit: 'unit',
+      quantity: 1,
+      status: 'needs_repair',
+      location: 'Yard',
+      custodian: 'Warehouse',
+      lastCheckedDate: '2026-06-11',
+    });
+
+    const project = useProjectStore.getState().project;
+    const fullHtml = renderToStaticMarkup(
+      createElement(EquipmentToolsReportSheet, { project })
+    );
+    expect(fullHtml).toContain('COMPANY EQUIPMENT &amp; TOOLS INVENTORY REPORT');
+    expect(fullHtml).toContain('Portable Bar Cutter');
+    expect(fullHtml).toContain('Submersible Pump');
+    expect(fullHtml).toContain('Total (2 line items)');
+
+    const filteredHtml = renderToStaticMarkup(
+      createElement(EquipmentToolsReportSheet, {
+        project,
+        categoryFilter: 'heavy_equipment',
+        statusFilter: 'needs_repair',
+      })
+    );
+    expect(filteredHtml).not.toContain('Portable Bar Cutter');
+    expect(filteredHtml).toContain('Submersible Pump');
+    expect(filteredHtml).toContain('Total (1 line items)');
   });
 });

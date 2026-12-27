@@ -321,6 +321,83 @@ export interface ManpowerMember {
   dailyRatePhp: number; // Applied for civil_works; 0 for individual haulers (₱1,100 per 120 kg)
   active: boolean;
   notes?: string;
+  /** Optional assigned/custom employee ID badge number (e.g. GSL-001). */
+  employeeIdNo?: string;
+  /** Portrait photo URL (/api/images/... or compressed JPEG data URL) printed on ID card. */
+  photoDataUrl?: string;
+  /** YYYY-MM-DD issue date printed on card. */
+  idIssuedDate?: string;
+  /** YYYY-MM-DD validity/expiration date printed on card front/back. */
+  idExpirationDate?: string;
+  /** Blood type printed on card back (e.g. O+, A+). */
+  bloodType?: string;
+  /** Emergency contact name printed on card back. */
+  emergencyContactName?: string;
+  /** Emergency contact phone number printed on card back. */
+  emergencyContactPhone?: string;
+  /** Residential / home address printed on card back. */
+  address?: string;
+  /** Optional worker-specific note shown on card back. */
+  customBackNotes?: string;
+}
+
+export type IdCardSizePreset =
+  | 'cr80_landscape'
+  | 'cr80_portrait'
+  | 'badge_b8'
+  | 'lanyard_70x100'
+  | 'custom';
+
+export type IdCardPrintLayout =
+  | 'duplex_long_edge'
+  | 'duplex_short_edge'
+  | 'fold_side_by_side'
+  | 'direct_card';
+
+export interface ManpowerIdCardConfig {
+  idPrefix?: string;
+  companyName?: string;
+  companyTagline?: string;
+  companyLogoSlot?: 'left' | 'center' | 'right' | 'custom';
+  customLogoUrl?: string;
+  accentColor?: string;
+  defaultIssuedDate?: string;
+  defaultExpirationDate?: string;
+  backHeaderTitle?: string;
+  backBriefDetails?: string;
+  backHotline?: string;
+  backAuthorizedBy?: string;
+  backAuthorizedTitle?: string;
+  showEmergencyContact?: boolean;
+  showBloodType?: boolean;
+  showAddress?: boolean;
+  showProjectName?: boolean;
+  defaultSizePreset?: IdCardSizePreset;
+  customWidthMm?: number;
+  customHeightMm?: number;
+  defaultPrintLayout?: IdCardPrintLayout;
+}
+
+export interface PublicWorkerIdVerificationDto {
+  valid: boolean;
+  status: 'valid' | 'expired' | 'inactive' | 'not_found';
+  statusReason: string;
+  employeeIdNo: string;
+  name: string;
+  position: WorkerRole | string;
+  category: ManpowerCategory;
+  active: boolean;
+  issuedDate?: string;
+  expirationDate?: string;
+  projectName: string;
+  projectLocation: string;
+  companyName: string;
+  companyTagline?: string;
+  hasPhoto: boolean;
+  photoUrl?: string;
+  hasLogo: boolean;
+  logoUrl?: string;
+  verifiedAt: string;
 }
 
 export interface CivilWorksAttendanceRecord {
@@ -1403,6 +1480,7 @@ export interface MastProjectState {
   haulerRoster?: string[];
   haulerPayouts?: HaulerPayoutRecord[];
   manpowerRoster?: ManpowerMember[];
+  manpowerIdConfig?: ManpowerIdCardConfig;
   civilAttendance?: CivilWorksAttendanceRecord[];
   civilPayrollHistory?: CivilWorksPayrollSnapshot[];
   haulerPayrollHistory?: HaulerPayrollSnapshot[];

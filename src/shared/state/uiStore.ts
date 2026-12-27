@@ -29,7 +29,11 @@ export type ProjectStatusSubTab =
   | 'weekly_report'
   | 'client_closeout';
 
-export type SettingsSubTab = 'sync_storage' | 'project_details' | 'general';
+export type SettingsSubTab =
+  | 'sync_storage'
+  | 'project_details'
+  | 'accounts'
+  | 'general';
 
 export type ClientCloseoutDocType =
   | 'self_check'
@@ -212,7 +216,11 @@ interface UiState {
   setOverallReportOpen: (open: boolean) => void;
   materialsReportOpen: boolean;
   materialsReportPhaseScope: 'active' | 'all';
+  haulingReportOpen: boolean;
+  equipmentReportOpen: boolean;
   setMaterialsReportOpen: (open: boolean, scope?: 'active' | 'all') => void;
+  setHaulingReportOpen: (open: boolean) => void;
+  setEquipmentReportOpen: (open: boolean) => void;
   setSelectedMastTarget: (target: MastSelectionTarget) => void;
   setSelectedLidarTarget: (target: LidarSelectionTarget) => void;
   setMastVerticalScale: (scale: MastVerticalScale) => void;
@@ -249,6 +257,8 @@ export const useUiStore = create<UiState>((set) => ({
   overallReportOpen: false,
   materialsReportOpen: false,
   materialsReportPhaseScope: 'active',
+  haulingReportOpen: false,
+  equipmentReportOpen: false,
   selectedMastTarget: { kind: 'section', id: 'S01' },
   selectedLidarTarget: { kind: 'footing', id: 'PV-F1' },
   mastVerticalScale: 1,
@@ -349,6 +359,8 @@ export const useUiStore = create<UiState>((set) => ({
       materialsReportOpen: open,
       materialsReportPhaseScope: scope ?? state.materialsReportPhaseScope,
     })),
+  setHaulingReportOpen: (haulingReportOpen) => set({ haulingReportOpen }),
+  setEquipmentReportOpen: (equipmentReportOpen) => set({ equipmentReportOpen }),
   setSelectedMastTarget: (target) => set({ selectedMastTarget: target }),
   setSelectedLidarTarget: (target) => set({ selectedLidarTarget: target }),
   setMastVerticalScale: (mastVerticalScale) => set({ mastVerticalScale }),

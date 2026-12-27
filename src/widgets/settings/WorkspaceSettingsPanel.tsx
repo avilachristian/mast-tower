@@ -12,6 +12,7 @@ import {
   RefreshCw,
   RotateCcw,
   Settings,
+  Shield,
   ShieldCheck,
   Upload,
   Wifi,
@@ -28,10 +29,16 @@ const ProjectReportDetailsPanel = lazy(() =>
     default: m.ProjectReportDetailsPanel,
   }))
 );
+const AccountAccessPanel = lazy(() =>
+  import('./AccountAccessPanel').then((m) => ({
+    default: m.AccountAccessPanel,
+  }))
+);
 
 export interface WorkspaceSettingsPanelProps {
   activeSubTab: SettingsSubTab;
   onChangeSubTab: (subTab: SettingsSubTab) => void;
+  isSuperAdmin?: boolean;
   isStandaloneProject: boolean;
   project: MastProjectState;
   projectDisplayName: string;
@@ -62,6 +69,7 @@ export interface WorkspaceSettingsPanelProps {
 export function WorkspaceSettingsPanel({
   activeSubTab,
   onChangeSubTab,
+  isSuperAdmin = true,
   isStandaloneProject,
   project,
   projectDisplayName,
@@ -87,35 +95,53 @@ export function WorkspaceSettingsPanel({
 }: WorkspaceSettingsPanelProps) {
   const tabs = useMemo(
     () =>
-      [
-        {
-          id: 'sync_storage' as const,
-          label: 'Sync & Storage',
-          Icon: Cloud,
-          badgeDot: syncNeedsAttention,
-        },
-        ...(!isStandaloneProject
-          ? [
-              {
-                id: 'project_details' as const,
-                label: 'Project Details',
-                Icon: Building2,
-                badgeDot: false,
-              },
-            ]
-          : []),
-        {
-          id: 'general' as const,
-          label: isStandaloneProject ? 'Backups & Account' : 'Portal, Backups & Account',
-          Icon: ShieldCheck,
-          badgeDot: updateAvailable,
-        },
-      ] as const,
-    [isStandaloneProject, syncNeedsAttention, updateAvailable]
+      isSuperAdmin
+        ? ([
+            {
+              id: 'sync_storage' as const,
+              label: 'Sync & Storage',
+              Icon: Cloud,
+              badgeDot: syncNeedsAttention,
+            },
+            ...(!isStandaloneProject
+              ? [
+                  {
+                    id: 'project_details' as const,
+                    label: 'Project Details',
+                    Icon: Building2,
+                    badgeDot: false,
+                  },
+                ]
+              : []),
+            {
+              id: 'accounts' as const,
+              label: 'Accounts & Access',
+              Icon: Shield,
+              badgeDot: false,
+            },
+            {
+              id: 'general' as const,
+              label: isStandaloneProject
+                ? 'Backups & Account'
+                : 'Portal, Backups & Account',
+              Icon: ShieldCheck,
+              badgeDot: updateAvailable,
+            },
+          ] as const)
+        : ([
+            {
+              id: 'general' as const,
+              label: 'My Account',
+              Icon: ShieldCheck,
+              badgeDot: updateAvailable,
+            },
+          ] as const),
+    [isSuperAdmin, isStandaloneProject, syncNeedsAttention, updateAvailable]
   );
 
-  const effectiveSubTab: SettingsSubTab =
-    isStandaloneProject && activeSubTab === 'project_details'
+  const effectiveSubTab: SettingsSubTab = !isSuperAdmin
+    ? 'general'
+    : isStandaloneProject && activeSubTab === 'project_details'
       ? 'sync_storage'
       : activeSubTab;
 
@@ -259,10 +285,24 @@ export function WorkspaceSettingsPanel({
         </Suspense>
       )}
 
-      {/* Tab 3: Client Showcase, Local Backups & Account */}
+      {/* Tab 3: Team Access Accounts */}
+      {effectiveSubTab === 'accounts' && isSuperAdmin && (
+        <Suspense
+          fallback={
+            <div className="border border-stone-300 bg-white p-8 flex items-center justify-center gap-2 text-xs font-semibold text-neutral-500">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Loading accounts manager...</span>
+            </div>
+          }
+        >
+          <AccountAccessPanel />
+        </Suspense>
+      )}
+
+      {/* Tab 4: Client Showcase, Local Backups & Account */}
       {effectiveSubTab === 'general' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          {!isStandaloneProject && (
+          {isSuperAdmin && !isStandaloneProject && (
             <section className="lg:col-span-6 border border-stone-300 bg-white p-4 space-y-3">
               <div className="flex items-center justify-between gap-2 border-b border-stone-200 pb-2">
                 <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-neutral-900">
@@ -319,11 +359,12 @@ export function WorkspaceSettingsPanel({
             </section>
           )}
 
-          <section
-            className={`${
-              isStandaloneProject ? 'lg:col-span-7' : 'lg:col-span-6'
-            } border border-stone-300 bg-white p-4 space-y-3`}
-          >
+          {isSuperAdmin && (
+            <section
+              className={`${
+                isStandaloneProject ? 'lg:col-span-7' : 'lg:col-span-6'
+              } border border-stone-300 bg-white p-4 space-y-3`}
+            >
             <div className="border-b border-stone-200 pb-2">
               <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-neutral-900">
                 Local JSON Backups &amp; Data Reset
@@ -367,10 +408,15 @@ export function WorkspaceSettingsPanel({
               </button>
             </div>
           </section>
+          )}
 
           <section
             className={`${
-              isStandaloneProject ? 'lg:col-span-5' : 'lg:col-span-12'
+              !isSuperAdmin
+                ? 'lg:col-span-12'
+                : isStandaloneProject
+                  ? 'lg:col-span-5'
+                  : 'lg:col-span-12'
             } border border-stone-300 bg-white p-4 flex flex-wrap items-center justify-between gap-3`}
           >
             <div className="flex flex-wrap items-center gap-3 min-w-0">

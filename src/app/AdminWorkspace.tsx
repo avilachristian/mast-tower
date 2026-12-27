@@ -40,6 +40,12 @@ import {
   createDefaultWeeklyReportDraft,
   sortWeeklyReportsNewestFirst,
 } from '@/entities/project/weeklyReport';
+import {
+  canAccess,
+  canAccessAnyInventorySubTab,
+  canAccessAnyManpowerSubTab,
+  canUploadProjectMedia,
+} from '@/shared/api/access';
 import { apiClient } from '@/shared/api/client';
 import { todayLocalIso } from '@/shared/lib/dateUtils';
 import { navigateTo } from '@/shared/lib/router';
@@ -217,6 +223,16 @@ const MaterialsReportPrintModal = lazy(() =>
     default: m.MaterialsReportPrintModal,
   }))
 );
+const HaulingReportPrintModal = lazy(() =>
+  import('@/widgets/hauling/HaulingReportPrintModal').then((m) => ({
+    default: m.HaulingReportPrintModal,
+  }))
+);
+const EquipmentToolsReportPrintModal = lazy(() =>
+  import('@/widgets/hauling/EquipmentToolsReportPrintModal').then((m) => ({
+    default: m.EquipmentToolsReportPrintModal,
+  }))
+);
 const VerticalMastOrderModal = lazy(() =>
   import('@/widgets/mast-tower/VerticalMastOrderModal').then((m) => ({
     default: m.VerticalMastOrderModal,
@@ -292,6 +308,17 @@ export function AdminWorkspace() {
   );
 
   const authUser = useAuthStore((s) => s.user);
+  const isSuperAdmin = !authUser || authUser.role === 'super_admin';
+  const canSeeReportsHub =
+    isSuperAdmin || canAccess(authUser, 'reports_hub');
+  const canSeeFiles = isSuperAdmin || canAccess(authUser, 'files');
+  const canSeePhotoGallery =
+    isSuperAdmin || canUploadProjectMedia(authUser);
+  const canSeePhaseToggle =
+    isSuperAdmin ||
+    canAccess(authUser, 'project_status') ||
+    canAccess(authUser, 'activity') ||
+    canAccess(authUser, 'inspection');
   const offlineCached = useAuthStore((s) => s.offlineCached);
   const browserOnline = usePwaStore((s) => s.isOnline);
   const logout = useAuthStore((s) => s.logout);
@@ -445,6 +472,10 @@ export function AdminWorkspace() {
     materialsReportOpen,
     materialsReportPhaseScope,
     setMaterialsReportOpen,
+    haulingReportOpen,
+    setHaulingReportOpen,
+    equipmentReportOpen,
+    setEquipmentReportOpen,
     dailyLogPrintId,
     setDailyLogPrintId,
     setPendingEditDailyLogId,
@@ -455,6 +486,7 @@ export function AdminWorkspace() {
     manpowerPaymentMode,
     setManpowerSubTab,
     setManpowerPaymentMode,
+    haulingInventorySubTab,
     setHaulingInventorySubTab,
     payrollPrintTarget,
     setPayrollPrintTarget,
@@ -483,6 +515,10 @@ export function AdminWorkspace() {
       materialsReportOpen: s.materialsReportOpen,
       materialsReportPhaseScope: s.materialsReportPhaseScope,
       setMaterialsReportOpen: s.setMaterialsReportOpen,
+      haulingReportOpen: s.haulingReportOpen,
+      setHaulingReportOpen: s.setHaulingReportOpen,
+      equipmentReportOpen: s.equipmentReportOpen,
+      setEquipmentReportOpen: s.setEquipmentReportOpen,
       dailyLogPrintId: s.dailyLogPrintId,
       setDailyLogPrintId: s.setDailyLogPrintId,
       setPendingEditDailyLogId: s.setPendingEditDailyLogId,
@@ -493,6 +529,7 @@ export function AdminWorkspace() {
       manpowerPaymentMode: s.manpowerPaymentMode,
       setManpowerSubTab: s.setManpowerSubTab,
       setManpowerPaymentMode: s.setManpowerPaymentMode,
+      haulingInventorySubTab: s.haulingInventorySubTab,
       setHaulingInventorySubTab: s.setHaulingInventorySubTab,
       payrollPrintTarget: s.payrollPrintTarget,
       setPayrollPrintTarget: s.setPayrollPrintTarget,
@@ -692,6 +729,8 @@ export function AdminWorkspace() {
     Boolean(clientCloseoutPrintTarget) ||
     Boolean(activePrintWeeklyReport) ||
     materialsReportOpen ||
+    haulingReportOpen ||
+    equipmentReportOpen ||
     Boolean(activePrintDailyLog) ||
     Boolean(activePayrollPrintData);
 
@@ -795,7 +834,20 @@ export function AdminWorkspace() {
         setOverallReportOpen(true);
       }
     } else if (activeAppTab === 'hauling_inventory') {
-      setMaterialsReportOpen(true, 'active');
+      if (haulingInventorySubTab === 'hauling' && canAccess(authUser, 'hauling')) {
+        setHaulingReportOpen(true);
+      } else if (
+        haulingInventorySubTab === 'equipment' &&
+        canAccess(authUser, 'equipment_inventory')
+      ) {
+        setEquipmentReportOpen(true);
+      } else if (canAccess(authUser, 'materials_inventory')) {
+        setMaterialsReportOpen(true, 'active');
+      } else if (canAccess(authUser, 'hauling')) {
+        setHaulingReportOpen(true);
+      } else if (canAccess(authUser, 'equipment_inventory')) {
+        setEquipmentReportOpen(true);
+      }
     } else if (activeAppTab === 'daily_logs' && project.dailyLogs[0]) {
       setDailyLogPrintId(project.dailyLogs[0].id);
     } else if (activeAppTab === 'inspection') {
@@ -865,7 +917,7 @@ export function AdminWorkspace() {
     setMaterialsReportOpen(false);
   };
 
-  const progressTabs = useMemo(
+  const allProgressTabs = useMemo(
     () => [
       {
         id: 'project_status' as const,
@@ -948,6 +1000,49 @@ export function AdminWorkspace() {
     ]
   );
 
+  const progressTabs = useMemo(() => {
+    if (isSuperAdmin) return allProgressTabs;
+    return allProgressTabs.filter((tab) => {
+      if (tab.id === 'hauling_inventory') {
+        return canAccessAnyInventorySubTab(authUser);
+      }
+      if (tab.id === 'manpower') {
+        return canAccessAnyManpowerSubTab(authUser);
+      }
+      return canAccess(authUser, tab.id);
+    });
+  }, [allProgressTabs, isSuperAdmin, authUser]);
+
+  useEffect(() => {
+    if (isSuperAdmin || isStandaloneProject) return;
+    if (projects.length === 0 && !projectBrowserOpen) {
+      setProjectBrowserOpen(true);
+      return;
+    }
+    const isAllowedTab =
+      activeAppTab === 'settings' ||
+      (activeAppTab === 'reports' && canSeeReportsHub) ||
+      (activeAppTab === 'files' && canSeeFiles) ||
+      progressTabs.some((t) => t.id === activeAppTab);
+    if (!isAllowedTab) {
+      const nextTab =
+        progressTabs[0]?.id ??
+        (canSeeReportsHub ? 'reports' : canSeeFiles ? 'files' : 'settings');
+      setActiveAppTab(nextTab);
+    }
+  }, [
+    isSuperAdmin,
+    isStandaloneProject,
+    projects.length,
+    projectBrowserOpen,
+    setProjectBrowserOpen,
+    activeAppTab,
+    setActiveAppTab,
+    progressTabs,
+    canSeeReportsHub,
+    canSeeFiles,
+  ]);
+
   const isMobileMoreActive =
     activeAppTab === 'inspection' ||
     activeAppTab === 'hauling_inventory' ||
@@ -1023,6 +1118,7 @@ export function AdminWorkspace() {
                 setActiveAppTab('settings');
               }
             }}
+            isSuperAdmin={isSuperAdmin}
             isStandaloneProject={isStandaloneProject}
             project={project}
             projectDisplayName={projectDisplayName}
@@ -1052,7 +1148,7 @@ export function AdminWorkspace() {
             isOffline={isOffline}
             syncNeedsAttention={Boolean(mobileMenuDotTone)}
           />
-        ) : activeAppTab === 'files' ? (
+        ) : activeAppTab === 'files' && canSeeFiles ? (
           <ProjectFilesView key={activeProjectId} />
         ) : isSafetyProject ? (
           <SafetyOfficerReportsView
@@ -1071,9 +1167,10 @@ export function AdminWorkspace() {
             onUpdateSiteSurveyData={updateSiteSurveyData}
             onUpdateReportDetails={updateReportDetails}
           />
-        ) : activeAppTab === 'reports' ? (
+        ) : activeAppTab === 'reports' && canSeeReportsHub ? (
           <ReportsHubPanel key={activeProjectId} />
-        ) : activeAppTab === 'project_status' ? (
+        ) : activeAppTab === 'project_status' &&
+          canAccess(authUser, 'project_status') ? (
           isLidarProject ? (
             <LidarStatusView key={activeProjectId} />
           ) : isVerticalMast ? (
@@ -1081,17 +1178,18 @@ export function AdminWorkspace() {
           ) : (
             <ProjectStatusView key={activeProjectId} project={project} />
           )
-        ) : activeAppTab === 'hauling_inventory' ? (
+        ) : activeAppTab === 'hauling_inventory' &&
+          canAccessAnyInventorySubTab(authUser) ? (
           <HaulingInventoryView key={activeProjectId} />
-        ) : activeAppTab === 'daily_logs' ? (
+        ) : activeAppTab === 'daily_logs' && canAccess(authUser, 'daily_logs') ? (
           <DailyLogsView
             key={activeProjectId}
             project={project}
             foundations={project.foundations}
           />
-        ) : activeAppTab === 'manpower' ? (
+        ) : activeAppTab === 'manpower' && canAccessAnyManpowerSubTab(authUser) ? (
           <ManpowerView key={activeProjectId} />
-        ) : activeAppTab === 'inspection' ? (
+        ) : activeAppTab === 'inspection' && canAccess(authUser, 'inspection') ? (
           isLidarProject ? (
             <LidarInspectionView key={activeProjectId} />
           ) : isVerticalMast ? (
@@ -1105,18 +1203,29 @@ export function AdminWorkspace() {
               />
             )
           )
-        ) : isLidarProject ? (
-          <LidarActivityView key={activeProjectId} />
-        ) : isVerticalMast ? (
-          <VerticalMastActivityView key={activeProjectId} />
-        ) : (
-          selectedFoundation && (
-            <FoundationActivityReportView
-              key={activeProjectId}
-              project={project}
-              selectedFoundation={selectedFoundation}
-            />
+        ) : canAccess(authUser, 'activity') ? (
+          isLidarProject ? (
+            <LidarActivityView key={activeProjectId} />
+          ) : isVerticalMast ? (
+            <VerticalMastActivityView key={activeProjectId} />
+          ) : (
+            selectedFoundation && (
+              <FoundationActivityReportView
+                key={activeProjectId}
+                project={project}
+                selectedFoundation={selectedFoundation}
+              />
+            )
           )
+        ) : (
+          <div className="max-w-xl mx-auto p-6 mt-8 border border-stone-300 bg-white text-center space-y-2">
+            <h3 className="text-sm font-bold text-neutral-950">
+              Limited Account Access
+            </h3>
+            <p className="text-xs text-neutral-600">
+              Choose an available module from the navigation menu or contact your Site Engineer to enable more modules.
+            </p>
+          </div>
         )}
       </Suspense>
     </main>
@@ -1264,7 +1373,10 @@ export function AdminWorkspace() {
         </div>
 
         {/* Mobile Phase Switcher (< md) when not LiDAR/standalone */}
-        {!projectBrowserOpen && !isStandaloneProject && !isLidarProject && (
+        {!projectBrowserOpen &&
+          !isStandaloneProject &&
+          !isLidarProject &&
+          canSeePhaseToggle && (
           <div className="md:hidden border-t border-stone-300 bg-[#F7F6F2] px-3 py-1.5">
             <div
               role="group"
@@ -1334,7 +1446,7 @@ export function AdminWorkspace() {
             </div>
 
             {/* Phase Selector (Foundation / Vertical Mast) */}
-            {!isStandaloneProject && !isLidarProject && (
+            {!isStandaloneProject && !isLidarProject && canSeePhaseToggle && (
               <div className="px-2 py-2 border-b border-stone-300 shrink-0">
                 {sidebarCollapsed ? (
                   <button
@@ -1492,6 +1604,7 @@ export function AdminWorkspace() {
               )}
 
               {/* Group 2: Reports & Media */}
+              {(canSeeReportsHub || canSeePhotoGallery || canSeeFiles) && (
               <section
                 aria-label="Reports and photo gallery"
                 className="space-y-0.5 pt-2 border-t border-stone-300/80"
@@ -1501,7 +1614,7 @@ export function AdminWorkspace() {
                     {isStandaloneProject ? 'Media' : 'Reports & Media'}
                   </div>
                 )}
-                {!isStandaloneProject && (
+                {!isStandaloneProject && canSeeReportsHub && (
                   <button
                     type="button"
                     onClick={() => setActiveAppTab('reports')}
@@ -1525,61 +1638,66 @@ export function AdminWorkspace() {
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPhotoGalleryInitialId(undefined);
-                    setPhotoGalleryOpen(true);
-                  }}
-                  title="Project Photo Gallery"
-                  aria-label="Project Photo Gallery"
-                  className={`w-full flex items-center ${
-                    sidebarCollapsed
-                      ? 'justify-center px-0 py-2'
-                      : 'px-2.5 py-1.5 gap-2'
-                  } text-xs text-neutral-700 hover:bg-white hover:text-neutral-950 border border-transparent hover:border-stone-300 transition cursor-pointer`}
-                >
-                  <Camera className="w-4 h-4 shrink-0" />
-                  {!sidebarCollapsed && (
-                    <span className="truncate">Photo Gallery</span>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveAppTab('files')}
-                  title="Project Files (Google Drive Plans, Reports & References)"
-                  aria-label="Project Files"
-                  aria-current={activeAppTab === 'files' ? 'page' : undefined}
-                  className={`relative w-full flex items-center ${
-                    sidebarCollapsed
-                      ? 'justify-center px-0 py-2'
-                      : 'justify-between px-2.5 py-1.5 gap-2'
-                  } text-xs transition cursor-pointer ${
-                    activeAppTab === 'files'
-                      ? 'bg-neutral-950 text-white font-semibold'
-                      : 'text-neutral-700 hover:bg-white hover:text-neutral-950 border border-transparent hover:border-stone-300'
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-2 min-w-0">
-                    <FolderOpen className="w-4 h-4 shrink-0" />
+                {canSeePhotoGallery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPhotoGalleryInitialId(undefined);
+                      setPhotoGalleryOpen(true);
+                    }}
+                    title="Project Photo Gallery"
+                    aria-label="Project Photo Gallery"
+                    className={`w-full flex items-center ${
+                      sidebarCollapsed
+                        ? 'justify-center px-0 py-2'
+                        : 'px-2.5 py-1.5 gap-2'
+                    } text-xs text-neutral-700 hover:bg-white hover:text-neutral-950 border border-transparent hover:border-stone-300 transition cursor-pointer`}
+                  >
+                    <Camera className="w-4 h-4 shrink-0" />
                     {!sidebarCollapsed && (
-                      <span className="truncate">Project Files</span>
+                      <span className="truncate">Photo Gallery</span>
                     )}
-                  </span>
-                  {!sidebarCollapsed && projectFilesCount > 0 && (
-                    <span
-                      className={`px-1.5 py-0.5 text-[10px] font-mono tabular-nums shrink-0 ${
-                        activeAppTab === 'files'
-                          ? 'bg-white/20 text-white'
-                          : 'bg-white border border-stone-300 text-neutral-700'
-                      }`}
-                    >
-                      {projectFilesCount}
+                  </button>
+                )}
+
+                {canSeeFiles && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveAppTab('files')}
+                    title="Project Files (Google Drive Plans, Reports & References)"
+                    aria-label="Project Files"
+                    aria-current={activeAppTab === 'files' ? 'page' : undefined}
+                    className={`relative w-full flex items-center ${
+                      sidebarCollapsed
+                        ? 'justify-center px-0 py-2'
+                        : 'justify-between px-2.5 py-1.5 gap-2'
+                    } text-xs transition cursor-pointer ${
+                      activeAppTab === 'files'
+                        ? 'bg-neutral-950 text-white font-semibold'
+                        : 'text-neutral-700 hover:bg-white hover:text-neutral-950 border border-transparent hover:border-stone-300'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2 min-w-0">
+                      <FolderOpen className="w-4 h-4 shrink-0" />
+                      {!sidebarCollapsed && (
+                        <span className="truncate">Project Files</span>
+                      )}
                     </span>
-                  )}
-                </button>
+                    {!sidebarCollapsed && projectFilesCount > 0 && (
+                      <span
+                        className={`px-1.5 py-0.5 text-[10px] font-mono tabular-nums shrink-0 ${
+                          activeAppTab === 'files'
+                            ? 'bg-white/20 text-white'
+                            : 'bg-white border border-stone-300 text-neutral-700'
+                        }`}
+                      >
+                        {projectFilesCount}
+                      </span>
+                    )}
+                  </button>
+                )}
               </section>
+              )}
 
               {/* Group 3: Settings (Sync, Project Details, Backups & Account) */}
               <section
@@ -1721,24 +1839,26 @@ export function AdminWorkspace() {
                           );
                         })}
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSettingsSubTab('project_details');
-                          setActiveAppTab('settings');
-                          setMobileMoreOpen(false);
-                        }}
-                        className={`min-h-11 px-3 py-2 border flex items-center gap-2 text-left cursor-pointer ${
-                          (activeAppTab === 'settings' &&
-                            settingsSubTab === 'project_details') ||
-                          activeAppTab === 'project_details'
-                            ? 'border-neutral-950 bg-neutral-950 text-white font-semibold'
-                            : 'border-stone-300 bg-white text-neutral-800'
-                        }`}
-                      >
-                        <Building2 className="w-4 h-4 shrink-0" />
-                        <span className="truncate">Project Details</span>
-                      </button>
+                      {isSuperAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSettingsSubTab('project_details');
+                            setActiveAppTab('settings');
+                            setMobileMoreOpen(false);
+                          }}
+                          className={`min-h-11 px-3 py-2 border flex items-center gap-2 text-left cursor-pointer ${
+                            (activeAppTab === 'settings' &&
+                              settingsSubTab === 'project_details') ||
+                            activeAppTab === 'project_details'
+                              ? 'border-neutral-950 bg-neutral-950 text-white font-semibold'
+                              : 'border-stone-300 bg-white text-neutral-800'
+                          }`}
+                        >
+                          <Building2 className="w-4 h-4 shrink-0" />
+                          <span className="truncate">Project Details</span>
+                        </button>
+                      )}
                     </div>
                   </section>
                 )}
@@ -1748,46 +1868,50 @@ export function AdminWorkspace() {
                     Media &amp; Quick Actions
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setActiveAppTab('files');
-                        setMobileMoreOpen(false);
-                      }}
-                      className={`min-h-11 px-3 py-2 border font-semibold inline-flex items-center justify-between gap-2 cursor-pointer ${
-                        activeAppTab === 'files'
-                          ? 'border-neutral-950 bg-neutral-950 text-white'
-                          : 'border-stone-300 bg-white text-neutral-800'
-                      }`}
-                    >
-                      <span className="inline-flex items-center gap-2 min-w-0">
-                        <FolderOpen className="w-4 h-4 shrink-0" />
-                        <span className="truncate">Files</span>
-                      </span>
-                      {projectFilesCount > 0 && (
-                        <span
-                          className={`px-1.5 py-0.5 text-[10px] font-mono ${
-                            activeAppTab === 'files'
-                              ? 'bg-white/20 text-white'
-                              : 'bg-stone-100 text-neutral-700'
-                          }`}
-                        >
-                          {projectFilesCount}
+                    {canSeeFiles && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveAppTab('files');
+                          setMobileMoreOpen(false);
+                        }}
+                        className={`min-h-11 px-3 py-2 border font-semibold inline-flex items-center justify-between gap-2 cursor-pointer ${
+                          activeAppTab === 'files'
+                            ? 'border-neutral-950 bg-neutral-950 text-white'
+                            : 'border-stone-300 bg-white text-neutral-800'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2 min-w-0">
+                          <FolderOpen className="w-4 h-4 shrink-0" />
+                          <span className="truncate">Files</span>
                         </span>
-                      )}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileMoreOpen(false);
-                        setPhotoGalleryInitialId(undefined);
-                        setPhotoGalleryOpen(true);
-                      }}
-                      className="min-h-11 px-3 py-2 border border-stone-300 bg-white text-neutral-800 font-semibold inline-flex items-center gap-2 cursor-pointer"
-                    >
-                      <Camera className="w-4 h-4 shrink-0" />
-                      <span>Photo Gallery</span>
-                    </button>
+                        {projectFilesCount > 0 && (
+                          <span
+                            className={`px-1.5 py-0.5 text-[10px] font-mono ${
+                              activeAppTab === 'files'
+                                ? 'bg-white/20 text-white'
+                                : 'bg-stone-100 text-neutral-700'
+                            }`}
+                          >
+                            {projectFilesCount}
+                          </span>
+                        )}
+                      </button>
+                    )}
+                    {canSeePhotoGallery && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileMoreOpen(false);
+                          setPhotoGalleryInitialId(undefined);
+                          setPhotoGalleryOpen(true);
+                        }}
+                        className="min-h-11 px-3 py-2 border border-stone-300 bg-white text-neutral-800 font-semibold inline-flex items-center gap-2 cursor-pointer"
+                      >
+                        <Camera className="w-4 h-4 shrink-0" />
+                        <span>Photo Gallery</span>
+                      </button>
+                    )}
                     {!isStandaloneProject &&
                       activeAppTab !== 'reports' &&
                       activeAppTab !== 'files' &&
@@ -1986,6 +2110,28 @@ export function AdminWorkspace() {
         </Suspense>
       )}
 
+      {/* Printable Hauling Log & Weight Report Modal */}
+      {haulingReportOpen && (
+        <Suspense fallback={null}>
+          <HaulingReportPrintModal
+            open={haulingReportOpen}
+            onClose={() => setHaulingReportOpen(false)}
+            project={project}
+          />
+        </Suspense>
+      )}
+
+      {/* Printable Equipment & Tools Inventory Report Modal */}
+      {equipmentReportOpen && (
+        <Suspense fallback={null}>
+          <EquipmentToolsReportPrintModal
+            open={equipmentReportOpen}
+            onClose={() => setEquipmentReportOpen(false)}
+            project={project}
+          />
+        </Suspense>
+      )}
+
       {/* Vertical Mast Bottom-Up Erection Check Modal */}
       {hasOrderViolation && (
         <Suspense fallback={null}>
@@ -2109,26 +2255,28 @@ export function AdminWorkspace() {
                 );
               })}
 
-            <button
-              type="button"
-              onClick={() => setActiveAppTab('reports')}
-              title="Print & Client Reports"
-              aria-label="Reports"
-              aria-current={activeAppTab === 'reports' ? 'page' : undefined}
-              className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 transition cursor-pointer ${
-                activeAppTab === 'reports'
-                  ? 'text-neutral-950 bg-white'
-                  : 'text-neutral-600 hover:bg-stone-200/60'
-              }`}
-            >
-              {activeAppTab === 'reports' && (
-                <span className="absolute top-0 inset-x-3 h-0.5 bg-neutral-950" />
-              )}
-              <FileText className="w-5 h-5" />
-              <span className="text-[10px] font-mono uppercase tracking-tight leading-none">
-                Reports
-              </span>
-            </button>
+            {canSeeReportsHub && (
+              <button
+                type="button"
+                onClick={() => setActiveAppTab('reports')}
+                title="Print & Client Reports"
+                aria-label="Reports"
+                aria-current={activeAppTab === 'reports' ? 'page' : undefined}
+                className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 transition cursor-pointer ${
+                  activeAppTab === 'reports'
+                    ? 'text-neutral-950 bg-white'
+                    : 'text-neutral-600 hover:bg-stone-200/60'
+                }`}
+              >
+                {activeAppTab === 'reports' && (
+                  <span className="absolute top-0 inset-x-3 h-0.5 bg-neutral-950" />
+                )}
+                <FileText className="w-5 h-5" />
+                <span className="text-[10px] font-mono uppercase tracking-tight leading-none">
+                  Reports
+                </span>
+              </button>
+            )}
 
             <button
               type="button"

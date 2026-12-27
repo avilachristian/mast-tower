@@ -1,3 +1,8 @@
+import {
+  expandEffectivePermissions,
+  type ModulePermission,
+  type StaffPermission,
+} from '@/shared/api/access';
 import { currentSessionEpoch } from '@/shared/api/sessionEpoch';
 import { create } from 'zustand';
 import { ApiError, apiClient, R2StorageBlockedError } from '@/shared/api/client';
@@ -12,7 +17,12 @@ import {
   useProjectStore,
 } from '@/shared/state/projectStore';
 import { useStorageQuotaStore } from '@/shared/state/storageQuotaStore';
-import type { ClientShowcaseSettings, SavedProjectRecord } from '@/entities/project/types';
+import type {
+  ClientShowcaseSettings,
+  MastProjectState,
+  SavedProjectRecord,
+} from '@/entities/project/types';
+import type { ScopedStatePatch } from '@/shared/api/access';
 
 const PENDING_DELETES_KEY = 'mast2-cloud-pending-deletes-v1';
 const AUTO_SYNC_CONFIG_KEY = 'mast2-cloud-sync-config-v1';
@@ -184,7 +194,9 @@ export const useCloudSyncStore = create<CloudSyncState>((set, get) => ({
 
 let syncInitialized = false;
 let schedulerIntervalId: number | null = null;
+const activeDeleteFlushPromiseRef: { current: Promise<void> | null } = { current: null };
 let activeDeleteFlushPromise: Promise<void> | null = null;
+const lastSyncedStateByProjectId = new Map<string, MastProjectState>();
 const inFlightProjectSyncs = new Map<string, Promise<boolean>>();
 const pendingResyncQueue = new Map<string, { forceOverwrite?: boolean }>();
 const inFlightVisibilityPatches = new Map<
@@ -197,14 +209,77 @@ function isBrowserOnline(): boolean {
   return navigator.onLine !== false;
 }
 
+function isSuperAdminUser(): boolean {
+  return useAuthStore.getState().user?.role === 'super_admin';
+}
+
 function isOnlineAndAuthed(): boolean {
   if (typeof window === 'undefined') return false;
   const auth = useAuthStore.getState();
-  return isBrowserOnline() && auth.status === 'authenticated' && auth.user?.role === 'super_admin';
+  const role = auth.user?.role;
+  return (
+    isBrowserOnline() &&
+    auth.status === 'authenticated' &&
+    (role === 'super_admin' || role === 'staff')
+  );
+}
+
+function buildScopedPatchForSync(
+  prev: MastProjectState | undefined,
+  next: MastProjectState,
+  permissions: readonly StaffPermission[]
+): ScopedStatePatch {
+  const perms: Set<ModulePermission> = expandEffectivePermissions(permissions);
+  const patch: Record<string, unknown> = {
+    lastUpdated: next.lastUpdated,
+  };
+
+  const maybeAttach = (key: keyof ScopedStatePatch, allowed: boolean) => {
+    if (!allowed) return;
+    const nextVal = next[key as keyof MastProjectState];
+    if (nextVal === undefined) return;
+    if (prev) {
+      const prevVal = prev[key as keyof MastProjectState];
+      if (JSON.stringify(prevVal) === JSON.stringify(nextVal)) return;
+    }
+    patch[key] = nextVal;
+  };
+
+  const allowProgress =
+    perms.has('project_status') || perms.has('activity') || perms.has('inspection');
+  maybeAttach('foundations', allowProgress);
+  maybeAttach('verticalMast', allowProgress);
+  maybeAttach('lidar', allowProgress);
+  maybeAttach('weeklyReports', perms.has('project_status'));
+  maybeAttach('weeklyReportStartDay', perms.has('project_status'));
+  maybeAttach('dailyLogs', perms.has('daily_logs'));
+  maybeAttach('haulingLogs', perms.has('hauling'));
+  maybeAttach('haulingRateConfig', perms.has('payroll'));
+  maybeAttach(
+    'haulerRoster',
+    perms.has('payroll') || perms.has('manpower_roster')
+  );
+  maybeAttach('haulerPayouts', perms.has('payroll'));
+  maybeAttach('materialsTracking', perms.has('materials_inventory'));
+  maybeAttach('centralMaterials', perms.has('materials_inventory'));
+  maybeAttach('equipmentTools', perms.has('equipment_inventory'));
+  maybeAttach(
+    'manpowerRoster',
+    perms.has('manpower_roster') || perms.has('payroll')
+  );
+  maybeAttach('manpowerIdConfig', perms.has('manpower_roster'));
+  maybeAttach('civilAttendance', perms.has('payroll'));
+  maybeAttach('civilPayrollHistory', perms.has('payroll'));
+  maybeAttach('haulerPayrollHistory', perms.has('payroll'));
+  maybeAttach('clientCloseout', perms.has('client_closeout'));
+  maybeAttach('projectFiles', perms.has('files'));
+
+  return patch as ScopedStatePatch;
 }
 
 export async function flushPendingDeletesOnly(): Promise<void> {
-  if (!isOnlineAndAuthed()) return;
+  if (!isOnlineAndAuthed() || !isSuperAdminUser()) return;
+  void activeDeleteFlushPromiseRef;
   if (activeDeleteFlushPromise) return activeDeleteFlushPromise;
 
   activeDeleteFlushPromise = (async () => {
@@ -276,23 +351,45 @@ async function executeSingleProjectSync(
       }
       return false;
     }
-    const expectedVersion = options.forceOverwrite ? undefined : record.version;
-    const res = await apiClient.saveAdminProject(projectId, {
-      state: nextState,
-      clientSettings: record.clientSettings,
-      expectedVersion,
-    });
+    const authUser = useAuthStore.getState().user;
+    if (authUser?.role === 'staff') {
+      const patch = buildScopedPatchForSync(
+        lastSyncedStateByProjectId.get(projectId),
+        nextState,
+        authUser.permissions
+      );
+      const res = await apiClient.saveScopedProjectPatch(projectId, {
+        expectedVersion: record.version ?? 1,
+        patch,
+      });
+      if (uploadedUrlMap.size > 0) {
+        useProjectStore.getState().applyUploadedImageUrls(projectId, uploadedUrlMap);
+      }
+      if (res.project) {
+        lastSyncedStateByProjectId.set(projectId, res.project.state);
+        useProjectStore
+          .getState()
+          .applyCloudSyncResult(projectId, res.project, snapshotUpdatedAt);
+      }
+    } else {
+      const expectedVersion = options.forceOverwrite ? undefined : record.version;
+      const res = await apiClient.saveAdminProject(projectId, {
+        state: nextState,
+        clientSettings: record.clientSettings,
+        expectedVersion,
+      });
 
-    if (uploadedUrlMap.size > 0) {
-      useProjectStore.getState().applyUploadedImageUrls(projectId, uploadedUrlMap);
-    }
-    if (res.project) {
-      useProjectStore
-        .getState()
-        .applyCloudSyncResult(projectId, res.project, snapshotUpdatedAt);
-    }
-    if (res.storage) {
-      useStorageQuotaStore.getState().applyStatus(res.storage, true);
+      if (uploadedUrlMap.size > 0) {
+        useProjectStore.getState().applyUploadedImageUrls(projectId, uploadedUrlMap);
+      }
+      if (res.project) {
+        useProjectStore
+          .getState()
+          .applyCloudSyncResult(projectId, res.project, snapshotUpdatedAt);
+      }
+      if (res.storage) {
+        useStorageQuotaStore.getState().applyStatus(res.storage, true);
+      }
     }
 
     const syncStore = useCloudSyncStore.getState();
@@ -583,16 +680,29 @@ export async function hydrateCloudWorkspace(): Promise<void> {
   useCloudSyncStore.getState().setStatePatch({ isSyncing: true, lastError: null });
 
   try {
-    // Flush any queued offline deletions BEFORE pulling the server list so deleted projects do not resurrect
-    await flushPendingDeletesOnly();
-    const res = await apiClient.listAdminProjects();
-    useStorageQuotaStore.getState().applyStatus(res.storage, true);
-    const pendingDeletes = useCloudSyncStore.getState().pendingDeleteIds;
-    const filteredCloud =
-      pendingDeletes.length > 0
-        ? res.projects.filter((p) => !pendingDeletes.includes(p.id))
-        : res.projects;
-    useProjectStore.getState().applyCloudWorkspace(filteredCloud);
+    const authUser = useAuthStore.getState().user;
+    if (authUser?.role === 'staff') {
+      const listRes = await apiClient.listScopedProjects();
+      const loaded = await Promise.all(
+        listRes.projects.map(async (p) => {
+          const detail = await apiClient.getScopedProjectState(p.id);
+          lastSyncedStateByProjectId.set(p.id, detail.project.state);
+          return detail.project;
+        })
+      );
+      useProjectStore.getState().applyScopedWorkspace(loaded);
+    } else {
+      // Flush any queued offline deletions BEFORE pulling the server list so deleted projects do not resurrect
+      await flushPendingDeletesOnly();
+      const res = await apiClient.listAdminProjects();
+      useStorageQuotaStore.getState().applyStatus(res.storage, true);
+      const pendingDeletes = useCloudSyncStore.getState().pendingDeleteIds;
+      const filteredCloud =
+        pendingDeletes.length > 0
+          ? res.projects.filter((p) => !pendingDeletes.includes(p.id))
+          : res.projects;
+      useProjectStore.getState().applyCloudWorkspace(filteredCloud);
+    }
 
     const syncStore = useCloudSyncStore.getState();
     syncStore.setStatePatch({
@@ -651,8 +761,14 @@ export async function resolveConflictUseCloud(targetProjectId?: string): Promise
     state.conflictProjectId === conflictProjectId ? state.conflictServerRecord : null;
   if (!serverRecord && isOnlineAndAuthed()) {
     try {
-      const res = await apiClient.getAdminProject(conflictProjectId);
-      serverRecord = res.project;
+      if (isSuperAdminUser()) {
+        const res = await apiClient.getAdminProject(conflictProjectId);
+        serverRecord = res.project;
+      } else {
+        const res = await apiClient.getScopedProjectState(conflictProjectId);
+        serverRecord = res.project;
+        lastSyncedStateByProjectId.set(conflictProjectId, res.project.state);
+      }
     } catch {
       await hydrateCloudWorkspace();
       return;
@@ -909,5 +1025,6 @@ export function stopCloudSyncSchedulerForTest(): void {
 
 export function clearOwnerSyncMemory() {
   pendingResyncQueue.clear();
+  lastSyncedStateByProjectId.clear();
   useCloudSyncStore.setState({conflictServerRecord:null,conflictProjectId:null,syncingProjectId:null,hydratedFromCloud:false,isSyncing:false,lastError:null});
 }

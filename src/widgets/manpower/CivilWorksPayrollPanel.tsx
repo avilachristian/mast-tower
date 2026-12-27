@@ -11,10 +11,12 @@ import {
   History,
   Plus,
   Printer,
+  QrCode,
   Trash2,
   Users,
 } from 'lucide-react';
 import { formatDateWithWeekday } from '@/entities/project/calculations';
+import { resolveManpowerRoster } from '@/entities/project/manpowerPayroll';
 import { downloadCivilWorksPayrollCsv } from '@/entities/project/payrollCsvExport';
 import {
   addDaysIso,
@@ -31,6 +33,7 @@ import type {
 import { useFeedbackStore } from '@/shared/state/feedbackStore';
 import { useProjectStore } from '@/shared/state/projectStore';
 import { todayLocalIso } from '@/shared/lib/dateUtils';
+import { AttendanceQrScannerModal } from './AttendanceQrScannerModal';
 
 const EMPTY_STRING_SET = new Set<string>();
 import type { PayrollSheetData } from './PayrollPrintModal';
@@ -84,11 +87,13 @@ export function CivilWorksPayrollPanel({
   const deleteCivilPayrollSnapshot = useProjectStore(
     (s) => s.deleteCivilPayrollSnapshot
   );
+  const activeProjectId = useProjectStore((s) => s.activeProjectId);
   const pushToast = useFeedbackStore((s) => s.pushToast);
   const requestConfirm = useFeedbackStore((s) => s.requestConfirm);
 
   const todayStr = todayLocalIso();
   const [attendanceDate, setAttendanceDate] = useState(todayStr);
+  const [qrScannerOpen, setQrScannerOpen] = useState(false);
   const [periodType, setPeriodType] = useState<PayrollPeriodType>('weekly');
   const [anchorDate, setAnchorDate] = useState(todayStr);
   const [customTitle, setCustomTitle] = useState('');
@@ -304,6 +309,14 @@ export function CivilWorksPayrollPanel({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setQrScannerOpen(true)}
+              className="inline-flex items-center gap-1.5 min-h-9 px-3 py-1.5 rounded-lg bg-neutral-950 hover:bg-neutral-800 text-white text-xs font-semibold cursor-pointer shadow-2xs"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>Scan QR Attendance</span>
+            </button>
             <button
               type="button"
               disabled={!attendanceDate}
@@ -938,6 +951,21 @@ export function CivilWorksPayrollPanel({
           </div>
         )}
       </div>
+
+      <AttendanceQrScannerModal
+        open={qrScannerOpen}
+        attendanceDate={attendanceDate}
+        activeProjectId={activeProjectId}
+        roster={resolveManpowerRoster(project)}
+        idConfig={project.manpowerIdConfig}
+        presentMemberIds={presentSetForSelectedDate}
+        onMarkPresent={(memberId) => {
+          if (attendanceDate && !presentSetForSelectedDate.has(memberId)) {
+            toggleCivilAttendanceMember(attendanceDate, memberId);
+          }
+        }}
+        onClose={() => setQrScannerOpen(false)}
+      />
     </div>
   );
 }

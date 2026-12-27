@@ -4,6 +4,7 @@ import {
   replaceInlineImageUrlsInState,
   type InlineImageCapableState,
 } from '@/shared/lib/inlineImageRefs';
+import { useAuthStore } from '@/shared/state/authStore';
 import { useFeedbackStore } from '@/shared/state/feedbackStore';
 import { useProjectStore } from '@/shared/state/projectStore';
 import { useStorageQuotaStore } from '@/shared/state/storageQuotaStore';
@@ -177,7 +178,8 @@ export async function uploadOrStageProjectImage(params: {
     | 'safety_report'
     | 'site_survey'
     | 'logo'
-    | 'signature';
+    | 'signature'
+    | 'manpower';
   maxDimension?: number;
   quality?: number;
 }): Promise<UploadedImageResult | null> {
@@ -291,12 +293,22 @@ export async function uploadInlineImagesInProjectState<
                 ? ref.category
                 : 'safety_report',
           })
-        : await apiClient.uploadImageToR2({
-            blob,
-            filename: ref.nameHint,
-            projectId,
-            category: ref.category,
-          });
+        : useAuthStore.getState().user?.role === 'staff'
+          ? await apiClient.uploadScopedImageToR2({
+              blob,
+              filename: ref.nameHint,
+              projectId,
+              category:
+                ref.category === 'safety_report' || ref.category === 'site_survey'
+                  ? 'daily_log'
+                  : ref.category,
+            })
+          : await apiClient.uploadImageToR2({
+              blob,
+              filename: ref.nameHint,
+              projectId,
+              category: ref.category,
+            });
       useStorageQuotaStore.getState().applyStatus(uploaded.storage, true);
       uploadedUrl = uploaded.url;
       cache.set(value, uploadedUrl);

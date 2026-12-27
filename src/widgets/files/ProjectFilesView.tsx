@@ -25,6 +25,7 @@ import {
 } from '@/entities/project/projectFiles';
 import type { ProjectFileCategory, ProjectFileItem } from '@/entities/project/types';
 import { apiClient, ApiError, type GoogleDriveStatusDto } from '@/shared/api/client';
+import { useAuthStore } from '@/shared/state/authStore';
 import { useFeedbackStore } from '@/shared/state/feedbackStore';
 import { useProjectStore } from '@/shared/state/projectStore';
 import { useUiStore } from '@/shared/state/uiStore';
@@ -45,6 +46,9 @@ function FileIconForMime({ item }: { item: ProjectFileItem }) {
 }
 
 export function ProjectFilesView() {
+  const authRole = useAuthStore((s) => s.user?.role);
+  const isSuperAdmin = authRole === 'super_admin';
+  const activeProjectId = useProjectStore((s) => s.activeProjectId);
   const project = useProjectStore((s) => s.project);
   const addProjectFile = useProjectStore((s) => s.addProjectFile);
   const updateProjectFile = useProjectStore((s) => s.updateProjectFile);
@@ -85,6 +89,11 @@ export function ProjectFilesView() {
     project.reportDetails?.projectName?.trim() || project.projectName;
 
   useEffect(() => {
+    if (!isSuperAdmin) {
+      setDriveStatus(null);
+      setStatusLoading(false);
+      return;
+    }
     let cancelled = false;
     setStatusLoading(true);
     apiClient
@@ -101,7 +110,7 @@ export function ProjectFilesView() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isSuperAdmin]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<ProjectFileCategory, number> = {
@@ -135,10 +144,10 @@ export function ProjectFilesView() {
   }, [files, categoryFilter, searchQuery]);
 
   const maxUploadBytes = driveStatus?.maxUploadBytes ?? MAX_GOOGLE_DRIVE_UPLOAD_BYTES;
-  const isDriveConnected = Boolean(driveStatus?.connected);
+  const isDriveConnected = !isSuperAdmin || Boolean(driveStatus?.connected);
 
   const handleOpenUploadPicker = () => {
-    if (!isDriveConnected) {
+    if (isSuperAdmin && !driveStatus?.connected) {
       pushToast({
         tone: 'info',
         message:
@@ -169,12 +178,19 @@ export function ProjectFilesView() {
           continue;
         }
         try {
-          const res = await apiClient.uploadProjectFileToDrive({
-            file,
-            projectName: projectDisplayName,
-            projectFolderId: currentFolderId,
-            category: uploadCategory,
-          });
+          const res =
+            authRole === 'staff' && activeProjectId
+              ? await apiClient.uploadScopedProjectFileToDrive({
+                  projectId: activeProjectId,
+                  file,
+                  category: uploadCategory,
+                })
+              : await apiClient.uploadProjectFileToDrive({
+                  file,
+                  projectName: projectDisplayName,
+                  projectFolderId: currentFolderId,
+                  category: uploadCategory,
+                });
           if (res.projectFolderId) {
             currentFolderId = res.projectFolderId;
           }
@@ -269,7 +285,14 @@ export function ProjectFilesView() {
 
     if (canTrashInDrive && item.driveFileId) {
       try {
-        await apiClient.deleteProjectFileFromDrive(item.driveFileId);
+        if (authRole === 'staff' && activeProjectId) {
+          await apiClient.deleteScopedProjectFileFromDrive(
+            activeProjectId,
+            item.driveFileId
+          );
+        } else {
+          await apiClient.deleteProjectFileFromDrive(item.driveFileId);
+        }
       } catch (err) {
         pushToast({
           tone: 'warning',

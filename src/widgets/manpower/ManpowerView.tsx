@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   Banknote,
   HardHat,
+  IdCard,
   Pencil,
   Plus,
   Search,
@@ -14,13 +15,17 @@ import {
   computeHaulerCreditLedgers,
   resolveHaulingRateConfig,
 } from '@/entities/project/haulingInventory';
+import { resolveMemberEmployeeId } from '@/entities/project/manpowerIdCard';
 import { resolveManpowerRoster } from '@/entities/project/manpowerPayroll';
 import type { ManpowerCategory, ManpowerMember } from '@/entities/project/types';
+import { canAccess } from '@/shared/api/access';
+import { useAuthStore } from '@/shared/state/authStore';
 import { useFeedbackStore } from '@/shared/state/feedbackStore';
 import { useProjectStore } from '@/shared/state/projectStore';
 import { useUiStore } from '@/shared/state/uiStore';
 import { CivilWorksPayrollPanel } from './CivilWorksPayrollPanel';
 import { HaulerPayrollPanel } from './HaulerPayrollPanel';
+import { ManpowerIdCardPrintModal } from './ManpowerIdCardPrintModal';
 import { ManpowerMemberModal } from './ManpowerMemberModal';
 import { PayrollPrintModal, type PayrollSheetData } from './PayrollPrintModal';
 
@@ -28,11 +33,24 @@ type RosterFilter = 'all' | 'civil_works' | 'hauler';
 
 export function ManpowerView() {
   const project = useProjectStore((s) => s.project);
+  const activeProjectId = useProjectStore((s) => s.activeProjectId);
   const addManpowerMember = useProjectStore((s) => s.addManpowerMember);
   const updateManpowerMember = useProjectStore((s) => s.updateManpowerMember);
   const deleteManpowerMember = useProjectStore((s) => s.deleteManpowerMember);
 
-  const manpowerSubTab = useUiStore((s) => s.manpowerSubTab);
+  const authUser = useAuthStore((s) => s.user);
+  const canRoster = !authUser || canAccess(authUser, 'manpower_roster');
+  const canPayroll = !authUser || canAccess(authUser, 'payroll');
+
+  const storedSubTab = useUiStore((s) => s.manpowerSubTab);
+  const manpowerSubTab =
+    storedSubTab === 'roster' && canRoster
+      ? 'roster'
+      : storedSubTab === 'payment' && canPayroll
+        ? 'payment'
+        : canRoster
+          ? 'roster'
+          : 'payment';
   const setManpowerSubTab = useUiStore((s) => s.setManpowerSubTab);
   const manpowerPaymentMode = useUiStore((s) => s.manpowerPaymentMode);
   const setManpowerPaymentMode = useUiStore((s) => s.setManpowerPaymentMode);
@@ -45,6 +63,10 @@ export function ManpowerView() {
   const [defaultModalCategory, setDefaultModalCategory] =
     useState<ManpowerCategory>('civil_works');
   const [printSheet, setPrintSheet] = useState<PayrollSheetData | null>(null);
+  const [idCardModalOpen, setIdCardModalOpen] = useState(false);
+  const [idCardTargetIds, setIdCardTargetIds] = useState<string[] | undefined>(
+    undefined
+  );
 
   const roster = useMemo(() => resolveManpowerRoster(project), [project]);
   const civilMembers = useMemo(
@@ -162,27 +184,44 @@ export function ManpowerView() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => openAddMember('civil_works')}
-            className="inline-flex items-center justify-center gap-1.5 min-h-10 px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Worker</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => openAddMember('hauler')}
-            className="inline-flex items-center justify-center gap-1.5 min-h-10 px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Individual Hauler</span>
-          </button>
+          {canRoster && roster.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setIdCardTargetIds(undefined);
+                setIdCardModalOpen(true);
+              }}
+              className="inline-flex items-center justify-center gap-1.5 min-h-10 px-3 py-2 rounded-lg border border-stone-300 bg-white hover:border-neutral-950 text-neutral-900 text-xs font-bold shadow-2xs transition cursor-pointer"
+            >
+              <IdCard className="w-4 h-4" />
+              <span>Print ID Cards</span>
+            </button>
+          )}
+          {canRoster && (
+            <>
+              <button
+                type="button"
+                onClick={() => openAddMember('civil_works')}
+                className="inline-flex items-center justify-center gap-1.5 min-h-10 px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Worker</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openAddMember('hauler')}
+                className="inline-flex items-center justify-center gap-1.5 min-h-10 px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Individual Hauler</span>
+              </button>
+            </>
+          )}
         </div>
       </div>
 
       {/* KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+      <div className={`grid grid-cols-2 ${canPayroll ? 'lg:grid-cols-4' : 'lg:grid-cols-2'} gap-2.5`}>
         <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-2xs">
           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
             Civil Works Crew
@@ -203,68 +242,78 @@ export function ManpowerView() {
             {haulerMembers.filter((m) => m.active).length} active
           </div>
           <div className="text-[11px] text-amber-700">
-            Paid ₱{rateConfig.ratePerBlockPhp.toLocaleString()} per {rateConfig.creditBlockKg} kg block
+            {canPayroll
+              ? `Paid ₱${rateConfig.ratePerBlockPhp.toLocaleString()} per ${rateConfig.creditBlockKg} kg block`
+              : `${haulerMembers.length} total in roster`}
           </div>
         </div>
 
-        <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-3 shadow-2xs">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-sky-700">
-            Civil Payroll Pending
-          </div>
-          <div className="text-lg font-extrabold text-sky-900 mt-0.5">
-            ₱{civilHistoryTotalPending.toLocaleString()}
-          </div>
-          <div className="text-[11px] text-sky-700">
-            {(project.civilPayrollHistory ?? []).length} saved payroll sheet
-            {(project.civilPayrollHistory ?? []).length === 1 ? '' : 's'}
-          </div>
-        </div>
+        {canPayroll && (
+          <>
+            <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-3 shadow-2xs">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-sky-700">
+                Civil Payroll Pending
+              </div>
+              <div className="text-lg font-extrabold text-sky-900 mt-0.5">
+                ₱{civilHistoryTotalPending.toLocaleString()}
+              </div>
+              <div className="text-[11px] text-sky-700">
+                {(project.civilPayrollHistory ?? []).length} saved payroll sheet
+                {(project.civilPayrollHistory ?? []).length === 1 ? '' : 's'}
+              </div>
+            </div>
 
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 shadow-2xs">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-            Hauler Balance Due
-          </div>
-          <div className="text-lg font-extrabold text-emerald-900 mt-0.5">
-            {haulerStats.totalBalanceDuePhp < 0 ? '-' : ''}₱
-            {Math.abs(haulerStats.totalBalanceDuePhp).toLocaleString()}
-          </div>
-          <div className="text-[11px] text-emerald-700">
-            {haulerStats.totalCredits} credits earned · ₱
-            {haulerStats.totalPaidPhp.toLocaleString()} paid
-            {haulerStats.totalDeductionsPhp > 0
-              ? ` · ₱${haulerStats.totalDeductionsPhp.toLocaleString()} ded.`
-              : ''}
-          </div>
-        </div>
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 shadow-2xs">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                Hauler Balance Due
+              </div>
+              <div className="text-lg font-extrabold text-emerald-900 mt-0.5">
+                {haulerStats.totalBalanceDuePhp < 0 ? '-' : ''}₱
+                {Math.abs(haulerStats.totalBalanceDuePhp).toLocaleString()}
+              </div>
+              <div className="text-[11px] text-emerald-700">
+                {haulerStats.totalCredits} credits earned · ₱
+                {haulerStats.totalPaidPhp.toLocaleString()} paid
+                {haulerStats.totalDeductionsPhp > 0
+                  ? ` · ₱${haulerStats.totalDeductionsPhp.toLocaleString()} ded.`
+                  : ''}
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
       {/* 2 Distinct Sub-Tabs: Roster | Payment */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 bg-white border border-slate-200 rounded-xl p-2 shadow-2xs">
-        <div className="grid grid-cols-2 sm:inline-flex rounded-lg bg-slate-100 p-1 gap-1">
-          <button
-            type="button"
-            onClick={() => setManpowerSubTab('roster')}
-            className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-bold transition cursor-pointer ${
-              manpowerSubTab === 'roster'
-                ? 'bg-white text-sky-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <UserCheck className="w-3.5 h-3.5" />
-            <span>Roster ({roster.length})</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setManpowerSubTab('payment')}
-            className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-bold transition cursor-pointer ${
-              manpowerSubTab === 'payment'
-                ? 'bg-white text-emerald-700 shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Banknote className="w-3.5 h-3.5" />
-            <span>Payment &amp; Payroll</span>
-          </button>
+        <div className="flex flex-wrap sm:inline-flex rounded-lg bg-slate-100 p-1 gap-1">
+          {canRoster && (
+            <button
+              type="button"
+              onClick={() => setManpowerSubTab('roster')}
+              className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-bold transition cursor-pointer ${
+                manpowerSubTab === 'roster'
+                  ? 'bg-white text-sky-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <UserCheck className="w-3.5 h-3.5" />
+              <span>Roster ({roster.length})</span>
+            </button>
+          )}
+          {canPayroll && (
+            <button
+              type="button"
+              onClick={() => setManpowerSubTab('payment')}
+              className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-bold transition cursor-pointer ${
+                manpowerSubTab === 'payment'
+                  ? 'bg-white text-emerald-700 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Banknote className="w-3.5 h-3.5" />
+              <span>Payment &amp; Payroll</span>
+            </button>
+          )}
         </div>
 
         {manpowerSubTab === 'roster' ? (
@@ -334,7 +383,7 @@ export function ManpowerView() {
       </div>
 
       {/* ================= SUB-TAB 1: MANPOWER ROSTER ================= */}
-      {manpowerSubTab === 'roster' && (
+      {manpowerSubTab === 'roster' && canRoster && (
         <div className="space-y-3">
           {filteredRoster.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center space-y-2">
@@ -405,14 +454,31 @@ export function ManpowerView() {
                               {member.position}
                             </span>
                             <span className="text-xs font-bold text-slate-700">
-                              {member.category === 'hauler'
-                                ? `₱${rateConfig.ratePerBlockPhp.toLocaleString()} / ${rateConfig.creditBlockKg} kg`
-                                : `₱${member.dailyRatePhp.toLocaleString()} / day`}
+                              {!canPayroll
+                                ? resolveMemberEmployeeId(
+                                    member,
+                                    roster.findIndex((r) => r.id === member.id),
+                                    project.manpowerIdConfig
+                                  )
+                                : member.category === 'hauler'
+                                  ? `₱${rateConfig.ratePerBlockPhp.toLocaleString()} / ${rateConfig.creditBlockKg} kg`
+                                  : `₱${member.dailyRatePhp.toLocaleString()} / day`}
                             </span>
                           </div>
                         </div>
 
                         <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIdCardTargetIds([member.id]);
+                              setIdCardModalOpen(true);
+                            }}
+                            aria-label={`ID Card for ${member.name}`}
+                            className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                          >
+                            <IdCard className="w-4 h-4" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => openEditMember(member)}
@@ -432,7 +498,7 @@ export function ManpowerView() {
                         </div>
                       </div>
 
-                      {ledger && (
+                      {ledger && canPayroll && (
                         <div className="text-[11px] text-slate-600 bg-amber-50/60 border border-amber-200 rounded-lg px-2.5 py-1.5">
                           {ledger.tripsCompleted} trips · {ledger.totalHauledKg.toLocaleString()} kg · Balance Due:{' '}
                           <strong>
@@ -456,13 +522,16 @@ export function ManpowerView() {
                 <table className="w-full text-left text-xs">
                   <thead className="bg-slate-50 border-b border-slate-200 text-[11px] text-slate-600">
                     <tr>
+                      <th className="px-3 py-2.5 font-bold">ID No.</th>
                       <th className="px-3 py-2.5 font-bold">Name</th>
                       <th className="px-3 py-2.5 font-bold">Type</th>
                       <th className="px-3 py-2.5 font-bold">Position</th>
-                      <th className="px-3 py-2.5 font-bold text-right">Rate / Pay Style</th>
+                      {canPayroll && (
+                        <th className="px-3 py-2.5 font-bold text-right">Rate / Pay Style</th>
+                      )}
                       <th className="px-3 py-2.5 font-bold">Status</th>
                       <th className="px-3 py-2.5 font-bold">Notes / Summary</th>
-                      <th className="px-3 py-2.5 text-right w-24">Actions</th>
+                      <th className="px-3 py-2.5 text-right w-28">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -471,6 +540,11 @@ export function ManpowerView() {
                         member.category === 'hauler'
                           ? haulerLedgerByName.get(member.name.trim().toLowerCase())
                           : undefined;
+                      const empId = resolveMemberEmployeeId(
+                        member,
+                        Math.max(0, roster.findIndex((r) => r.id === member.id)),
+                        project.manpowerIdConfig
+                      );
                       return (
                         <tr
                           key={member.id}
@@ -478,6 +552,9 @@ export function ManpowerView() {
                             !member.active ? 'opacity-65' : ''
                           }`}
                         >
+                          <td className="px-3 py-2.5 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                            {empId}
+                          </td>
                           <td className="px-3 py-2.5 font-bold text-slate-900">
                             {member.name}
                           </td>
@@ -497,11 +574,13 @@ export function ManpowerView() {
                           <td className="px-3 py-2.5 font-semibold text-slate-700">
                             {member.position}
                           </td>
-                          <td className="px-3 py-2.5 text-right font-bold text-slate-900">
-                            {member.category === 'hauler'
-                              ? `₱${rateConfig.ratePerBlockPhp.toLocaleString()} / ${rateConfig.creditBlockKg} kg`
-                              : `₱${member.dailyRatePhp.toLocaleString()} / day`}
-                          </td>
+                          {canPayroll && (
+                            <td className="px-3 py-2.5 text-right font-bold text-slate-900">
+                              {member.category === 'hauler'
+                                ? `₱${rateConfig.ratePerBlockPhp.toLocaleString()} / ${rateConfig.creditBlockKg} kg`
+                                : `₱${member.dailyRatePhp.toLocaleString()} / day`}
+                            </td>
+                          )}
                           <td className="px-3 py-2.5">
                             <span
                               className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-bold ${
@@ -514,12 +593,24 @@ export function ManpowerView() {
                             </span>
                           </td>
                           <td className="px-3 py-2.5 text-[11px] text-slate-500">
-                            {ledger
+                            {ledger && canPayroll
                               ? `${ledger.tripsCompleted} trips · ${ledger.totalHauledKg.toLocaleString()} kg · Due ${ledger.balanceDuePhp < 0 ? '-' : ''}₱${Math.abs(ledger.balanceDuePhp).toLocaleString()}`
                               : member.notes || '—'}
                           </td>
                           <td className="px-3 py-2.5 text-right whitespace-nowrap">
                             <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setIdCardTargetIds([member.id]);
+                                  setIdCardModalOpen(true);
+                                }}
+                                title="Print ID Card"
+                                aria-label={`ID Card for ${member.name}`}
+                                className="p-1.5 rounded text-slate-500 hover:text-neutral-950 hover:bg-stone-100 cursor-pointer"
+                              >
+                                <IdCard className="w-3.5 h-3.5" />
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => openEditMember(member)}
@@ -551,6 +642,7 @@ export function ManpowerView() {
 
       {/* ================= SUB-TAB 2: PAYMENT & PAYROLL ================= */}
       {manpowerSubTab === 'payment' &&
+        canPayroll &&
         (manpowerPaymentMode === 'civil_works' ? (
           <CivilWorksPayrollPanel
             project={project}
@@ -581,6 +673,15 @@ export function ManpowerView() {
           onClose={() => setPrintSheet(null)}
         />
       )}
+
+      <ManpowerIdCardPrintModal
+        open={idCardModalOpen}
+        project={project}
+        projectId={activeProjectId}
+        roster={roster}
+        initialSelectedMemberIds={idCardTargetIds}
+        onClose={() => setIdCardModalOpen(false)}
+      />
     </div>
   );
 }

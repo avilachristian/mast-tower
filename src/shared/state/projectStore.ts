@@ -110,6 +110,7 @@ import type {
   LidarSubsystemId,
   LidarSubsystemRecord,
   LidarSubsystemStatus,
+  ManpowerIdCardConfig,
   ManpowerMember,
   MastProjectState,
   ProjectFileItem,
@@ -381,11 +382,18 @@ export function registerProjectSyncHooks(hooks: ProjectSyncHooks): void {
   activeSyncHooks = hooks;
 }
 
+let scopedWorkspaceMode = false;
+
+export function setProjectStoreScopedMode(scoped: boolean): void {
+  scopedWorkspaceMode = scoped;
+}
+
 function persistWorkspace(
   activeProjectId: string,
   projects: SavedProjectRecord[],
   modifiedProjectId?: string | 'none'
 ) {
+  if (scopedWorkspaceMode) return;
   if (!isIndexedDbAvailable()) return;
   workspaceIndexWriter.enqueue({
     activeProjectId,
@@ -907,6 +915,7 @@ interface ProjectStore {
     patch: Partial<Omit<ManpowerMember, 'id'>>
   ) => void;
   deleteManpowerMember: (id: string) => void;
+  updateManpowerIdConfig: (patch: Partial<ManpowerIdCardConfig>) => void;
   setCivilAttendanceForDate: (
     date: string,
     presentMemberIds: string[],
@@ -1143,6 +1152,7 @@ interface ProjectStore {
     urlMap: ReadonlyMap<string, string>
   ) => void;
   applyCloudWorkspace: (cloudProjects: SavedProjectRecord[]) => void;
+  applyScopedWorkspace: (scopedProjects: SavedProjectRecord[]) => void;
   applyCloudSyncResult: (
     projectId: string,
     serverRecord: SavedProjectRecord,
@@ -2083,6 +2093,15 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           dailyRatePhp,
           active: member.active ?? true,
           notes: member.notes?.trim() || undefined,
+          employeeIdNo: member.employeeIdNo?.trim() || undefined,
+          photoDataUrl: member.photoDataUrl?.trim() || undefined,
+          idIssuedDate: member.idIssuedDate?.trim() || undefined,
+          idExpirationDate: member.idExpirationDate?.trim() || undefined,
+          bloodType: member.bloodType?.trim() || undefined,
+          emergencyContactName: member.emergencyContactName?.trim() || undefined,
+          emergencyContactPhone: member.emergencyContactPhone?.trim() || undefined,
+          address: member.address?.trim() || undefined,
+          customBackNotes: member.customBackNotes?.trim() || undefined,
         };
         const manpowerRoster = [...current, newMember];
         return commitActiveProject(s, {
@@ -2245,6 +2264,18 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           civilAttendance,
         });
       }),
+
+    updateManpowerIdConfig: (patch) =>
+      set((s) =>
+        commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          manpowerIdConfig: {
+            ...(s.project.manpowerIdConfig ?? {}),
+            ...patch,
+          },
+        })
+      ),
 
     setCivilAttendanceForDate: (date, presentMemberIds, notes) =>
       set((s) => {
@@ -4187,6 +4218,33 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         };
       }),
 
+    applyScopedWorkspace: (scopedProjects) =>
+      set((s) => {
+        const normalized = scopedProjects.map((p) => ({
+          ...normalizeProjectRecord(p),
+          syncStatus: 'synced' as const,
+        }));
+        if (normalized.length === 0) {
+          const empty = createCleanBaselineProject();
+          return {
+            projects: [],
+            activeProjectId: '',
+            project: empty,
+            selectedFoundationId: empty.foundations[0]?.id ?? 'PF-0',
+            storageHydrated: true,
+          };
+        }
+        const nextActive =
+          normalized.find((p) => p.id === s.activeProjectId) ?? normalized[0];
+        return {
+          projects: normalized,
+          activeProjectId: nextActive.id,
+          project: nextActive.state,
+          selectedFoundationId: nextActive.state.foundations[0]?.id ?? 'PF-0',
+          storageHydrated: true,
+        };
+      }),
+
     applyCloudSyncResult: (projectId, serverRecord, expectedSnapshotUpdatedAt) =>
       set((s) => {
         const current = s.projects.find((p) => p.id === projectId);
@@ -4233,6 +4291,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
 export function clearOwnerWorkspaceMemory() {
   accessGeneration += 1;
   hydrationPromise = null;
+  scopedWorkspaceMode = false;
   void flushAllWorkspaceWriters();
   useProjectStore.setState({projects:[],activeProjectId:'',project:createCleanBaselineProject(),storageHydrated:false});
 }

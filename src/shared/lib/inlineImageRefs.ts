@@ -150,6 +150,14 @@ export interface InlineImageCapableState {
       verifiedBy?: { signatureUrl?: string };
     };
   };
+  manpowerRoster?: Array<{
+    id?: string;
+    name?: string;
+    photoDataUrl?: string;
+  }>;
+  manpowerIdConfig?: {
+    customLogoUrl?: string;
+  };
   reportDetails?: {
     preparedSignatureUrl?: string;
     checkedSignatureUrl?: string;
@@ -174,7 +182,8 @@ export interface InlineImageRef {
     | 'safety_report'
     | 'site_survey'
     | 'logo'
-    | 'signature';
+    | 'signature'
+    | 'manpower';
   nameHint: string;
   getValue: () => string | undefined;
   setValue: (next: string) => void;
@@ -669,6 +678,33 @@ export function collectInlineImageRefs(
   }
   if (cc?.pat) {
     pushRepSignoffs('closeout-pat', cc.pat);
+  }
+
+  for (const member of state.manpowerRoster ?? []) {
+    if (member?.photoDataUrl && member.photoDataUrl.startsWith('data:image/')) {
+      refs.push({
+        category: 'manpower',
+        nameHint: `worker-${member.id || 'photo'}.jpg`,
+        getValue: () => member.photoDataUrl,
+        setValue: (next) => {
+          member.photoDataUrl = next;
+        },
+      });
+    }
+  }
+
+  if (
+    state.manpowerIdConfig?.customLogoUrl &&
+    state.manpowerIdConfig.customLogoUrl.startsWith('data:image/')
+  ) {
+    refs.push({
+      category: 'logo',
+      nameHint: 'manpower-id-logo.png',
+      getValue: () => state.manpowerIdConfig!.customLogoUrl,
+      setValue: (next) => {
+        state.manpowerIdConfig!.customLogoUrl = next;
+      },
+    });
   }
 
   return refs;

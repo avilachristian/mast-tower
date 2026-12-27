@@ -26,6 +26,8 @@ import {
   countUniqueWeeklyMaterials,
   formatMaterialDeliveryPct,
 } from '@/entities/project/weeklyReport';
+import { canAccess } from '@/shared/api/access';
+import { useAuthStore } from '@/shared/state/authStore';
 import { useFeedbackStore } from '@/shared/state/feedbackStore';
 import { useProjectStore, type HaulingTripInput } from '@/shared/state/projectStore';
 import { useUiStore, type HaulingInventorySubTab } from '@/shared/state/uiStore';
@@ -52,10 +54,29 @@ export function HaulingInventoryView({
     (s) => s.setProjectMaterialsTracking
   );
   const requestConfirm = useFeedbackStore((s) => s.requestConfirm);
+  const authUser = useAuthStore((s) => s.user);
+  const canMaterials = !authUser || canAccess(authUser, 'materials_inventory');
+  const canHauling = !authUser || canAccess(authUser, 'hauling');
+  const canEquipment = !authUser || canAccess(authUser, 'equipment_inventory');
+
   const storeSubTab = useUiStore((s) => s.haulingInventorySubTab);
-  const subTab = initialSubTab ?? storeSubTab;
+  const requestedSubTab = initialSubTab ?? storeSubTab;
+  const subTab: HaulingInventorySubTab =
+    requestedSubTab === 'materials' && canMaterials
+      ? 'materials'
+      : requestedSubTab === 'hauling' && canHauling
+        ? 'hauling'
+        : requestedSubTab === 'equipment' && canEquipment
+          ? 'equipment'
+          : canMaterials
+            ? 'materials'
+            : canHauling
+              ? 'hauling'
+              : 'equipment';
   const setSubTab = useUiStore((s) => s.setHaulingInventorySubTab);
   const setMaterialsReportOpen = useUiStore((s) => s.setMaterialsReportOpen);
+  const setHaulingReportOpen = useUiStore((s) => s.setHaulingReportOpen);
+  const setEquipmentReportOpen = useUiStore((s) => s.setEquipmentReportOpen);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [tripModalOpen, setTripModalOpen] = useState(false);
@@ -172,21 +193,37 @@ export function HaulingInventoryView({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => setMaterialsReportOpen(true, 'active')}
+            onClick={() => {
+              if (subTab === 'hauling') {
+                setHaulingReportOpen(true);
+              } else if (subTab === 'equipment') {
+                setEquipmentReportOpen(true);
+              } else {
+                setMaterialsReportOpen(true, 'active');
+              }
+            }}
             className="inline-flex items-center justify-center gap-1.5 min-h-9 px-3 py-1.5 border border-stone-300 bg-white hover:border-neutral-950 text-neutral-800 text-xs font-semibold transition cursor-pointer whitespace-nowrap"
           >
             <FileText className="w-3.5 h-3.5 shrink-0" />
-            <span>Materials Report</span>
+            <span>
+              {subTab === 'hauling'
+                ? 'Hauling Report'
+                : subTab === 'equipment'
+                  ? 'Equipment Report'
+                  : 'Materials Report'}
+            </span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleOpenNewTrip}
-            className="inline-flex items-center justify-center gap-1.5 min-h-9 px-3.5 py-1.5 bg-neutral-950 hover:bg-neutral-800 text-white text-xs font-mono uppercase tracking-wider transition cursor-pointer whitespace-nowrap"
-          >
-            <Plus className="w-3.5 h-3.5 shrink-0" />
-            <span>Log Hauling Trip</span>
-          </button>
+          {canHauling && (
+            <button
+              type="button"
+              onClick={handleOpenNewTrip}
+              className="inline-flex items-center justify-center gap-1.5 min-h-9 px-3.5 py-1.5 bg-neutral-950 hover:bg-neutral-800 text-white text-xs font-mono uppercase tracking-wider transition cursor-pointer whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" />
+              <span>Log Hauling Trip</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -195,79 +232,85 @@ export function HaulingInventoryView({
         <div
           role="tablist"
           aria-label="Inventory and hauling sections"
-          className="grid grid-cols-3 sm:inline-flex gap-1"
+          className="flex flex-wrap sm:inline-flex gap-1"
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === 'materials'}
-            onClick={() => setSubTab('materials')}
-            className={`inline-flex items-center justify-center gap-1.5 min-h-9 px-3 py-1.5 text-xs font-mono uppercase tracking-wider transition cursor-pointer ${
-              subTab === 'materials'
-                ? 'bg-neutral-950 text-white font-bold'
-                : 'border border-stone-300 bg-white text-neutral-700 hover:border-neutral-950 hover:text-neutral-950'
-            }`}
-          >
-            <Package className="w-3.5 h-3.5 shrink-0" />
-            <span>Materials</span>
-            <span
-              className={`hidden sm:inline px-1.5 py-0.2 text-[10px] tabular-nums ${
+          {canMaterials && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'materials'}
+              onClick={() => setSubTab('materials')}
+              className={`inline-flex items-center justify-center gap-1.5 min-h-9 px-3 py-1.5 text-xs font-mono uppercase tracking-wider transition cursor-pointer ${
                 subTab === 'materials'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-stone-100 text-neutral-700'
+                  ? 'bg-neutral-950 text-white font-bold'
+                  : 'border border-stone-300 bg-white text-neutral-700 hover:border-neutral-950 hover:text-neutral-950'
               }`}
             >
-              {centralPoolCount}
-            </span>
-          </button>
+              <Package className="w-3.5 h-3.5 shrink-0" />
+              <span>Materials</span>
+              <span
+                className={`hidden sm:inline px-1.5 py-0.2 text-[10px] tabular-nums ${
+                  subTab === 'materials'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-stone-100 text-neutral-700'
+                }`}
+              >
+                {centralPoolCount}
+              </span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === 'hauling'}
-            onClick={() => setSubTab('hauling')}
-            className={`inline-flex items-center justify-center gap-1.5 min-h-9 px-3 py-1.5 text-xs font-mono uppercase tracking-wider transition cursor-pointer ${
-              subTab === 'hauling'
-                ? 'bg-neutral-950 text-white font-bold'
-                : 'border border-stone-300 bg-white text-neutral-700 hover:border-neutral-950 hover:text-neutral-950'
-            }`}
-          >
-            <Truck className="w-3.5 h-3.5 shrink-0" />
-            <span>Hauling</span>
-            <span
-              className={`px-1.5 py-0.2 text-[10px] tabular-nums ${
+          {canHauling && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'hauling'}
+              onClick={() => setSubTab('hauling')}
+              className={`inline-flex items-center justify-center gap-1.5 min-h-9 px-3 py-1.5 text-xs font-mono uppercase tracking-wider transition cursor-pointer ${
                 subTab === 'hauling'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-stone-100 text-neutral-700'
+                  ? 'bg-neutral-950 text-white font-bold'
+                  : 'border border-stone-300 bg-white text-neutral-700 hover:border-neutral-950 hover:text-neutral-950'
               }`}
             >
-              {haulingSummary.tripCount}
-            </span>
-          </button>
+              <Truck className="w-3.5 h-3.5 shrink-0" />
+              <span>Hauling</span>
+              <span
+                className={`px-1.5 py-0.2 text-[10px] tabular-nums ${
+                  subTab === 'hauling'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-stone-100 text-neutral-700'
+                }`}
+              >
+                {haulingSummary.tripCount}
+              </span>
+            </button>
+          )}
 
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === 'equipment'}
-            onClick={() => setSubTab('equipment')}
-            className={`inline-flex items-center justify-center gap-1.5 min-h-9 px-3 py-1.5 text-xs font-mono uppercase tracking-wider transition cursor-pointer ${
-              subTab === 'equipment'
-                ? 'bg-neutral-950 text-white font-bold'
-                : 'border border-stone-300 bg-white text-neutral-700 hover:border-neutral-950 hover:text-neutral-950'
-            }`}
-          >
-            <Wrench className="w-3.5 h-3.5 shrink-0" />
-            <span>Equipment</span>
-            <span
-              className={`px-1.5 py-0.2 text-[10px] tabular-nums ${
+          {canEquipment && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'equipment'}
+              onClick={() => setSubTab('equipment')}
+              className={`inline-flex items-center justify-center gap-1.5 min-h-9 px-3 py-1.5 text-xs font-mono uppercase tracking-wider transition cursor-pointer ${
                 subTab === 'equipment'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-stone-100 text-neutral-700'
+                  ? 'bg-neutral-950 text-white font-bold'
+                  : 'border border-stone-300 bg-white text-neutral-700 hover:border-neutral-950 hover:text-neutral-950'
               }`}
             >
-              {equipmentSummary.itemCount}
-            </span>
-          </button>
+              <Wrench className="w-3.5 h-3.5 shrink-0" />
+              <span>Equipment</span>
+              <span
+                className={`px-1.5 py-0.2 text-[10px] tabular-nums ${
+                  subTab === 'equipment'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-stone-100 text-neutral-700'
+                }`}
+              >
+                {equipmentSummary.itemCount}
+              </span>
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -307,7 +350,7 @@ export function HaulingInventoryView({
       </div>
 
       {/* ================= TAB 1: MATERIALS INVENTORY ================= */}
-      {subTab === 'materials' && (
+      {subTab === 'materials' && canMaterials && (
         <UnifiedMaterialsBoard
           foundations={project.foundations}
           pool={tracking.centralPool}

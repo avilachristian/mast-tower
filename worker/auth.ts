@@ -1,5 +1,9 @@
 import type { Context, Next } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import {
+  ALL_STAFF_PERMISSIONS,
+  type StaffPermission,
+} from '../src/shared/api/access';
 import type { AdminSessionUser, AdminUserRow, Env } from './types';
 
 export const SESSION_COOKIE_NAME = 'mast_admin_session';
@@ -604,8 +608,8 @@ export async function sessionDto(
       const parsed = JSON.parse(row.permissions_json);
       if (Array.isArray(parsed)) {
         permissions = parsed.filter(
-          (v: unknown): v is AdminSessionUser['permissions'][number] =>
-            v === 'manpower_payroll' || v === 'hauling_inventory'
+          (v: unknown): v is StaffPermission =>
+            ALL_STAFF_PERMISSIONS.includes(v as StaffPermission)
         );
       }
     } catch {
