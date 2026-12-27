@@ -38,6 +38,7 @@ export type ClientCloseoutDocType =
   | 'pat';
 export type ManpowerSubTab = 'roster' | 'payment';
 export type ManpowerPaymentMode = 'civil_works' | 'hauler';
+export type HaulingInventorySubTab = 'materials' | 'hauling' | 'equipment';
 
 export type PayrollPrintTarget =
   | { kind: 'civil'; snapshotId?: string }
@@ -167,6 +168,7 @@ interface UiState {
   settingsSubTab: SettingsSubTab;
   manpowerSubTab: ManpowerSubTab;
   manpowerPaymentMode: ManpowerPaymentMode;
+  haulingInventorySubTab: HaulingInventorySubTab;
   payrollPrintTarget: PayrollPrintTarget | null;
   projectBrowserOpen: boolean;
   dailyLogPrintId: string | null;
@@ -194,6 +196,7 @@ interface UiState {
   setSettingsSubTab: (subTab: SettingsSubTab) => void;
   setManpowerSubTab: (subTab: ManpowerSubTab) => void;
   setManpowerPaymentMode: (mode: ManpowerPaymentMode) => void;
+  setHaulingInventorySubTab: (subTab: HaulingInventorySubTab) => void;
   setPayrollPrintTarget: (target: PayrollPrintTarget | null) => void;
   hydrateUiStorage: () => Promise<void>;
   setProjectBrowserOpen: (open: boolean) => void;
@@ -229,6 +232,7 @@ export const useUiStore = create<UiState>((set) => ({
   settingsSubTab: 'sync_storage',
   manpowerSubTab: 'roster',
   manpowerPaymentMode: 'civil_works',
+  haulingInventorySubTab: 'materials',
   payrollPrintTarget: null,
   projectBrowserOpen: shouldOpenLauncherOnStartup(
     typeof window !== 'undefined' ? window.localStorage : null
@@ -266,6 +270,7 @@ export const useUiStore = create<UiState>((set) => ({
   setSettingsSubTab: (settingsSubTab) => set({ settingsSubTab }),
   setManpowerSubTab: (manpowerSubTab) => set({ manpowerSubTab }),
   setManpowerPaymentMode: (manpowerPaymentMode) => set({ manpowerPaymentMode }),
+  setHaulingInventorySubTab: (haulingInventorySubTab) => set({ haulingInventorySubTab }),
   setPayrollPrintTarget: (payrollPrintTarget) => set({ payrollPrintTarget }),
   hydrateUiStorage: () => {
     if (uiHydrationPromise) return uiHydrationPromise;

@@ -312,31 +312,25 @@ export interface HaulerCreditLedgerRow {
   }[];
 }
 
+export interface GroupedHaulingTrip {
+  tripKey: string;
+  tripGroupId?: string;
+  date: string;
+  haulerName: string;
+  tripNumber: 1 | 2;
+  items: HaulingLogEntry[];
+  totalKg: number;
+  remarks: string;
+}
+
 /**
- * Groups hauling entries into chronological trips per hauler (max 2 trips/day)
- * and computes ₱1,100 per completed 120 kg block with continuous carried excess.
+ * Groups hauling entries into trip summaries ordered chronologically or newest-first,
+ * without computing payroll credits or carried excess.
  */
-export function computeHaulerCreditLedgers(
+export function groupHaulingLogsByTrip(
   logs: HaulingLogEntry[],
-  payouts: HaulerPayoutRecord[] = [],
-  centralMaterials: CentralMaterialItem[] = createDefaultCentralMaterials(),
-  rateConfig?: Partial<HaulingRateConfig>
-): {
-  tripsChronological: HaulingTripSummary[];
-  tripsNewestFirst: HaulingTripSummary[];
-  ledgers: HaulerCreditLedgerRow[];
-  totalHauledKg: number;
-  totalCredits: number;
-  totalEarnedPhp: number;
-  totalPaidPhp: number;
-  totalDeductionsPhp: number;
-  totalBalanceDuePhp: number;
-  totalActiveExcessKg: number;
-  rateConfig: HaulingRateConfig;
-} {
-  const resolvedRate = resolveHaulingRateConfig(rateConfig);
-  const creditBlockKg = resolvedRate.creditBlockKg;
-  const ratePerBlockPhp = resolvedRate.ratePerBlockPhp;
+  order: 'asc' | 'desc' = 'desc'
+): GroupedHaulingTrip[] {
   const tripGroups = new Map<
     string,
     {
@@ -350,7 +344,6 @@ export function computeHaulerCreditLedgers(
     }
   >();
 
-  // Preserve chronological order for ties by iterating oldest-added or index order
   logs.forEach((entry, idx) => {
     const haulerName = entry.haulerName.trim() || 'Unnamed Hauler';
     const tripNumber: 1 | 2 = entry.tripNumber === 2 ? 2 : 1;
@@ -376,8 +369,57 @@ export function computeHaulerCreditLedgers(
     const dateDiff = (a.date || '').localeCompare(b.date || '');
     if (dateDiff !== 0) return dateDiff;
     if (a.tripNumber !== b.tripNumber) return a.tripNumber - b.tripNumber;
-    return b.orderIndex - a.orderIndex; // newest entries are prepended in store; older first
+    return b.orderIndex - a.orderIndex;
   });
+
+  const ascTrips: GroupedHaulingTrip[] = sortedRawTrips.map((group) => {
+    const totalKg = round2(
+      group.items.reduce((sum, i) => sum + Math.max(0, Number(i.totalKg) || 0), 0)
+    );
+    const remarks = Array.from(
+      new Set(group.items.map((i) => i.remarks?.trim()).filter(Boolean))
+    ).join(' · ');
+    return {
+      tripKey: group.tripKey,
+      tripGroupId: group.tripGroupId,
+      date: group.date,
+      haulerName: group.haulerName,
+      tripNumber: group.tripNumber,
+      items: group.items,
+      totalKg,
+      remarks,
+    };
+  });
+
+  return order === 'desc' ? [...ascTrips].reverse() : ascTrips;
+}
+
+/**
+ * Groups hauling entries into chronological trips per hauler (max 2 trips/day)
+ * and computes ₱1,100 per completed 120 kg block with continuous carried excess.
+ */
+export function computeHaulerCreditLedgers(
+  logs: HaulingLogEntry[],
+  payouts: HaulerPayoutRecord[] = [],
+  centralMaterials: CentralMaterialItem[] = createDefaultCentralMaterials(),
+  rateConfig?: Partial<HaulingRateConfig>
+): {
+  tripsChronological: HaulingTripSummary[];
+  tripsNewestFirst: HaulingTripSummary[];
+  ledgers: HaulerCreditLedgerRow[];
+  totalHauledKg: number;
+  totalCredits: number;
+  totalEarnedPhp: number;
+  totalPaidPhp: number;
+  totalDeductionsPhp: number;
+  totalBalanceDuePhp: number;
+  totalActiveExcessKg: number;
+  rateConfig: HaulingRateConfig;
+} {
+  const resolvedRate = resolveHaulingRateConfig(rateConfig);
+  const creditBlockKg = resolvedRate.creditBlockKg;
+  const ratePerBlockPhp = resolvedRate.ratePerBlockPhp;
+  const sortedRawTrips = groupHaulingLogsByTrip(logs, 'asc');
 
   const excessByHauler = new Map<string, number>();
   const haulerStats = new Map<
@@ -396,9 +438,7 @@ export function computeHaulerCreditLedgers(
 
   const tripsChronological: HaulingTripSummary[] = sortedRawTrips.map((group) => {
     const hKey = normalizeKey(group.haulerName);
-    const totalKg = round2(
-      group.items.reduce((sum, i) => sum + Math.max(0, Number(i.totalKg) || 0), 0)
-    );
+    const totalKg = group.totalKg;
     const firstWithRate = group.items.find(
       (i) =>
         typeof i.effectiveCreditBlockKg === 'number' &&

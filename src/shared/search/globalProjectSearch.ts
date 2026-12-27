@@ -1,7 +1,7 @@
 import type {
   MastProjectState,
 } from '@/entities/project/types';
-import type { ActiveAppTab } from '@/shared/state/uiStore';
+import type { ActiveAppTab, HaulingInventorySubTab } from '@/shared/state/uiStore';
 
 export type SearchCategory =
   | 'daily_logs'
@@ -19,6 +19,7 @@ export interface SearchNavigationTarget {
   lidarTarget?: { kind: 'footing' | 'subsystem'; id: string };
   manpowerSubTab?: 'roster' | 'payment';
   manpowerMode?: 'civil_works' | 'hauler';
+  haulingSubTab?: HaulingInventorySubTab;
   photoId?: string;
 }
 
@@ -501,6 +502,7 @@ export function searchProject(
         snippet: h.remarks ? extractSnippet(h.remarks, trimmed) : `Trip ${h.tripNumber ?? 1}`,
         navigation: {
           tab: 'hauling_inventory',
+          haulingSubTab: 'hauling',
         },
       });
     }
@@ -520,6 +522,26 @@ export function searchProject(
         snippet: cm.remarks ? extractSnippet(cm.remarks, trimmed) : undefined,
         navigation: {
           tab: 'hauling_inventory',
+          haulingSubTab: 'materials',
+        },
+      });
+    }
+  }
+
+  for (const eq of project.equipmentTools ?? []) {
+    const eqStr = `${eq.name} ${eq.category} ${eq.serialNo ?? ''} ${eq.location ?? ''} ${eq.custodian ?? ''} ${eq.status} ${eq.remarks ?? ''}`;
+    if (eqStr.toLowerCase().includes(trimmed)) {
+      results.push({
+        id: `equipment-tool-${eq.id}`,
+        category: 'hauling',
+        title: `Equipment: ${eq.name}`,
+        subtitle: `${eq.quantity} ${eq.unit} • ${eq.status.replace('_', ' ')}${eq.location ? ` • ${eq.location}` : ''}`,
+        badge: 'Equipment',
+        badgeTone: 'amber',
+        snippet: eq.remarks ? extractSnippet(eq.remarks, trimmed) : undefined,
+        navigation: {
+          tab: 'hauling_inventory',
+          haulingSubTab: 'equipment',
         },
       });
     }

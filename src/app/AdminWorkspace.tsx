@@ -405,6 +405,9 @@ export function AdminWorkspace() {
     if (item.navigation.manpowerMode) {
       setManpowerPaymentMode(item.navigation.manpowerMode);
     }
+    if (item.navigation.haulingSubTab) {
+      setHaulingInventorySubTab(item.navigation.haulingSubTab);
+    }
     if (item.navigation.tab === 'project_details') {
       setSettingsSubTab('project_details');
       setActiveAppTab('settings');
@@ -446,6 +449,7 @@ export function AdminWorkspace() {
     manpowerPaymentMode,
     setManpowerSubTab,
     setManpowerPaymentMode,
+    setHaulingInventorySubTab,
     payrollPrintTarget,
     setPayrollPrintTarget,
     hasOrderViolation,
@@ -483,6 +487,7 @@ export function AdminWorkspace() {
       manpowerPaymentMode: s.manpowerPaymentMode,
       setManpowerSubTab: s.setManpowerSubTab,
       setManpowerPaymentMode: s.setManpowerPaymentMode,
+      setHaulingInventorySubTab: s.setHaulingInventorySubTab,
       payrollPrintTarget: s.payrollPrintTarget,
       setPayrollPrintTarget: s.setPayrollPrintTarget,
       hasOrderViolation: Boolean(

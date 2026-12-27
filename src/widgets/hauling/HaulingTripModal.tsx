@@ -2,11 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Plus, Scale, Trash2, Truck, X } from 'lucide-react';
 import {
-  computeHaulerCreditLedgers,
-  computeHaulingBlockCredits,
-  resolveHaulingRateConfig,
   suggestHaulingMaterialCategory,
-  type HaulingTripSummary,
+  type GroupedHaulingTrip,
 } from '@/entities/project/haulingInventory';
 import { buildUnifiedHaulingMaterialOptions } from '@/entities/project/materialsTracking';
 import type { CentralMaterialItem, HaulingMaterialCategory, MastProjectState } from '@/entities/project/types';
@@ -27,7 +24,7 @@ interface DraftTripLineItem {
 interface HaulingTripModalProps {
   open: boolean;
   project: MastProjectState;
-  editingTrip: HaulingTripSummary | null;
+  editingTrip: GroupedHaulingTrip | null;
   knownHaulers: string[];
   onClose: () => void;
   onSave: (trip: HaulingTripInput, editingItemIds?: string[]) => void;
@@ -141,38 +138,6 @@ export function HaulingTripModal({
     sameDayTripSlots.has(1) && sameDayTripSlots.has(2);
   const slotAlreadyUsed = sameDayTripSlots.has(tripNumber);
 
-  const rateConfig = useMemo(
-    () => resolveHaulingRateConfig(project),
-    [project]
-  );
-
-  // Compute live prior excess up to selected date for this hauler (excluding edited trip)
-  const priorExcessKg = useMemo(() => {
-    const trimmed = haulerName.trim().toLowerCase();
-    if (!trimmed) return 0;
-    const remainingLogs = project.haulingLogs.filter(
-      (l) => !editingIds.has(l.id) && (!date || l.date <= date)
-    );
-    const { ledgers } = computeHaulerCreditLedgers(
-      remainingLogs,
-      project.haulerPayouts ?? [],
-      centralMaterials,
-      rateConfig
-    );
-    const match = ledgers.find(
-      (r) => r.haulerName.trim().toLowerCase() === trimmed
-    );
-    return match?.currentExcessKg ?? 0;
-  }, [
-    haulerName,
-    date,
-    project.haulingLogs,
-    project.haulerPayouts,
-    editingIds,
-    centralMaterials,
-    rateConfig,
-  ]);
-
   const tripTotalKg = useMemo(
     () =>
       Number(
@@ -181,25 +146,6 @@ export function HaulingTripModal({
           .toFixed(2)
       ),
     [items]
-  );
-
-  const previewEffectiveKg = Number((priorExcessKg + tripTotalKg).toFixed(2));
-  const previewCredits = computeHaulingBlockCredits(
-    previewEffectiveKg,
-    rateConfig.creditBlockKg
-  );
-  const previewPayoutPhp = Number(
-    (previewCredits * rateConfig.ratePerBlockPhp).toFixed(2)
-  );
-  const previewExcessAfter = Math.max(
-    0,
-    Number(
-      (
-        (Math.round(previewEffectiveKg * 100) -
-          previewCredits * Math.round(rateConfig.creditBlockKg * 100)) /
-        100
-      ).toFixed(2)
-    )
   );
 
   if (!open) return null;
@@ -323,7 +269,7 @@ export function HaulingTripModal({
                 {editingTrip ? 'Edit Hauling Trip' : 'Log Horse Hauling Trip'}
               </h2>
               <p className="text-[11px] text-slate-500">
-                ₱{rateConfig.ratePerBlockPhp.toLocaleString()} per completed {rateConfig.creditBlockKg} kg · mixed materials supported
+                Log materials hauled &amp; total weight (kg) · mixed materials supported
               </p>
             </div>
           </div>
@@ -650,53 +596,18 @@ export function HaulingTripModal({
             />
           </div>
 
-          {/* Live Hauler Credit & Excess Calculation */}
-          <div className="rounded-xl border border-sky-200 bg-sky-50/80 p-3 space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-sky-900">
-              <Scale className="w-4 h-4 text-sky-600" />
-              <span>
-                Live Credit Preview (₱{rateConfig.ratePerBlockPhp.toLocaleString()} /{' '}
-                {rateConfig.creditBlockKg} kg)
-              </span>
+          {/* Clean Trip Weight Summary */}
+          <div className="border border-stone-300 bg-[#F7F6F2] p-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs font-bold text-neutral-900">
+              <Scale className="w-4 h-4 text-neutral-700" />
+              <span>Trip Weight Summary</span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-              <div className="rounded-lg bg-white border border-sky-100 p-2">
-                <div className="text-[10px] uppercase font-bold text-slate-400">
-                  Prior Excess
-                </div>
-                <div className="text-sm font-bold text-slate-800">
-                  {priorExcessKg} kg
-                </div>
+            <div className="text-right tabular-nums">
+              <div className="text-sm font-extrabold text-neutral-950">
+                {tripTotalKg.toLocaleString()} kg
               </div>
-              <div className="rounded-lg bg-white border border-sky-100 p-2">
-                <div className="text-[10px] uppercase font-bold text-slate-400">
-                  This Trip
-                </div>
-                <div className="text-sm font-bold text-slate-900">
-                  {tripTotalKg} kg
-                </div>
-              </div>
-              <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-2">
-                <div className="text-[10px] uppercase font-bold text-emerald-700">
-                  Trip Credit
-                </div>
-                <div className="text-sm font-bold text-emerald-900">
-                  {previewCredits} × ₱{rateConfig.ratePerBlockPhp.toLocaleString()}
-                </div>
-                <div className="text-[10px] font-semibold text-emerald-700">
-                  = ₱{previewPayoutPhp.toLocaleString()}
-                </div>
-              </div>
-              <div className="rounded-lg bg-amber-50 border border-amber-200 p-2">
-                <div className="text-[10px] uppercase font-bold text-amber-700">
-                  Carried Excess
-                </div>
-                <div className="text-sm font-bold text-amber-900">
-                  {previewExcessAfter} kg
-                </div>
-                <div className="text-[10px] text-amber-700">
-                  {Number(Math.max(0, rateConfig.creditBlockKg - previewExcessAfter).toFixed(2))} kg to next
-                </div>
+              <div className="text-[10.5px] text-neutral-500">
+                Across {items.length} material line{items.length === 1 ? '' : 's'}
               </div>
             </div>
           </div>

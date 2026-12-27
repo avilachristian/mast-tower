@@ -80,6 +80,7 @@ import type {
   CivilWorksPayrollSnapshot,
   ClientCloseoutReportsData,
   ClientShowcaseSettings,
+  CompanyEquipmentItem,
   CustomFoundationInspectionItem,
   DailyActivityLogEntry,
   FoundationCustomSpecs,
@@ -128,6 +129,9 @@ import type {
   WeeklyProgressReportEntry,
   WeeklyReportDocumentationItem,
 } from '@/entities/project/types';
+import {
+  createStandardCompanyEquipmentPresets,
+} from '@/entities/project/equipmentTools';
 import {
   applyMaterialsTrackingToLatestWeeklyReport,
   resolveProjectMaterialsTracking,
@@ -957,6 +961,13 @@ interface ProjectStore {
     id: string,
     patch: Partial<Pick<SiteEquipmentItem, 'onHandQty' | 'deliveredQty' | 'remarks'>>
   ) => void;
+  addEquipmentTool: (item: Omit<CompanyEquipmentItem, 'id' | 'updatedAt'>) => string;
+  updateEquipmentTool: (
+    id: string,
+    patch: Partial<Omit<CompanyEquipmentItem, 'id'>>
+  ) => void;
+  deleteEquipmentTool: (id: string) => void;
+  addStandardEquipmentTools: () => number;
   setProjectPhase: (phase: ProjectType) => void;
   loadSampleData: () => void;
   resetCleanBaseline: () => void;
@@ -2890,6 +2901,82 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         };
         return commitActiveProject(s, next);
       }),
+
+    addEquipmentTool: (item) => {
+      const id = `eq-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const today = todayLocalIso();
+      set((s) => {
+        const existing = s.project.equipmentTools ?? [];
+        const created: CompanyEquipmentItem = {
+          ...item,
+          id,
+          updatedAt: today,
+        };
+        const next: MastProjectState = {
+          ...s.project,
+          lastUpdated: today,
+          equipmentTools: [created, ...existing],
+        };
+        return commitActiveProject(s, next);
+      });
+      return id;
+    },
+
+    updateEquipmentTool: (id, patch) =>
+      set((s) => {
+        const today = todayLocalIso();
+        const existing = s.project.equipmentTools ?? [];
+        const equipmentTools = existing.map((item) =>
+          item.id === id
+            ? { ...item, ...patch, updatedAt: patch.updatedAt ?? today }
+            : item
+        );
+        const next: MastProjectState = {
+          ...s.project,
+          lastUpdated: today,
+          equipmentTools,
+        };
+        return commitActiveProject(s, next);
+      }),
+
+    deleteEquipmentTool: (id) =>
+      set((s) => {
+        const existing = s.project.equipmentTools ?? [];
+        const equipmentTools = existing.filter((item) => item.id !== id);
+        const next: MastProjectState = {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          equipmentTools,
+        };
+        return commitActiveProject(s, next);
+      }),
+
+    addStandardEquipmentTools: () => {
+      let addedCount = 0;
+      const today = todayLocalIso();
+      set((s) => {
+        const existing = s.project.equipmentTools ?? [];
+        const existingNames = new Set(
+          existing.map((e) => e.name.trim().toLowerCase())
+        );
+        const presets = createStandardCompanyEquipmentPresets(today).filter(
+          (p) => !existingNames.has(p.name.trim().toLowerCase())
+        );
+        addedCount = presets.length;
+        if (presets.length === 0) return s;
+        const created: CompanyEquipmentItem[] = presets.map((p, idx) => ({
+          ...p,
+          id: `eq-std-${Date.now().toString(36)}-${idx}`,
+        }));
+        const next: MastProjectState = {
+          ...s.project,
+          lastUpdated: today,
+          equipmentTools: [...existing, ...created],
+        };
+        return commitActiveProject(s, next);
+      });
+      return addedCount;
+    },
 
     setProjectPhase: (phase) =>
       set((s) =>

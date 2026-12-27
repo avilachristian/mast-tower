@@ -1167,6 +1167,47 @@ function Manpower({
         </form>
       </Section>
 
+      {/* Hauling Rates (Payroll Configuration) */}
+      {kind === 'hauler' && (
+        <Section
+          title="Hauling Rates"
+          subtitle="Configure completed weight block and rate per credit block for hauler payroll"
+          className="print:hidden"
+        >
+          <form
+            key={JSON.stringify(w.haulingRateConfig)}
+            onSubmit={(e) => {
+              const v = values(e);
+              void submit('rates.save', {
+                creditBlockKg: Number(v.creditBlockKg),
+                ratePerBlockPhp: Number(v.ratePerBlockPhp),
+              });
+            }}
+            className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end max-w-2xl"
+          >
+            <Field
+              label="Credit block (kg)"
+              name="creditBlockKg"
+              type="number"
+              min={0.01}
+              value={w.haulingRateConfig.creditBlockKg}
+            />
+            <Field
+              label="Rate per block (PHP)"
+              name="ratePerBlockPhp"
+              type="number"
+              min={0}
+              value={w.haulingRateConfig.ratePerBlockPhp}
+            />
+            <div>
+              <button type="submit" className={BTN_PRIMARY_CLASS}>
+                Save rates
+              </button>
+            </div>
+          </form>
+        </Section>
+      )}
+
       {/* Payroll History */}
       <Section
         title="Payroll History"
@@ -1483,7 +1524,7 @@ function Hauling({
       {/* Hauling Log */}
       <Section
         title="Hauling Log"
-        subtitle={`${w.haulingLogs.length} recorded deliveries · Rate: ₱${w.haulingRateConfig.ratePerBlockPhp.toLocaleString()} per ${w.haulingRateConfig.creditBlockKg.toLocaleString()} kg`}
+        subtitle={`${w.haulingLogs.length} recorded deliveries`}
         actions={
           <>
             <button
@@ -1855,44 +1896,6 @@ function Hauling({
         />
       </Section>
 
-      {/* Hauling Rates */}
-      <Section
-        title="Hauling Rates"
-        subtitle="Configure completed weight block and rate per credit block for hauler payroll"
-        className="print:hidden"
-      >
-        <form
-          key={JSON.stringify(w.haulingRateConfig)}
-          onSubmit={(e) => {
-            const v = values(e);
-            void submit('rates.save', {
-              creditBlockKg: Number(v.creditBlockKg),
-              ratePerBlockPhp: Number(v.ratePerBlockPhp),
-            });
-          }}
-          className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end max-w-2xl"
-        >
-          <Field
-            label="Credit block (kg)"
-            name="creditBlockKg"
-            type="number"
-            min={0.01}
-            value={w.haulingRateConfig.creditBlockKg}
-          />
-          <Field
-            label="Rate per block (PHP)"
-            name="ratePerBlockPhp"
-            type="number"
-            min={0}
-            value={w.haulingRateConfig.ratePerBlockPhp}
-          />
-          <div>
-            <button type="submit" className={BTN_PRIMARY_CLASS}>
-              Save rates
-            </button>
-          </div>
-        </form>
-      </Section>
       <PwaStatusBanner hasBottomNav={false} />
     </div>
   );

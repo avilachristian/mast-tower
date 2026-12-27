@@ -373,15 +373,18 @@ export function accessRoutes(
       row = await assigned(c.env, user, c.req.param('id')),
       command = parseCommand(await c.req.json());
     // Validate current permission even for a replay, before looking up its receipt.
-    const permission = [
-      'hauling.save',
-      'material.save',
-      'material.delete',
-      'rates.save',
-    ].includes(command.type)
-      ? 'hauling_inventory'
-      : 'manpower_payroll';
-    if (!user.permissions.includes(permission))
+    const allowed =
+      command.type === 'rates.save'
+        ? user.permissions.includes('manpower_payroll') ||
+          user.permissions.includes('hauling_inventory')
+        : user.permissions.includes(
+            ['hauling.save', 'material.save', 'material.delete'].includes(
+              command.type
+            )
+              ? 'hauling_inventory'
+              : 'manpower_payroll'
+          );
+    if (!allowed)
       throw new CommandError('This action is not permitted.', 403);
     const hash = await sha256Hex(JSON.stringify(command));
     const receipt = () =>

@@ -251,6 +251,15 @@ export function computeProjectConflictDiff(
     `${cloudPoolCount} central · ${cloudPadItemsCount} pad rows`
   );
 
+  const localEquipmentCount = localState.equipmentTools?.length ?? 0;
+  const cloudEquipmentCount = cloudState.equipmentTools?.length ?? 0;
+  addDiff(
+    manpowerSection,
+    'Equipment & Tools Inventory',
+    `${localEquipmentCount} items`,
+    `${cloudEquipmentCount} items`
+  );
+
   const localPayrollSnapshots =
     (localState.civilPayrollHistory?.length ?? 0) +
     (localState.haulerPayrollHistory?.length ?? 0);

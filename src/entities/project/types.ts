@@ -554,6 +554,36 @@ export interface DailyActivityLogEntry {
   dsrData?: DailySiteReportData;
 }
 
+export type EquipmentToolCategory =
+  | 'heavy_equipment'
+  | 'power_tools'
+  | 'hand_tools'
+  | 'survey_testing'
+  | 'rigging_safety'
+  | 'other';
+
+export type EquipmentToolStatus =
+  | 'operational'
+  | 'needs_repair'
+  | 'damaged'
+  | 'missing'
+  | 'returned';
+
+export interface CompanyEquipmentItem {
+  id: string;
+  name: string;
+  category: EquipmentToolCategory;
+  serialNo?: string;
+  unit: string;
+  quantity: number;
+  status: EquipmentToolStatus;
+  location?: string;
+  custodian?: string;
+  lastCheckedDate?: string;
+  remarks?: string;
+  updatedAt: string;
+}
+
 export interface SiteEquipmentItem {
   id: string;
   category: 'Tools & Equipment' | 'PPE' | 'Barracks & Warehouse' | 'Consumables';
@@ -1356,6 +1386,8 @@ export interface MastProjectState {
   /** Project-level default start weekday for new Weekly Progress Reports (defaults to 1 = Monday). */
   weeklyReportStartDay?: WeekStartDay;
   inventory: SiteEquipmentItem[];
+  /** Company-owned equipment & tools tracked for field operations. */
+  equipmentTools?: CompanyEquipmentItem[];
   /** Safety Officer OSH reports (HIRAC, SHES, Toolbox Meetings, Incident/WAIR & Site Safety Inspections). */
   safetyData?: SafetyOfficerWorkspaceData;
   /** Independent Admin Site Survey & Investigation reports. */

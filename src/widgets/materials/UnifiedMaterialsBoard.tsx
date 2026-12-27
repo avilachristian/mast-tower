@@ -2,9 +2,10 @@ import { useMemo, useState } from 'react';
 import {
   ArrowDownToLine,
   Check,
-  Package,
+  Layers,
   Plus,
   Trash2,
+  Warehouse,
 } from 'lucide-react';
 import type {
   FoundationRecord,
@@ -47,6 +48,8 @@ export interface UnifiedMaterialsBoardProps {
   syncStatusBadge?: string;
 }
 
+export type MaterialsBoardTab = 'central_pool' | 'foundations';
+
 export function UnifiedMaterialsBoard({
   foundations,
   pool,
@@ -58,10 +61,23 @@ export function UnifiedMaterialsBoard({
   syncStatusBadge,
 }: UnifiedMaterialsBoardProps) {
   const pushToast = useFeedbackStore((s) => s.pushToast);
-  const [selectedFoundation, setSelectedFoundation] = useState<string>('__all__');
+  const [boardTab, setBoardTab] = useState<MaterialsBoardTab>('central_pool');
+  const [selectedFoundation, setSelectedFoundation] = useState<string>(
+    () => foundations[0]?.id ?? '__general__'
+  );
   const [customRowIds, setCustomRowIds] = useState<Record<string, boolean>>({});
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const effectiveSelectedFoundation = useMemo(() => {
+    if (
+      selectedFoundation === '__general__' ||
+      foundations.some((f) => f.id === selectedFoundation)
+    ) {
+      return selectedFoundation;
+    }
+    return foundations[0]?.id ?? '__general__';
+  }, [selectedFoundation, foundations]);
 
   const nonEmptyItems = useMemo(
     () =>
@@ -199,14 +215,8 @@ export function UnifiedMaterialsBoard({
     let resolvedFoundationId: string | undefined;
     if (targetFoundationId !== undefined) {
       resolvedFoundationId = targetFoundationId.trim() || undefined;
-    } else if (
-      selectedFoundation !== '__all__' &&
-      selectedFoundation !== '__general__'
-    ) {
-      resolvedFoundationId = selectedFoundation;
-    } else if (selectedFoundation === '__all__' && foundations.length > 0) {
-      resolvedFoundationId = foundations[0].id;
-      setSelectedFoundation(foundations[0].id);
+    } else if (effectiveSelectedFoundation !== '__general__') {
+      resolvedFoundationId = effectiveSelectedFoundation;
     }
 
     onChange({
@@ -401,54 +411,52 @@ export function UnifiedMaterialsBoard({
   };
 
   const groupsToDisplay: WeeklyFoundationMaterialGroup[] = useMemo(() => {
-    const baseGroups = (() => {
-      if (selectedFoundation === '__all__') {
-        return materialGroupsAll;
-      }
-      const targetKey =
-        selectedFoundation === '__general__' ? '' : selectedFoundation;
-      const existingGroup = materialGroupsAll.find(
-        (g) => g.foundationId === targetKey
-      );
-      if (existingGroup) return [existingGroup];
-      const foundationMeta = targetKey
-        ? foundations.find((f) => f.id === targetKey)
-        : undefined;
-      return [
-        {
-          foundationId: targetKey,
-          label: targetKey || 'General / Site Wide',
-          sublabel: foundationMeta
-            ? FOUNDATION_SPECS[foundationMeta.type]?.label
-            : undefined,
-          items: [],
-          summary: computeWeeklyMaterialDeliverySummary([]),
-        },
-      ];
-    })();
+    const targetKey =
+      effectiveSelectedFoundation === '__general__'
+        ? ''
+        : effectiveSelectedFoundation;
+    const existingGroup = materialGroupsAll.find(
+      (g) => g.foundationId === targetKey
+    );
+    const foundationMeta = targetKey
+      ? foundations.find((f) => f.id === targetKey)
+      : undefined;
+    const singleGroup: WeeklyFoundationMaterialGroup = existingGroup ?? {
+      foundationId: targetKey,
+      label: targetKey || 'General / Site Wide',
+      sublabel: foundationMeta
+        ? FOUNDATION_SPECS[foundationMeta.type]?.label
+        : undefined,
+      items: [],
+      summary: computeWeeklyMaterialDeliverySummary([]),
+    };
 
-    if (!normalizedQuery) return baseGroups;
-    return baseGroups
-      .map((group) => {
-        const groupMatches =
-          group.label.toLowerCase().includes(normalizedQuery) ||
-          (group.sublabel ?? '').toLowerCase().includes(normalizedQuery);
-        if (groupMatches) return group;
-        const matchedItems = group.items.filter(
-          (m) =>
-            m.materialName.toLowerCase().includes(normalizedQuery) ||
-            (m.unit ?? '').toLowerCase().includes(normalizedQuery) ||
-            (m.remarks ?? '').toLowerCase().includes(normalizedQuery)
-        );
-        if (matchedItems.length === 0) return null;
-        return {
-          ...group,
-          items: matchedItems,
-          summary: computeWeeklyMaterialDeliverySummary(matchedItems),
-        };
-      })
-      .filter((g): g is WeeklyFoundationMaterialGroup => Boolean(g));
-  }, [selectedFoundation, materialGroupsAll, foundations, normalizedQuery]);
+    if (!normalizedQuery) return [singleGroup];
+
+    const groupMatches =
+      singleGroup.label.toLowerCase().includes(normalizedQuery) ||
+      (singleGroup.sublabel ?? '').toLowerCase().includes(normalizedQuery);
+    if (groupMatches) return [singleGroup];
+
+    const matchedItems = singleGroup.items.filter(
+      (m) =>
+        m.materialName.toLowerCase().includes(normalizedQuery) ||
+        (m.unit ?? '').toLowerCase().includes(normalizedQuery) ||
+        (m.remarks ?? '').toLowerCase().includes(normalizedQuery)
+    );
+    return [
+      {
+        ...singleGroup,
+        items: matchedItems,
+        summary: computeWeeklyMaterialDeliverySummary(matchedItems),
+      },
+    ];
+  }, [
+    effectiveSelectedFoundation,
+    materialGroupsAll,
+    foundations,
+    normalizedQuery,
+  ]);
 
   return (
     <div className="space-y-3.5">
@@ -463,168 +471,178 @@ export function UnifiedMaterialsBoard({
         <option value="Concrete Admixture" />
       </datalist>
 
-      {/* Central Sitewide Material Pool */}
-      <WeeklyCentralMaterialPoolCard
-        pool={filteredPool}
-        balances={centralPoolBalances}
-        onAddPoolItem={handleAddCentralPoolItem}
-        onAddStandardPool={handleAddStandardCentralPool}
-        onSyncFromInventory={onSyncFromInventory}
-        syncButtonLabel={syncButtonLabel}
-        syncStatusBadge={syncStatusBadge}
-        onUpdatePoolItem={handleUpdateCentralPoolItem}
-        onRemovePoolItem={handleRemoveCentralPoolItem}
-      />
-
-      {/* Foundation Filter / Picker Strip */}
-      {foundations.length > 0 && (
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500">
-              Select Foundation to Monitor &amp; Configure Materials
-            </div>
-            <button
-              type="button"
-              onClick={() => handleAddMaterialRow()}
-              className="inline-flex items-center gap-1 h-7 px-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-semibold shadow-2xs transition cursor-pointer"
-            >
-              <Plus className="w-3 h-3" />
-              <span>Add Foundation Row</span>
-            </button>
-          </div>
-          <div className="flex flex-nowrap overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSelectedFoundation('__all__')}
-              className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
-                selectedFoundation === '__all__'
-                  ? 'bg-slate-900 border-slate-900 text-white shadow-2xs'
-                  : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+      {/* Clean Materials Section Sub-Tabs (Central Pool vs Individual Foundations) */}
+      <div className="border border-stone-300 bg-[#F2F0EA] p-1.5 flex flex-wrap items-center justify-between gap-2">
+        <div
+          role="tablist"
+          aria-label="Materials Inventory Views"
+          className="grid grid-cols-2 sm:inline-flex gap-1 w-full sm:w-auto"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={boardTab === 'central_pool'}
+            onClick={() => setBoardTab('central_pool')}
+            className={`inline-flex items-center justify-center gap-1.5 min-h-9 px-3 py-1.5 text-xs font-mono uppercase tracking-wider cursor-pointer transition ${
+              boardTab === 'central_pool'
+                ? 'bg-neutral-950 text-white font-bold'
+                : 'bg-white border border-stone-300 text-neutral-700 hover:border-neutral-950 hover:text-neutral-950'
+            }`}
+          >
+            <Warehouse className="w-3.5 h-3.5 shrink-0" />
+            <span>Central Material Pool</span>
+            <span
+              className={`px-1.5 py-0.2 text-[10px] font-bold tabular-nums ${
+                boardTab === 'central_pool'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-stone-100 text-neutral-700'
               }`}
             >
-              <span>All Configured</span>
-              <span
-                className={`px-1.5 py-0.2 rounded text-[10px] font-bold tabular-nums ${
-                  selectedFoundation === '__all__'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-slate-100 text-slate-600'
-                }`}
-              >
-                {materialGroupsAll.length}
-              </span>
-            </button>
+              {namedCentralPool.length}
+            </span>
+          </button>
 
-            {foundations.map((f) => {
-              const stat = foundationStatsMap.get(f.id);
-              const isSelected = selectedFoundation === f.id;
-              const pctBadgeColor = !stat
-                ? ''
-                : stat.pct >= 100
-                  ? isSelected
-                    ? 'bg-emerald-400/25 text-emerald-100'
-                    : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                  : stat.pct >= 50
-                    ? isSelected
-                      ? 'bg-sky-400/25 text-sky-100'
-                      : 'bg-sky-50 text-sky-700 border border-sky-200'
-                    : isSelected
-                      ? 'bg-amber-400/25 text-amber-100'
-                      : 'bg-amber-50 text-amber-800 border border-amber-200';
-              return (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setSelectedFoundation(f.id)}
-                  className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
-                    isSelected
-                      ? 'bg-sky-600 border-sky-600 text-white shadow-2xs'
-                      : stat
-                        ? 'bg-white border-slate-300 text-slate-800 hover:border-sky-400 hover:bg-sky-50/40'
-                        : 'bg-slate-50/80 border-slate-200 text-slate-500 hover:text-slate-800 hover:border-slate-300 hover:bg-white'
-                  }`}
-                >
-                  <span>{f.id}</span>
-                  {stat && (
-                    <span
-                      className={`px-1.5 py-0.2 rounded text-[10px] font-bold tabular-nums ${pctBadgeColor}`}
-                    >
-                      {formatMaterialDeliveryPct(stat.pct)}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-
-            <button
-              type="button"
-              onClick={() => setSelectedFoundation('__general__')}
-              className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
-                selectedFoundation === '__general__'
-                  ? 'bg-sky-600 border-sky-600 text-white shadow-2xs'
-                  : foundationStatsMap.has('')
-                    ? 'bg-white border-slate-300 text-slate-800 hover:border-sky-400'
-                    : 'bg-slate-50/80 border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-white'
+          <button
+            type="button"
+            role="tab"
+            aria-selected={boardTab === 'foundations'}
+            onClick={() => setBoardTab('foundations')}
+            className={`inline-flex items-center justify-center gap-1.5 min-h-9 px-3 py-1.5 text-xs font-mono uppercase tracking-wider cursor-pointer transition ${
+              boardTab === 'foundations'
+                ? 'bg-neutral-950 text-white font-bold'
+                : 'bg-white border border-stone-300 text-neutral-700 hover:border-neutral-950 hover:text-neutral-950'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5 shrink-0" />
+            <span>Individual Foundation Materials</span>
+            <span
+              className={`px-1.5 py-0.2 text-[10px] font-bold tabular-nums ${
+                boardTab === 'foundations'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-stone-100 text-neutral-700'
               }`}
             >
-              <span>General / Site Wide</span>
-              {foundationStatsMap.has('') && (
-                <span
-                  className={`px-1.5 py-0.2 rounded text-[10px] font-bold tabular-nums ${
-                    selectedFoundation === '__general__'
-                      ? 'bg-white/20 text-white'
-                      : 'bg-slate-100 text-slate-700'
-                  }`}
-                >
-                  {foundationStatsMap.get('')?.count}
-                </span>
-              )}
-            </button>
-          </div>
+              {materialGroupsAll.length}
+            </span>
+          </button>
         </div>
-      )}
 
-      {/* Active Foundation Cards */}
-      {selectedFoundation === '__all__' && groupsToDisplay.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-5 text-center space-y-2.5">
-          <Package className="w-6 h-6 text-slate-400 mx-auto" />
-          <div className="text-xs font-semibold text-slate-700">
-            {normalizedQuery
-              ? 'No foundation materials match your filter'
-              : 'No foundation materials configured yet'}
-          </div>
-          {!normalizedQuery && (
-            <>
-              <p className="text-[11px] text-slate-500 max-w-lg mx-auto">
-                Select any foundation above (e.g. {foundations[0]?.id ?? 'PF-0'}) to add cement, sand, gravel, rebars, or custom materials and monitor its delivery progress individually.
-              </p>
-              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                {foundations[0] && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedFoundation(foundations[0].id);
-                      handleAddStandardFoundationMaterials(foundations[0].id);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Standard Materials for {foundations[0].id}</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => handleAddMaterialRow()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Custom Material</span>
-                </button>
-              </div>
-            </>
+        <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-neutral-700 px-1 tabular-nums">
+          <span>
+            Overall Delivery:{' '}
+            <strong className="text-neutral-950">
+              {formatMaterialDeliveryPct(materialSummary.overallDeliveryPct)}
+            </strong>
+          </span>
+          {syncStatusBadge && (
+            <span className="px-2 py-0.5 border border-emerald-300 bg-emerald-50 text-emerald-800 text-[10px] font-semibold">
+              {syncStatusBadge}
+            </span>
           )}
         </div>
-      ) : (
-        <div className="space-y-3">
+      </div>
+
+      {/* Tab 1: Central Sitewide Material Pool */}
+      {boardTab === 'central_pool' && (
+        <WeeklyCentralMaterialPoolCard
+          pool={filteredPool}
+          balances={centralPoolBalances}
+          onAddPoolItem={handleAddCentralPoolItem}
+          onAddStandardPool={handleAddStandardCentralPool}
+          onSyncFromInventory={onSyncFromInventory}
+          syncButtonLabel={syncButtonLabel}
+          syncStatusBadge={syncStatusBadge}
+          onUpdatePoolItem={handleUpdateCentralPoolItem}
+          onRemovePoolItem={handleRemoveCentralPoolItem}
+        />
+      )}
+
+      {/* Tab 2: Individual Foundation Materials (Single-Pad Picker, no All Configured) */}
+      {boardTab === 'foundations' && (
+        <>
+          <div className="border border-stone-300 bg-white p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-neutral-500">
+                Select Foundation to View &amp; Configure Materials
+              </div>
+              <button
+                type="button"
+                onClick={() => handleAddMaterialRow()}
+                className="inline-flex items-center gap-1 min-h-8 px-2.5 bg-neutral-950 hover:bg-neutral-800 text-white text-[11px] font-mono uppercase tracking-wider transition cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Add Material Row</span>
+              </button>
+            </div>
+            <div className="flex flex-nowrap overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap items-center gap-1.5">
+              {foundations.map((f) => {
+                const stat = foundationStatsMap.get(f.id);
+                const isSelected = effectiveSelectedFoundation === f.id;
+                const pctBadgeColor = !stat
+                  ? ''
+                  : stat.pct >= 100
+                    ? isSelected
+                      ? 'bg-emerald-400/25 text-emerald-100'
+                      : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    : stat.pct >= 50
+                      ? isSelected
+                        ? 'bg-sky-400/25 text-sky-100'
+                        : 'bg-sky-50 text-sky-700 border border-sky-200'
+                      : isSelected
+                        ? 'bg-amber-400/25 text-amber-100'
+                        : 'bg-amber-50 text-amber-800 border border-amber-200';
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setSelectedFoundation(f.id)}
+                    className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-2.5 border text-xs font-semibold transition cursor-pointer ${
+                      isSelected
+                        ? 'bg-neutral-950 border-neutral-950 text-white'
+                        : stat
+                          ? 'bg-white border-stone-300 text-neutral-900 hover:border-neutral-950'
+                          : 'bg-[#F7F6F2] border-stone-200 text-neutral-500 hover:text-neutral-900 hover:border-stone-400 hover:bg-white'
+                    }`}
+                  >
+                    <span>{f.id}</span>
+                    {stat && (
+                      <span
+                        className={`px-1.5 py-0.2 text-[10px] font-bold tabular-nums ${pctBadgeColor}`}
+                      >
+                        {formatMaterialDeliveryPct(stat.pct)}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => setSelectedFoundation('__general__')}
+                className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-2.5 border text-xs font-semibold transition cursor-pointer ${
+                  effectiveSelectedFoundation === '__general__'
+                    ? 'bg-neutral-950 border-neutral-950 text-white'
+                    : foundationStatsMap.has('')
+                      ? 'bg-white border-stone-300 text-neutral-900 hover:border-neutral-950'
+                      : 'bg-[#F7F6F2] border-stone-200 text-neutral-500 hover:text-neutral-900 hover:bg-white'
+                }`}
+              >
+                <span>General / Site Wide</span>
+                {foundationStatsMap.has('') && (
+                  <span
+                    className={`px-1.5 py-0.2 text-[10px] font-bold tabular-nums ${
+                      effectiveSelectedFoundation === '__general__'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-stone-100 text-neutral-700'
+                    }`}
+                  >
+                    {foundationStatsMap.get('')?.count}
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+          <div className="space-y-3">
           {groupsToDisplay.map((group) => {
             const isRealFoundation = Boolean(
               group.foundationId &&
@@ -1381,30 +1399,30 @@ export function UnifiedMaterialsBoard({
 
           {/* Overall Summary Strip across all foundations */}
           {materialSummary.itemCount > 0 && (
-            <div className="rounded-lg border border-slate-300 bg-slate-100/90 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="border border-stone-300 bg-white px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div
                 data-testid="material-overall-summary"
-                className="font-bold uppercase tracking-wider text-[11px] text-slate-700"
+                className="font-mono font-bold uppercase tracking-wider text-[11px] text-neutral-700"
               >
                 Overall Site Material Delivery ({materialGroupsAll.length}{' '}
                 {materialGroupsAll.length === 1 ? 'Group' : 'Groups'} ·{' '}
                 {materialSummary.itemCount}{' '}
                 {materialSummary.itemCount === 1 ? 'Material' : 'Materials'})
               </div>
-              <div className="flex flex-wrap items-center gap-3 tabular-nums font-bold text-slate-900">
-                <span className="text-[11px] font-semibold text-slate-600">
+              <div className="flex flex-wrap items-center gap-3 tabular-nums font-bold text-neutral-900">
+                <span className="text-[11px] font-semibold text-neutral-600">
                   Req:{' '}
-                  <strong className="text-slate-900">
+                  <strong className="text-neutral-900">
                     {materialSummary.totalEstimatedRequired.toLocaleString()}
                   </strong>
                 </span>
-                <span className="text-[11px] font-semibold text-slate-600">
+                <span className="text-[11px] font-semibold text-neutral-600">
                   Yard:{' '}
-                  <strong className="text-slate-900">
+                  <strong className="text-neutral-900">
                     {materialSummary.totalStockyardQty.toLocaleString()}
                   </strong>
                 </span>
-                <span className="text-[11px] font-semibold text-slate-600">
+                <span className="text-[11px] font-semibold text-neutral-600">
                   Site:{' '}
                   <strong className="text-sky-900">
                     {materialSummary.totalSiteQty.toLocaleString()}
@@ -1412,7 +1430,7 @@ export function UnifiedMaterialsBoard({
                 </span>
                 <span
                   data-testid="material-overall-pct"
-                  className="inline-flex items-center px-2 py-0.5 rounded bg-slate-900 text-white text-[11px]"
+                  className="inline-flex items-center px-2 py-0.5 bg-neutral-950 text-white text-[11px]"
                 >
                   {formatMaterialDeliveryPct(materialSummary.overallDeliveryPct)}
                 </span>
@@ -1420,6 +1438,7 @@ export function UnifiedMaterialsBoard({
             </div>
           )}
         </div>
+        </>
       )}
     </div>
   );
