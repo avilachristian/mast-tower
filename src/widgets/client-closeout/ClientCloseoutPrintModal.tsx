@@ -90,7 +90,7 @@ export function ClientCloseoutPrintModal({
       onClick={onClose}
     >
       <div
-        className={`report-modal-dialog ${dialogMaxWidthClass} mx-auto bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden print:border-none print:shadow-none print:rounded-none print:max-w-none`}
+        className={`report-modal-dialog ${dialogMaxWidthClass} mx-auto bg-white rounded-xl shadow-2xl border border-slate-200 overflow-x-clip print:border-none print:shadow-none print:rounded-none print:max-w-none`}
         onClick={(e) => e.stopPropagation()}
       >
         <ReportSignoffOverrideProvider

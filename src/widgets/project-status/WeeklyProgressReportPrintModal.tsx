@@ -96,7 +96,7 @@ export function WeeklyProgressReportPrintModal({
           aria-label="Select weekly progress report"
           value={report.id}
           onChange={(e) => onSelectReport(e.target.value)}
-          className="w-full sm:w-auto max-w-xs h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800 focus:border-sky-500 focus:outline-none cursor-pointer"
+          className="w-full sm:w-auto sm:max-w-[280px] h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800 focus:border-sky-500 focus:outline-none cursor-pointer"
         >
           {sortedReports.map((item) => (
             <option key={item.id} value={item.id}>
@@ -148,7 +148,7 @@ export function WeeklyProgressReportPrintModal({
       onClick={onClose}
     >
       <div
-        className={`report-modal-dialog bg-white w-full ${dialogMaxWidthClass} rounded-xl shadow-2xl border border-slate-300 overflow-hidden my-2 print:my-0 print:max-w-none print:rounded-none print:shadow-none print:border-none`}
+        className={`report-modal-dialog bg-white w-full ${dialogMaxWidthClass} rounded-xl shadow-2xl border border-slate-300 overflow-x-clip my-2 print:my-0 print:max-w-none print:rounded-none print:shadow-none print:border-none`}
         onClick={(e) => e.stopPropagation()}
       >
         <ReportSignoffOverrideProvider

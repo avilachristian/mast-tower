@@ -280,7 +280,7 @@ export function PayrollReportSheet({
         </div>
 
         {/* Ledger Section Header */}
-        <div className="px-3 py-1.5 bg-slate-100 border-b border-slate-900 font-bold uppercase text-[11px] flex items-center justify-between">
+        <div className="px-3 py-1.5 bg-slate-100 border-b border-slate-900 font-bold uppercase text-[11px] flex flex-wrap items-center justify-between gap-2">
           <span>
             {civilSnapshot
               ? `Civil Works Attendance Payroll Ledger (${civilSnapshot.items.length} Personnel)`
@@ -982,7 +982,7 @@ function PayrollPrintModalContent({
       onClick={onClose}
     >
       <div
-        className={`report-modal-dialog ${dialogMaxWidthClass} mx-auto bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden print:border-none print:shadow-none print:rounded-none print:max-w-none`}
+        className={`report-modal-dialog ${dialogMaxWidthClass} mx-auto bg-white rounded-xl shadow-2xl border border-slate-200 overflow-x-clip print:border-none print:shadow-none print:rounded-none print:max-w-none`}
         onClick={(e) => e.stopPropagation()}
       >
         <PrintModalHeader

@@ -203,11 +203,10 @@ export function PrintModalHeader({
     </button>
   ) : null;
 
-  const actionButtons = (
+  const coreActions = (
     <>
       {statusPill}
       {signatoriesButton}
-      {extraActions}
       <button
         type="button"
         onClick={handlePrint}
@@ -221,26 +220,25 @@ export function PrintModalHeader({
     </>
   );
 
+  const hasSecondaryToolbar = Boolean(titleExtra || extraActions);
+
   return (
-    <div className="sticky top-0 z-20 px-3.5 py-2.5 sm:px-5 sm:py-3.5 max-h-[42dvh] sm:max-h-none overflow-y-auto bg-slate-100/95 backdrop-blur-sm border-b border-slate-200 text-slate-900 shrink-0 no-print print:hidden">
-      {/* Row 1: Title/Switcher on Left, Desktop Actions + Pinned Top-Right Close Button on Right */}
+    <div className="sticky top-0 z-20 px-3.5 py-2.5 sm:px-5 sm:py-3.5 bg-slate-100/95 backdrop-blur-sm border-b border-slate-200 text-slate-900 shrink-0 no-print print:hidden">
+      {/* Row 1: Title + Subtitle (left) and Core Actions + Pinned Close Button (right) */}
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
-          <div className="min-w-0">
-            <h2 className="font-bold text-slate-900 text-sm sm:text-base leading-snug">
-              {title}
-            </h2>
-            {subtitle && (
-              <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 leading-snug">
-                {subtitle}
-              </p>
-            )}
-          </div>
-          {titleExtra && <div className="w-full sm:w-auto shrink-0">{titleExtra}</div>}
+        <div className="min-w-0 flex-1">
+          <h2 className="font-bold text-slate-900 text-sm sm:text-base leading-snug break-words">
+            {title}
+          </h2>
+          {subtitle && (
+            <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 leading-snug break-words">
+              {subtitle}
+            </p>
+          )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <div className="hidden sm:flex items-center gap-2">{actionButtons}</div>
+          <div className="hidden sm:flex items-center gap-2">{coreActions}</div>
           <button
             type="button"
             onClick={onClose}
@@ -253,10 +251,22 @@ export function PrintModalHeader({
         </div>
       </div>
 
-      {/* Mobile Action Row */}
-      <div className="mt-2.5 pt-2.5 border-t border-slate-200/80 flex flex-wrap items-center justify-end gap-2 sm:hidden">
-        {actionButtons}
-      </div>
+      {/* Row 2: Secondary Filter/Template Controls + Mobile Core Actions */}
+      {hasSecondaryToolbar ? (
+        <div className="mt-2.5 pt-2.5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+            {titleExtra}
+            {extraActions}
+          </div>
+          <div className="flex sm:hidden flex-wrap items-center justify-end gap-2 ml-auto">
+            {coreActions}
+          </div>
+        </div>
+      ) : (
+        <div className="mt-2.5 pt-2.5 border-t border-slate-200/80 flex sm:hidden flex-wrap items-center justify-end gap-2">
+          {coreActions}
+        </div>
+      )}
 
       {signoffCtrl && signatoriesOpen && (
         <SignatoriesOverridePanel onClose={() => setSignatoriesOpen(false)} />

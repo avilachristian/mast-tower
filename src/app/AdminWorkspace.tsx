@@ -1084,11 +1084,11 @@ export function AdminWorkspace() {
 
             {!projectBrowserOpen && (
               isSiteSurveyProject ? (
-                <span className="hidden lg:inline-flex items-center px-2 py-1 border border-indigo-300 bg-indigo-50 text-[10px] font-mono font-bold uppercase text-indigo-800 shrink-0">
+                <span className="hidden xl:inline-flex items-center px-2 py-1 border border-indigo-300 bg-indigo-50 text-[10px] font-mono font-bold uppercase text-indigo-800 shrink-0">
                   Site Survey
                 </span>
               ) : isLidarProject && lidarMetrics ? (
-                <span className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 border border-cyan-300 bg-cyan-50 text-[10px] font-mono text-cyan-900 shrink-0 tabular-nums">
+                <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 border border-cyan-300 bg-cyan-50 text-[10px] font-mono text-cyan-900 shrink-0 tabular-nums">
                   <span className="font-bold">PV LiDAR</span>
                   <span className="text-cyan-400">·</span>
                   <span>
@@ -1100,11 +1100,11 @@ export function AdminWorkspace() {
                   </span>
                 </span>
               ) : isSafetyProject ? (
-                <span className="hidden lg:inline-flex items-center px-2 py-1 border border-emerald-300 bg-emerald-50 text-[10px] font-mono font-bold uppercase text-emerald-800 shrink-0">
+                <span className="hidden xl:inline-flex items-center px-2 py-1 border border-emerald-300 bg-emerald-50 text-[10px] font-mono font-bold uppercase text-emerald-800 shrink-0">
                   Safety / OSH
                 </span>
               ) : (
-                <span className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 border border-stone-300 bg-[#F7F6F2] text-[10px] font-mono text-neutral-700 shrink-0 tabular-nums">
+                <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 border border-stone-300 bg-[#F7F6F2] text-[10px] font-mono text-neutral-700 shrink-0 tabular-nums">
                   <span className={!isVerticalMast ? 'font-bold text-neutral-950' : ''}>
                     Found: {completedCount}/{project.foundations.length}
                   </span>
@@ -1365,14 +1365,14 @@ export function AdminWorkspace() {
           </div>
         </div>
 
-        {/* Clean Single-Row Horizontal Module Navigation (Tablet md+ and Laptop/Desktop lg+) */}
+        {/* Clean Responsive Module Navigation (Tablet md+ and Laptop/Desktop lg+) */}
         {!projectBrowserOpen && !isStandaloneProject && (
           <nav
             aria-label="Workspace modules"
             className="hidden md:block border-t border-stone-300 bg-[#F7F6F2]"
           >
-            <div className="max-w-[1440px] mx-auto px-5 py-1.5 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-1 overflow-x-auto no-scrollbar text-[11px] font-mono uppercase min-w-0">
+            <div className="max-w-[1440px] mx-auto px-3 sm:px-5 py-1.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1 text-[10.5px] xl:text-[11px] font-mono uppercase min-w-0">
                 {workspaceTabs.map((tab) => {
                   const active = activeAppTab === tab.id;
                   const TabIcon = tab.Icon;
@@ -1381,14 +1381,17 @@ export function AdminWorkspace() {
                       key={tab.id}
                       type="button"
                       onClick={() => setActiveAppTab(tab.id)}
-                      className={`shrink-0 px-2.5 py-1.5 inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
+                      className={`shrink-0 px-2 xl:px-2.5 py-1.5 inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap ${
                         active
                           ? 'bg-neutral-950 text-white font-bold'
                           : 'border border-stone-300 bg-white text-neutral-700 hover:border-neutral-950'
                       }`}
                     >
                       <TabIcon className="w-3.5 h-3.5 shrink-0" />
-                      <span>{tab.num} · {tab.label}</span>
+                      <span>
+                        <span className="hidden 2xl:inline">{tab.num} · </span>
+                        {tab.label}
+                      </span>
                       {tab.badge !== undefined && (
                         <span
                           className={`px-1 text-[10px] tabular-nums ${
@@ -1407,7 +1410,7 @@ export function AdminWorkspace() {
                 <div
                   role="group"
                   aria-label="Project Phase Toggle"
-                  className="shrink-0 inline-flex items-center border border-stone-400 bg-white p-0.5 text-[11px] font-mono uppercase"
+                  className="shrink-0 inline-flex items-center border border-stone-400 bg-white p-0.5 text-[10.5px] xl:text-[11px] font-mono uppercase ml-auto"
                 >
                   <button
                     type="button"

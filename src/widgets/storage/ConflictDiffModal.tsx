@@ -68,8 +68,8 @@ export function ConflictDiffModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-slate-50/80 p-4 sm:px-6">
-          <div className="space-y-1">
+        <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-slate-50/80 p-4 sm:px-6 shrink-0">
+          <div className="space-y-1 min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <span className="p-1 rounded bg-amber-100 text-amber-700">
                 <AlertTriangle className="w-4 h-4" />
@@ -88,7 +88,7 @@ export function ConflictDiffModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 cursor-pointer transition-colors"
+            className="shrink-0 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 cursor-pointer transition-colors"
             aria-label="Close conflict modal"
           >
             <X className="w-5 h-5" />

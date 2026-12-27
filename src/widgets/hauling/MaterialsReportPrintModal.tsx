@@ -57,7 +57,7 @@ export function MaterialsReportPrintModal({
     <div
       role="group"
       aria-label="Materials phase scope"
-      className="inline-flex items-center rounded-lg border border-slate-300 bg-white p-0.5 shadow-2xs"
+      className="inline-flex flex-wrap max-w-full items-center rounded-lg border border-slate-300 bg-white p-0.5 shadow-2xs"
     >
       <button
         type="button"
@@ -90,7 +90,7 @@ export function MaterialsReportPrintModal({
       onClick={onClose}
     >
       <div
-        className={`report-modal-dialog bg-white w-full ${dialogMaxWidthClass} rounded-xl shadow-2xl border border-slate-300 overflow-hidden my-2 print:max-w-none print:rounded-none print:shadow-none print:border-none`}
+        className={`report-modal-dialog bg-white w-full ${dialogMaxWidthClass} rounded-xl shadow-2xl border border-slate-300 overflow-x-clip my-2 print:max-w-none print:rounded-none print:shadow-none print:border-none`}
         onClick={(e) => e.stopPropagation()}
       >
         <ReportSignoffOverrideProvider project={project}>

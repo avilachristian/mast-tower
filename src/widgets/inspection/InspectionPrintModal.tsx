@@ -62,7 +62,7 @@ export function InspectionPrintModal({
       onClick={onClose}
     >
       <div
-        className={`report-modal-dialog ${dialogMaxWidthClass} mx-auto bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden print:border-none print:shadow-none print:rounded-none print:max-w-none`}
+        className={`report-modal-dialog ${dialogMaxWidthClass} mx-auto bg-white rounded-xl shadow-2xl border border-slate-200 overflow-x-clip print:border-none print:shadow-none print:rounded-none print:max-w-none`}
         onClick={(e) => e.stopPropagation()}
       >
         <ReportSignoffOverrideProvider
@@ -109,7 +109,7 @@ export function InspectionPrintModal({
               <div
                 role="group"
                 aria-label="Inspection report template"
-                className="inline-flex items-center rounded-lg border border-slate-300 bg-white p-0.5 shadow-2xs"
+                className="inline-flex flex-wrap max-w-full items-center rounded-lg border border-slate-300 bg-white p-0.5 shadow-2xs"
               >
                 {(
                   [
