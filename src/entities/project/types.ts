@@ -1498,6 +1498,8 @@ export interface MastProjectState {
   projectFiles?: ProjectFileItem[];
   /** Auto-created Google Drive folder ID for this project when Drive uploads are enabled. */
   googleDriveFolderId?: string;
+  /** User-saved custom location names shared across Daily Logs & Weekly Report activity selectors. */
+  customActivityLocations?: string[];
   /** Safety Officer OSH reports (HIRAC, SHES, Toolbox Meetings, Incident/WAIR & Site Safety Inspections). */
   safetyData?: SafetyOfficerWorkspaceData;
   /** Independent Admin Site Survey & Investigation reports. */

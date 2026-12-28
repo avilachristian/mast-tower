@@ -36,6 +36,10 @@ import type {
   WeeklyReportDocumentationItem,
 } from '@/entities/project/types';
 import { buildVerticalMastOverviewData } from '@/entities/project/verticalMastCalculations';
+import {
+  DEFAULT_ACTIVITY_ROUTE_LOCATIONS,
+  normalizeCustomActivityLocations,
+} from '@/entities/project/activityLocations';
 import { getLidarLocationOptions } from '@/entities/project/lidarCalculations';
 import {
   WEEK_START_DAY_OPTIONS,
@@ -365,18 +369,14 @@ export function WeeklyProgressReportView({
     [draft.delayItems]
   );
 
-  const locationOptions = useMemo(() => {
-    const known = new Set<string>();
-    if (isLidarProject) {
-      lidarLocations.forEach((loc) => known.add(loc.id));
-    }
-    if (isVerticalMast && verticalMastOverview) {
-      verticalMastOverview.vm.guyLayers.forEach((g) => known.add(g.id));
-      verticalMastOverview.vm.sections.forEach((s) => known.add(s.id));
-    }
-    project.foundations.forEach((f) => known.add(f.id));
-    return known;
-  }, [isLidarProject, lidarLocations, isVerticalMast, verticalMastOverview, project.foundations]);
+  const customActivityLocations = useMemo(
+    () =>
+      normalizeCustomActivityLocations(
+        project.customActivityLocations,
+        project.foundations.map((f) => f.id)
+      ),
+    [project.customActivityLocations, project.foundations]
+  );
 
   const livePreviewEntry = useMemo<WeeklyProgressReportEntry>(
     () => ({
@@ -1780,7 +1780,6 @@ export function WeeklyProgressReportView({
                 foundations={project.foundations}
                 isVerticalMast={isVerticalMast}
                 verticalMastOverview={verticalMastOverview}
-                locationOptions={locationOptions}
                 onChangeActivities={(next) => patchDraft({ activities: next })}
                 onImportAllFromDailyLogs={handleImportActivitiesOnlyFromDailyLogs}
                 onImportDayFromDailyLogs={handleImportSingleDayFromDailyLogs}
@@ -1795,7 +1794,6 @@ export function WeeklyProgressReportView({
                 foundations={project.foundations}
                 isVerticalMast={isVerticalMast}
                 verticalMastOverview={verticalMastOverview}
-                locationOptions={locationOptions}
                 onChangeDelayItems={(next) => patchDraft({ delayItems: next })}
                 onImportDelaysFromDailyLogs={handleImportDelaysOnlyFromDailyLogs}
                 onImportDayDelaysFromDailyLogs={
@@ -1942,6 +1940,12 @@ export function WeeklyProgressReportView({
 
             <div className="p-3 sm:p-4">
               <datalist id="weekly-doc-location-options">
+                {DEFAULT_ACTIVITY_ROUTE_LOCATIONS.map((loc) => (
+                  <option key={loc} value={loc} />
+                ))}
+                {customActivityLocations.map((loc) => (
+                  <option key={loc} value={loc} />
+                ))}
                 {project.foundations.map((f) => (
                   <option key={f.id} value={f.id} />
                 ))}

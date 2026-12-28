@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowRight, Copy, Plus, Trash2, Trees } from 'lucide-react';
+import { ActivityLocationSelect } from '@/shared/ui/ActivityLocationSelect';
 import type {
   FoundationRecord,
   WeeklyReportLogHaulingItem,
@@ -97,14 +98,6 @@ export function WeeklyLogHaulingEditor({
 }: WeeklyLogHaulingEditorProps) {
   const summary = useMemo(() => computeWeeklyLogHaulingSummary(items), [items]);
 
-  const knownLocations = useMemo(() => {
-    const set = new Set<string>(LOG_AREA_PRESETS);
-    for (const f of foundations) {
-      set.add(f.id);
-    }
-    return set;
-  }, [foundations]);
-
   const handleAddRow = (presetDescription = '', presetLocation = '') => {
     onChangeItems([
       ...items,
@@ -124,31 +117,6 @@ export function WeeklyLogHaulingEditor({
   const handleRemoveRow = (id: string) => {
     onChangeItems(items.filter((row) => row.id !== id));
   };
-
-  const renderLocationOptions = (currentLocation?: string) => (
-    <>
-      <option value="">Site Wide</option>
-      {currentLocation && !knownLocations.has(currentLocation) && (
-        <option value={currentLocation}>{currentLocation}</option>
-      )}
-      <optgroup label="Clearing Zones">
-        {LOG_AREA_PRESETS.map((zone) => (
-          <option key={zone} value={zone}>
-            {zone}
-          </option>
-        ))}
-      </optgroup>
-      {foundations.length > 0 && (
-        <optgroup label="Foundation Areas">
-          {foundations.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.id}
-            </option>
-          ))}
-        </optgroup>
-      )}
-    </>
-  );
 
   return (
     <section
@@ -355,18 +323,19 @@ export function WeeklyLogHaulingEditor({
                         <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                           Source Area
                         </span>
-                        <select
-                          aria-label={`Log batch ${idx + 1} source area`}
+                        <ActivityLocationSelect
+                          emptyLabel="Site Wide"
+                          ariaLabel={`Log batch ${idx + 1} source area`}
                           value={item.location ?? ''}
-                          onChange={(e) =>
+                          foundations={foundations}
+                          extraPresets={LOG_AREA_PRESETS}
+                          onChange={(nextLoc) =>
                             handleUpdateRow(item.id, {
-                              location: e.target.value || undefined,
+                              location: nextLoc || undefined,
                             })
                           }
                           className="w-full h-8 rounded-md border border-slate-300 bg-white px-2 text-xs font-semibold text-slate-800 focus:border-emerald-600 focus:outline-none"
-                        >
-                          {renderLocationOptions(item.location)}
-                        </select>
+                        />
                       </label>
 
                       <label className="block space-y-0.5">
@@ -531,18 +500,19 @@ export function WeeklyLogHaulingEditor({
                           {idx + 1}
                         </td>
                         <td className="py-1.5 px-1.5">
-                          <select
-                            aria-label={`Log batch ${idx + 1} source area`}
+                          <ActivityLocationSelect
+                            emptyLabel="Site Wide"
+                            ariaLabel={`Log batch ${idx + 1} source area`}
                             value={item.location ?? ''}
-                            onChange={(e) =>
+                            foundations={foundations}
+                            extraPresets={LOG_AREA_PRESETS}
+                            onChange={(nextLoc) =>
                               handleUpdateRow(item.id, {
-                                location: e.target.value || undefined,
+                                location: nextLoc || undefined,
                               })
                             }
                             className="w-full h-8 rounded-md border border-slate-200 bg-white px-2 text-[11.5px] font-semibold text-slate-800 focus:border-emerald-600 focus:outline-none"
-                          >
-                            {renderLocationOptions(item.location)}
-                          </select>
+                          />
                         </td>
                         <td className="py-1.5 px-1.5">
                           <input

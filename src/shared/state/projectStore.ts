@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { normalizeCustomActivityLocations } from '@/entities/project/activityLocations';
 import {
   computeDailyLogMaterialRemaining,
   recalculateDailyLogCarryOver,
@@ -988,6 +989,8 @@ interface ProjectStore {
   ) => void;
   deleteProjectFile: (id: string) => void;
   setGoogleDriveFolderId: (folderId: string | undefined) => void;
+  addCustomActivityLocation: (label: string) => void;
+  removeCustomActivityLocation: (label: string) => void;
   setProjectPhase: (phase: ProjectType) => void;
   loadSampleData: () => void;
   resetCleanBaseline: () => void;
@@ -3077,6 +3080,41 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           googleDriveFolderId: folderId?.trim() || undefined,
         })
       ),
+
+    addCustomActivityLocation: (label) =>
+      set((s) => {
+        const trimmed = label.trim();
+        if (!trimmed) return s;
+        const foundationIds = s.project.foundations.map((f) => f.id);
+        const existing = normalizeCustomActivityLocations(
+          s.project.customActivityLocations,
+          foundationIds
+        );
+        const nextList = normalizeCustomActivityLocations(
+          [...existing, trimmed],
+          foundationIds
+        );
+        if (nextList.length === existing.length) return s;
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          customActivityLocations: nextList,
+        });
+      }),
+
+    removeCustomActivityLocation: (label) =>
+      set((s) => {
+        const key = label.trim().toLowerCase();
+        if (!key) return s;
+        const existing = s.project.customActivityLocations ?? [];
+        const filtered = existing.filter((l) => l.trim().toLowerCase() !== key);
+        if (filtered.length === existing.length) return s;
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          customActivityLocations: filtered.length > 0 ? filtered : undefined,
+        });
+      }),
 
     setProjectPhase: (phase) =>
       set((s) =>

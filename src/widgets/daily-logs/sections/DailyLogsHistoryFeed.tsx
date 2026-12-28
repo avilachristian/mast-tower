@@ -38,7 +38,6 @@ const ACTIVITY_STATUS_BADGE: Record<DailyLogActivityStatus, string> = {
 export interface DailyLogsHistoryFeedProps {
   project: MastProjectState;
   sortedDailyLogs: DailyActivityLogEntry[];
-  mobilePane: 'form' | 'history';
   onLoadLogForEdit: (log: DailyActivityLogEntry) => void;
   onBatchPrint: () => void;
 }
@@ -46,7 +45,6 @@ export interface DailyLogsHistoryFeedProps {
 export const DailyLogsHistoryFeed = memo(function DailyLogsHistoryFeed({
   project,
   sortedDailyLogs,
-  mobilePane,
   onLoadLogForEdit,
   onBatchPrint,
 }: DailyLogsHistoryFeedProps) {
@@ -89,11 +87,7 @@ export const DailyLogsHistoryFeed = memo(function DailyLogsHistoryFeed({
   };
 
   return (
-    <div
-      className={`xl:col-span-5 space-y-3 ${
-        mobilePane === 'history' ? 'block' : 'hidden xl:block'
-      }`}
-    >
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <h2 className="text-xs font-bold uppercase tracking-wider text-slate-600">
           Saved Daily Logs ({project.dailyLogs.length})

@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { formatDateWithWeekday } from '@/shared/lib/dateUtils';
 import { useFeedbackStore } from '@/shared/state/feedbackStore';
+import { ActivityLocationSelect } from '@/shared/ui/ActivityLocationSelect';
 import type {
   DailyActivityLogEntry,
   FoundationRecord,
@@ -138,7 +139,6 @@ interface WeeklyActivitiesPerDayEditorProps {
   foundations: readonly FoundationRecord[];
   isVerticalMast: boolean;
   verticalMastOverview: VerticalMastOverviewData | null;
-  locationOptions: ReadonlySet<string>;
   onChangeActivities: (next: WeeklyReportActivityItem[]) => void;
   onImportAllFromDailyLogs: () => void;
   onImportDayFromDailyLogs: (dateIso: string) => void;
@@ -153,7 +153,6 @@ export function WeeklyActivitiesPerDayEditor({
   foundations,
   isVerticalMast,
   verticalMastOverview,
-  locationOptions,
   onChangeActivities,
   onImportAllFromDailyLogs,
   onImportDayFromDailyLogs,
@@ -330,46 +329,6 @@ export function WeeklyActivitiesPerDayEditor({
     }
     onChangeActivities(visibleActivities.filter((item) => item.id !== itemId));
   };
-
-  const renderLocationOptions = (currentLocation?: string) => (
-    <>
-      <option value="">Site Wide</option>
-      {currentLocation && !locationOptions.has(currentLocation) && (
-        <option value={currentLocation}>{currentLocation}</option>
-      )}
-      {isVerticalMast && verticalMastOverview ? (
-        <>
-          <optgroup label="Guy Layers">
-            {verticalMastOverview.vm.guyLayers.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.id} (+{g.elevationM}m)
-              </option>
-            ))}
-          </optgroup>
-          <optgroup label="Tower Sections">
-            {verticalMastOverview.vm.sections.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.id} ({s.elevationFromM}–{s.elevationToM}m)
-              </option>
-            ))}
-          </optgroup>
-          <optgroup label="Ground Anchors">
-            {foundations.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.id}
-              </option>
-            ))}
-          </optgroup>
-        </>
-      ) : (
-        foundations.map((f) => (
-          <option key={f.id} value={f.id}>
-            {f.id}
-          </option>
-        ))
-      )}
-    </>
-  );
 
   return (
     <section
@@ -611,18 +570,21 @@ export function WeeklyActivitiesPerDayEditor({
                             {/* Row 2: Responsive metadata grid (Location, Status, Remarks) — strictly zero overflow */}
                             <div className="sm:pl-7 grid grid-cols-1 sm:grid-cols-12 gap-1.5 min-w-0">
                               <div className="sm:col-span-4 md:col-span-3 min-w-0">
-                                <select
-                                  aria-label={`Activity ${itemIdx + 1} location for day ${dayIdx + 1}`}
+                                <ActivityLocationSelect
+                                  emptyLabel="Site Wide"
+                                  ariaLabel={`Activity ${itemIdx + 1} location for day ${dayIdx + 1}`}
                                   value={act.location ?? ''}
-                                  onChange={(e) =>
+                                  foundations={foundations}
+                                  isVerticalMast={isVerticalMast}
+                                  verticalMastGuyLayers={verticalMastOverview?.vm.guyLayers}
+                                  verticalMastSections={verticalMastOverview?.vm.sections}
+                                  onChange={(nextLoc) =>
                                     handleUpdateItem(act.id, {
-                                      location: e.target.value,
+                                      location: nextLoc,
                                     })
                                   }
                                   className="w-full min-w-0 h-8 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 focus:border-sky-500 focus:outline-none truncate"
-                                >
-                                  {renderLocationOptions(act.location)}
-                                </select>
+                                />
                               </div>
 
                               <div className="sm:col-span-4 md:col-span-3 min-w-0">

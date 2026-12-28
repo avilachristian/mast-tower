@@ -26,7 +26,7 @@ export const DailyLogDocumentationSection = memo(function DailyLogDocumentationS
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
           <Camera className="w-3.5 h-3.5 text-sky-600" />
-          10. Documentation
+          8. Documentation
         </div>
         <div className="flex items-center gap-2">
           <button

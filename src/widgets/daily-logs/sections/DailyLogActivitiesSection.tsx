@@ -1,5 +1,11 @@
-import { memo } from 'react';
-import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { memo, useState } from 'react';
+import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
+import {
+  DEFAULT_ACTIVITY_ROUTE_LOCATIONS,
+  normalizeCustomActivityLocations,
+} from '@/entities/project/activityLocations';
+import { useProjectStore } from '@/shared/state/projectStore';
+import { ActivityLocationSelect } from '@/shared/ui/ActivityLocationSelect';
 import type {
   DailyLogActivityItem,
   DailyLogActivityStatus,
@@ -27,6 +33,7 @@ export interface DailyLogActivitiesSectionProps {
   lidarLocations?: Array<{ id: string; label: string }>;
   verticalMastSections: TowerSectionRecord[];
   verticalMastGuyLayers: GuyLayerRecord[];
+  customLocations?: readonly string[];
   activityStatuses: readonly DailyLogActivityStatus[];
   onAddActivityRow: () => void;
   onOpenAddModal: () => void;
@@ -47,6 +54,7 @@ export const DailyLogActivitiesSection = memo(function DailyLogActivitiesSection
   lidarLocations = [],
   verticalMastSections,
   verticalMastGuyLayers,
+  customLocations,
   activityStatuses,
   onAddActivityRow,
   onOpenAddModal,
@@ -54,11 +62,40 @@ export const DailyLogActivitiesSection = memo(function DailyLogActivitiesSection
   onRemoveActivityRow,
   onUpdateActivityRow,
 }: DailyLogActivitiesSectionProps) {
+  const storeCustomLocations = useProjectStore(
+    (s) => s.project.customActivityLocations
+  );
+  const customActivityLocationsRaw = customLocations ?? storeCustomLocations;
+  const addCustomActivityLocation = useProjectStore(
+    (s) => s.addCustomActivityLocation
+  );
+  const [addingCustomChip, setAddingCustomChip] = useState(false);
+  const [customChipText, setCustomChipText] = useState('');
+
+  const extraLocationChips = [
+    ...DEFAULT_ACTIVITY_ROUTE_LOCATIONS,
+    ...normalizeCustomActivityLocations(
+      customActivityLocationsRaw,
+      foundations.map((f) => f.id)
+    ),
+  ];
+
+  const handleSaveCustomChip = () => {
+    const trimmed = customChipText.trim();
+    if (!trimmed) return;
+    addCustomActivityLocation(trimmed);
+    if (!selectedFoundations.includes(trimmed)) {
+      onToggleFoundation(trimmed);
+    }
+    setCustomChipText('');
+    setAddingCustomChip(false);
+  };
+
   return (
     <section className="space-y-2.5 pt-2 border-t border-slate-100">
       <div className="flex items-center justify-between gap-2">
         <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-          5. Activities &amp; Status
+          4. Activities &amp; Status
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -175,6 +212,83 @@ export const DailyLogActivitiesSection = memo(function DailyLogActivitiesSection
             })}
           </div>
         )}
+
+        {/* Access Path, Hauling Path & Saved Custom Locations */}
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-1 mt-2">
+          <span className="text-[10px] font-bold text-slate-500 uppercase mr-1">
+            Paths / Custom:
+          </span>
+          {extraLocationChips.map((loc) => {
+            const active = selectedFoundations.includes(loc);
+            return (
+              <button
+                key={loc}
+                type="button"
+                onClick={() => onToggleFoundation(loc)}
+                className={`px-2.5 py-1.5 sm:px-2 sm:py-1 rounded border text-xs sm:text-[11px] font-semibold transition cursor-pointer ${
+                  active
+                    ? 'bg-emerald-700 text-white border-emerald-700'
+                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {loc}
+              </button>
+            );
+          })}
+          {addingCustomChip ? (
+            <span className="inline-flex items-center gap-1">
+              <input
+                type="text"
+                autoFocus
+                value={customChipText}
+                onChange={(e) => setCustomChipText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleSaveCustomChip();
+                  } else if (e.key === 'Escape') {
+                    setAddingCustomChip(false);
+                    setCustomChipText('');
+                  }
+                }}
+                placeholder="Custom location..."
+                className="w-32 px-2 py-1 rounded border border-sky-400 bg-white text-[11px] text-slate-900 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={handleSaveCustomChip}
+                disabled={!customChipText.trim()}
+                aria-label="Save custom location"
+                className="p-1 rounded bg-sky-600 text-white disabled:bg-slate-300 cursor-pointer"
+              >
+                <Check className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAddingCustomChip(false);
+                  setCustomChipText('');
+                }}
+                aria-label="Cancel custom location"
+                className="p-1 rounded border border-slate-300 bg-white text-slate-600 cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setCustomChipText('');
+                setAddingCustomChip(true);
+              }}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded border border-dashed border-slate-300 bg-white hover:border-sky-500 text-[11px] font-semibold text-sky-700 cursor-pointer"
+            >
+              <Plus className="w-3 h-3" />
+              Custom Location
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Mobile Compact Cards + Modal Trigger */}
@@ -278,55 +392,22 @@ export const DailyLogActivitiesSection = memo(function DailyLogActivitiesSection
             {activities.map((act, idx) => (
               <tr key={act.id}>
                 <td className="px-1.5 py-1">
-                  <select
+                  <ActivityLocationSelect
+                    emptyLabel="Site"
+                    ariaLabel="Activity location"
                     value={act.foundationId ?? ''}
-                    onChange={(e) =>
-                      onUpdateActivityRow(idx, { foundationId: e.target.value })
+                    foundations={foundations}
+                    isVerticalMast={isVerticalMast}
+                    isLidarProject={isLidarProject}
+                    lidarLocations={lidarLocations}
+                    verticalMastSections={verticalMastSections}
+                    verticalMastGuyLayers={verticalMastGuyLayers}
+                    customLocations={customActivityLocationsRaw}
+                    onChange={(nextLoc) =>
+                      onUpdateActivityRow(idx, { foundationId: nextLoc })
                     }
-                    aria-label="Activity foundation"
-                    className="w-full min-w-[78px] rounded border border-slate-200 bg-white px-1.5 py-1 text-[11px] font-semibold text-slate-700"
-                  >
-                    <option value="">Site</option>
-                    {isLidarProject ? (
-                      <optgroup label="PV LiDAR Station">
-                        {lidarLocations.map((loc) => (
-                          <option key={loc.id} value={loc.id}>
-                            {loc.id}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ) : isVerticalMast ? (
-                      <>
-                        <optgroup label="Guy Layers">
-                          {verticalMastGuyLayers.map((g) => (
-                            <option key={g.id} value={g.id}>
-                              {g.id} (+{g.elevationM}m)
-                            </option>
-                          ))}
-                        </optgroup>
-                        <optgroup label="Tower Sections">
-                          {verticalMastSections.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.id} ({s.elevationFromM}–{s.elevationToM}m)
-                            </option>
-                          ))}
-                        </optgroup>
-                        <optgroup label="Ground Anchors">
-                          {foundations.map((f) => (
-                            <option key={f.id} value={f.id}>
-                              {f.id}
-                            </option>
-                          ))}
-                        </optgroup>
-                      </>
-                    ) : (
-                      foundations.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.id}
-                        </option>
-                      ))
-                    )}
-                  </select>
+                    className="w-full min-w-[95px] rounded border border-slate-200 bg-white px-1.5 py-1 text-[11px] font-semibold text-slate-700"
+                  />
                 </td>
                 <td className="px-1 py-1">
                   <input

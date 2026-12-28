@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { formatDateWithWeekday } from '@/shared/lib/dateUtils';
 import { useFeedbackStore } from '@/shared/state/feedbackStore';
+import { ActivityLocationSelect } from '@/shared/ui/ActivityLocationSelect';
 import type {
   DailyActivityLogEntry,
   FoundationRecord,
@@ -151,7 +152,6 @@ interface WeeklyDelaysEditorProps {
   foundations: readonly FoundationRecord[];
   isVerticalMast: boolean;
   verticalMastOverview: VerticalMastOverviewData | null;
-  locationOptions: ReadonlySet<string>;
   onChangeDelayItems: (next: WeeklyReportDelayItem[]) => void;
   onImportDelaysFromDailyLogs: () => void;
   onImportDayDelaysFromDailyLogs: (dateIso: string) => void;
@@ -166,7 +166,6 @@ export function WeeklyDelaysEditor({
   foundations,
   isVerticalMast,
   verticalMastOverview,
-  locationOptions,
   onChangeDelayItems,
   onImportDelaysFromDailyLogs,
   onImportDayDelaysFromDailyLogs,
@@ -349,46 +348,6 @@ export function WeeklyDelaysEditor({
     }
     onChangeDelayItems(visibleDelays.filter((item) => item.id !== itemId));
   };
-
-  const renderLocationOptions = (currentLocation?: string) => (
-    <>
-      <option value="">Site Wide</option>
-      {currentLocation && !locationOptions.has(currentLocation) && (
-        <option value={currentLocation}>{currentLocation}</option>
-      )}
-      {isVerticalMast && verticalMastOverview ? (
-        <>
-          <optgroup label="Guy Layers">
-            {verticalMastOverview.vm.guyLayers.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.id} (+{g.elevationM}m)
-              </option>
-            ))}
-          </optgroup>
-          <optgroup label="Tower Sections">
-            {verticalMastOverview.vm.sections.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.id} ({s.elevationFromM}–{s.elevationToM}m)
-              </option>
-            ))}
-          </optgroup>
-          <optgroup label="Ground Anchors">
-            {foundations.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.id}
-              </option>
-            ))}
-          </optgroup>
-        </>
-      ) : (
-        foundations.map((f) => (
-          <option key={f.id} value={f.id}>
-            {f.id}
-          </option>
-        ))
-      )}
-    </>
-  );
 
   return (
     <section
@@ -674,18 +633,21 @@ export function WeeklyDelaysEditor({
                                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
                                     Affected Area
                                   </span>
-                                  <select
-                                    aria-label={`Delay ${itemIdx + 1} affected area for day ${dayIdx + 1}`}
+                                  <ActivityLocationSelect
+                                    emptyLabel="Site Wide"
+                                    ariaLabel={`Delay ${itemIdx + 1} affected area for day ${dayIdx + 1}`}
                                     value={item.location ?? ''}
-                                    onChange={(e) =>
+                                    foundations={foundations}
+                                    isVerticalMast={isVerticalMast}
+                                    verticalMastGuyLayers={verticalMastOverview?.vm.guyLayers}
+                                    verticalMastSections={verticalMastOverview?.vm.sections}
+                                    onChange={(nextLoc) =>
                                       handleUpdateDelay(item.id, {
-                                        location: e.target.value,
+                                        location: nextLoc,
                                       })
                                     }
                                     className="w-full min-w-0 h-8 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700 focus:border-amber-500 focus:outline-none truncate"
-                                  >
-                                    {renderLocationOptions(item.location)}
-                                  </select>
+                                  />
                                 </label>
                               </div>
                             </div>

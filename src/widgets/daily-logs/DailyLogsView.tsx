@@ -16,21 +16,13 @@ import {
   Wrench,
 } from 'lucide-react';
 import {
-  computeDailyLogMaterialRemaining,
-  findPreviousDailyLogForDraft,
   getDailyLogActivityRows,
   getDailyLogDelayRows,
   getDailyLogEquipmentRows,
-  getDailyLogMaterialRows,
-  getDailyLogSafetyRows,
   getDailyLogVisitorRows,
   getWeekdayName,
   sortDailyLogsNewestFirst,
 } from '@/entities/project/calculations';
-import {
-  buildCentralizedDailyLogMaterials,
-  syncDailyLogMaterialsWithHauling,
-} from '@/entities/project/haulingInventory';
 import { getLidarLocationOptions } from '@/entities/project/lidarCalculations';
 import { DEFAULT_SAFETY_OFFICER_NAME } from '@/entities/project/materialConstants';
 import { todayLocalIso } from '@/shared/lib/dateUtils';
@@ -40,8 +32,6 @@ import { DailyLogActivitiesSection } from './sections/DailyLogActivitiesSection'
 import { DailyLogDocumentationSection } from './sections/DailyLogDocumentationSection';
 import { DailyLogDsrSection } from './sections/DailyLogDsrSection';
 import { DailyLogManpowerSection } from './sections/DailyLogManpowerSection';
-import { DailyLogMaterialsSection } from './sections/DailyLogMaterialsSection';
-import { DailyLogSafetySection } from './sections/DailyLogSafetySection';
 import type {
   DailyActivityLogEntry,
   DailyLogActivityItem,
@@ -49,8 +39,6 @@ import type {
   DailyLogDelayItem,
   DailyLogDocumentationItem,
   DailyLogEquipmentItem,
-  DailyLogMaterialItem,
-  DailyLogSafetyItem,
   DailyLogVisitorItem,
   DailyLogWeather,
   DailySiteReportData,
@@ -135,16 +123,6 @@ function createEmptyVisitor(): DailyLogVisitorItem {
   };
 }
 
-function createEmptySafetyLog(): DailyLogSafetyItem {
-  return {
-    id: `saf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    timeOrActivity: '',
-    hazardOrFinding: '',
-    actionTaken: '',
-    status: 'Compliant',
-  };
-}
-
 function createEmptyDocumentation(): DailyLogDocumentationItem {
   return {
     id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -176,7 +154,7 @@ export function DailyLogsView({
     [isLidarProject, project]
   );
 
-  const [mobilePane, setMobilePane] = useState<'form' | 'history'>('form');
+  const [activeTab, setActiveTab] = useState<'form' | 'history'>('form');
   const [editingLogId, setEditingLogId] = useState<string | null>(null);
   const [batchPrintOpen, setBatchPrintOpen] = useState(false);
 
@@ -201,7 +179,6 @@ export function DailyLogsView({
   const [dayNumber, setDayNumber] = useState(nextDayNum);
   const [dayNumberTouched, setDayNumberTouched] = useState(false);
   const [workersTouched, setWorkersTouched] = useState(false);
-  const [materialsTouched, setMaterialsTouched] = useState(false);
   const [weather, setWeather] = useState<DailyLogWeather>('Sunny');
   const [weatherNotes, setWeatherNotes] = useState('');
   const [selectedFoundations, setSelectedFoundations] = useState<string[]>([]);
@@ -209,22 +186,11 @@ export function DailyLogsView({
     project.reportDetails?.safetyOfficerBy !== undefined
       ? project.reportDetails.safetyOfficerBy.trim()
       : DEFAULT_SAFETY_OFFICER_NAME;
-  const initialSafetyOfficer =
-    latestLog?.safetyOfficer?.trim() || defaultSafetyOfficer;
   const [workers, setWorkers] = useState<WorkerAttendanceEntry[]>(() =>
     buildDailyLogManpowerFromAttendance(project, todayLocalIso(), {
       preparedBy: project.preparedBy,
-      safetyOfficer: initialSafetyOfficer,
+      safetyOfficer: defaultSafetyOfficer,
     })
-  );
-  const [materialsOnSite, setMaterialsOnSite] = useState<DailyLogMaterialItem[]>(
-    () =>
-      buildCentralizedDailyLogMaterials(
-        project,
-        latestLog,
-        todayLocalIso(),
-        computeDailyLogMaterialRemaining
-      )
   );
   const [activities, setActivities] = useState<DailyLogActivityItem[]>([
     createEmptyActivity(),
@@ -238,46 +204,12 @@ export function DailyLogsView({
   const [visitorItems, setVisitorItems] = useState<DailyLogVisitorItem[]>([
     createEmptyVisitor(),
   ]);
-  const [safetyOfficerTouched, setSafetyOfficerTouched] = useState(false);
-  const [safetyOfficer, setSafetyOfficer] = useState(
-    () => initialSafetyOfficer
-  );
-  const [safetyLogs, setSafetyLogs] = useState<DailyLogSafetyItem[]>([
-    createEmptySafetyLog(),
-  ]);
   const [documentationItems, setDocumentationItems] = useState<DailyLogDocumentationItem[]>([
     createEmptyDocumentation(),
   ]);
   const [activitiesSummary, setActivitiesSummary] = useState('');
   const [activitiesSummaryEdited, setActivitiesSummaryEdited] = useState(false);
   const [dsrData, setDsrData] = useState<DailySiteReportData>({});
-
-  const prevLogForDraft = useMemo(
-    () => findPreviousDailyLogForDraft(project.dailyLogs, date, dayNumber),
-    [project.dailyLogs, date, dayNumber]
-  );
-
-  const hauledItemsOnDate = useMemo(
-    () => project.haulingLogs.filter((h) => h.date === date && (Number(h.quantity) || 0) > 0),
-    [project.haulingLogs, date]
-  );
-
-  const materialsSeedProject = useMemo(
-    () => ({
-      projectType: project.projectType,
-      materialsTracking: project.materialsTracking,
-      centralMaterials: project.centralMaterials,
-      haulingLogs: project.haulingLogs,
-      dailyLogs: project.dailyLogs,
-    }),
-    [
-      project.projectType,
-      project.materialsTracking,
-      project.centralMaterials,
-      project.haulingLogs,
-      project.dailyLogs,
-    ]
-  );
 
   const manpowerSeedProject = useMemo(
     () => ({
@@ -319,33 +251,16 @@ export function DailyLogsView({
   ]);
 
   useEffect(() => {
-    if (editingLogId || safetyOfficerTouched) return;
-    setSafetyOfficer(latestLog?.safetyOfficer?.trim() || defaultSafetyOfficer);
-  }, [editingLogId, safetyOfficerTouched, latestLog?.safetyOfficer, defaultSafetyOfficer]);
-
-  useEffect(() => {
     if (editingLogId || dayNumberTouched) return;
     setDayNumber(nextDayNum);
   }, [editingLogId, dayNumberTouched, nextDayNum]);
-
-  useEffect(() => {
-    if (editingLogId || materialsTouched) return;
-    setMaterialsOnSite(
-      buildCentralizedDailyLogMaterials(
-        materialsSeedProject,
-        prevLogForDraft,
-        date,
-        computeDailyLogMaterialRemaining
-      )
-    );
-  }, [editingLogId, materialsTouched, prevLogForDraft, materialsSeedProject, date]);
 
   useEffect(() => {
     if (editingLogId || workersTouched) return;
     setWorkers(
       buildDailyLogManpowerFromAttendance(manpowerSeedProject, date, {
         preparedBy,
-        safetyOfficer,
+        safetyOfficer: defaultSafetyOfficer,
       })
     );
   }, [
@@ -354,7 +269,7 @@ export function DailyLogsView({
     manpowerSeedProject,
     date,
     preparedBy,
-    safetyOfficer,
+    defaultSafetyOfficer,
   ]);
 
   useEffect(() => {
@@ -376,15 +291,10 @@ export function DailyLogsView({
     0
   );
 
-  const resetFormForNewEntry = (
-    overrideDayNumber?: number,
-    carryOverSource?: DailyActivityLogEntry | null
-  ) => {
-    const sourceLog = carryOverSource !== undefined ? carryOverSource : latestLog;
+  const resetFormForNewEntry = (overrideDayNumber?: number) => {
     const todayIso = todayLocalIso();
     setEditingLogId(null);
     setDayNumberTouched(false);
-    setMaterialsTouched(false);
     setMetaTouched(false);
     setActivitiesSummaryEdited(false);
     setProjectName(project.projectName);
@@ -396,29 +306,16 @@ export function DailyLogsView({
     setWeatherNotes('');
     setSelectedFoundations([]);
     setWorkersTouched(false);
-    const nextSafetyOfficer =
-      sourceLog?.safetyOfficer?.trim() || defaultSafetyOfficer;
     setWorkers(
       buildDailyLogManpowerFromAttendance(manpowerSeedProject, todayIso, {
         preparedBy: project.preparedBy,
-        safetyOfficer: nextSafetyOfficer,
+        safetyOfficer: defaultSafetyOfficer,
       })
-    );
-    setMaterialsOnSite(
-      buildCentralizedDailyLogMaterials(
-        project,
-        sourceLog,
-        todayIso,
-        computeDailyLogMaterialRemaining
-      )
     );
     setActivities([createEmptyActivity()]);
     setEquipmentItems([createEmptyEquipment()]);
     setDelayItems([createEmptyDelay()]);
     setVisitorItems([createEmptyVisitor()]);
-    setSafetyOfficerTouched(false);
-    setSafetyOfficer(nextSafetyOfficer);
-    setSafetyLogs([createEmptySafetyLog()]);
     setDocumentationItems([createEmptyDocumentation()]);
     setActivitiesSummary('');
     setDsrData({});
@@ -427,7 +324,6 @@ export function DailyLogsView({
   const handleLoadLogForEdit = (log: DailyActivityLogEntry) => {
     setEditingLogId(log.id);
     setDayNumberTouched(true);
-    setMaterialsTouched(true);
     setMetaTouched(true);
     setProjectName(log.projectName ?? project.projectName);
     setLocation(log.location ?? project.location);
@@ -439,8 +335,6 @@ export function DailyLogsView({
     setSelectedFoundations([...log.foundationsWorked]);
     setWorkersTouched(true);
     setWorkers(log.workers.map((w) => ({ ...w })));
-    const resolvedMats = getDailyLogMaterialRows(log);
-    setMaterialsOnSite(resolvedMats.map((m) => ({ ...m })));
     const resolvedActs = getDailyLogActivityRows(log);
     setActivities(
       resolvedActs.length > 0
@@ -465,14 +359,6 @@ export function DailyLogsView({
         ? resolvedVisitors.map((v) => ({ ...v }))
         : [createEmptyVisitor()]
     );
-    setSafetyOfficerTouched(true);
-    setSafetyOfficer(log.safetyOfficer ?? '');
-    const resolvedSafety = getDailyLogSafetyRows(log);
-    setSafetyLogs(
-      resolvedSafety.length > 0
-        ? resolvedSafety.map((s) => ({ ...s }))
-        : [createEmptySafetyLog()]
-    );
     const resolvedDocs = log.documentationItems ?? [];
     setDocumentationItems(
       resolvedDocs.length > 0
@@ -482,7 +368,7 @@ export function DailyLogsView({
     setActivitiesSummary(log.activitiesSummary);
     setActivitiesSummaryEdited(false);
     setDsrData(log.dsrData ? structuredClone(log.dsrData) : {});
-    setMobilePane('form');
+    setActiveTab('form');
   };
 
   const pendingEditDailyLogId = useUiStore((s) => s.pendingEditDailyLogId);
@@ -498,22 +384,13 @@ export function DailyLogsView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingEditDailyLogId]);
 
-  const handleCopyPreviousCrewAndMaterials = () => {
+  const handleCopyPreviousCrewAndEquipment = () => {
     const latest = latestLog;
     if (!latest) return;
     if (latest.workers.length > 0) {
       setWorkersTouched(true);
       setWorkers(latest.workers.map((w) => ({ ...w })));
     }
-    setMaterialsTouched(false);
-    setMaterialsOnSite(
-      buildCentralizedDailyLogMaterials(
-        project,
-        latest,
-        date,
-        computeDailyLogMaterialRemaining
-      )
-    );
     const prevEq = getDailyLogEquipmentRows(latest);
     if (prevEq.length > 0) {
       setEquipmentItems(prevEq.map((eq) => ({ ...eq })));
@@ -543,43 +420,6 @@ export function DailyLogsView({
   const removeWorkerRow = (idx: number) => {
     setWorkersTouched(true);
     setWorkers((prev) => prev.filter((_, i) => i !== idx));
-  };
-
-  // Materials helpers
-  const updateMaterialRow = (idx: number, patch: Partial<DailyLogMaterialItem>) => {
-    setMaterialsTouched(true);
-    setMaterialsOnSite((prev) =>
-      prev.map((m, i) => {
-        if (i !== idx) return m;
-        const merged = { ...m, ...patch };
-        return {
-          ...merged,
-          remainingQty: computeDailyLogMaterialRemaining(merged),
-        };
-      })
-    );
-  };
-
-  const addMaterialRow = () => {
-    setMaterialsTouched(true);
-    setMaterialsOnSite((prev) => [
-      ...prev,
-      {
-        id: `mat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        name: '',
-        unit: 'pcs',
-        onSiteQty: 0,
-        deliveredQty: 0,
-        usedTodayQty: 0,
-        remainingQty: 0,
-        remarks: '',
-      },
-    ]);
-  };
-
-  const removeMaterialRow = (idx: number) => {
-    setMaterialsTouched(true);
-    setMaterialsOnSite((prev) => prev.filter((_, i) => i !== idx));
   };
 
   // Activity helpers
@@ -643,21 +483,6 @@ export function DailyLogsView({
 
   const removeVisitorRow = (idx: number) => {
     setVisitorItems((prev) => prev.filter((_, i) => i !== idx));
-  };
-
-  // Safety log helpers
-  const updateSafetyRow = (idx: number, patch: Partial<DailyLogSafetyItem>) => {
-    setSafetyLogs((prev) =>
-      prev.map((s, i) => (i === idx ? { ...s, ...patch } : s))
-    );
-  };
-
-  const addSafetyRow = () => {
-    setSafetyLogs((prev) => [...prev, createEmptySafetyLog()]);
-  };
-
-  const removeSafetyRow = (idx: number) => {
-    setSafetyLogs((prev) => prev.filter((_, i) => i !== idx));
   };
 
   // Documentation helpers
@@ -736,22 +561,6 @@ export function DailyLogsView({
           },
         });
         break;
-      case 'material':
-        setModalTarget({
-          kind: 'material',
-          index: null,
-          item: {
-            id: `mat-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            name: '',
-            unit: 'pcs',
-            onSiteQty: 0,
-            deliveredQty: 0,
-            usedTodayQty: 0,
-            remainingQty: 0,
-            remarks: '',
-          },
-        });
-        break;
       case 'activity':
         setModalTarget({
           kind: 'activity',
@@ -780,13 +589,6 @@ export function DailyLogsView({
           item: createEmptyVisitor(),
         });
         break;
-      case 'safety':
-        setModalTarget({
-          kind: 'safety',
-          index: null,
-          item: createEmptySafetyLog(),
-        });
-        break;
       case 'documentation':
         setModalTarget({
           kind: 'documentation',
@@ -809,21 +611,6 @@ export function DailyLogsView({
           );
         }
         break;
-      case 'material': {
-        setMaterialsTouched(true);
-        const nextItem = {
-          ...saved.item,
-          remainingQty: computeDailyLogMaterialRemaining(saved.item),
-        };
-        if (saved.index === null) {
-          setMaterialsOnSite((prev) => [...prev, nextItem]);
-        } else {
-          setMaterialsOnSite((prev) =>
-            prev.map((m, i) => (i === saved.index ? nextItem : m))
-          );
-        }
-        break;
-      }
       case 'activity':
         if (saved.index === null) {
           setActivities((prev) => [...prev, saved.item]);
@@ -860,15 +647,6 @@ export function DailyLogsView({
           );
         }
         break;
-      case 'safety':
-        if (saved.index === null) {
-          setSafetyLogs((prev) => [...prev, saved.item]);
-        } else {
-          setSafetyLogs((prev) =>
-            prev.map((s, i) => (i === saved.index ? saved.item : s))
-          );
-        }
-        break;
       case 'documentation':
         if (saved.index === null) {
           setDocumentationItems((prev) => [...prev, saved.item]);
@@ -889,9 +667,6 @@ export function DailyLogsView({
       case 'worker':
         removeWorkerRow(idx);
         break;
-      case 'material':
-        removeMaterialRow(idx);
-        break;
       case 'activity':
         removeActivityRow(idx);
         break;
@@ -903,9 +678,6 @@ export function DailyLogsView({
         break;
       case 'visitor':
         removeVisitorRow(idx);
-        break;
-      case 'safety':
-        removeSafetyRow(idx);
         break;
       case 'documentation':
         removeDocumentationRow(idx);
@@ -940,28 +712,6 @@ export function DailyLogsView({
           ? autoSummary
           : activitiesSummary.trim() || autoSummary;
 
-    const cleanMaterials = materialsOnSite
-      .map((m) => {
-        const deliveredQty = Math.max(0, Number(m.deliveredQty) || 0);
-        const onSiteQty = Math.max(0, Number(m.onSiteQty) || 0);
-        const usedTodayQty = Math.max(0, Number(m.usedTodayQty) || 0);
-        return {
-          ...m,
-          name: m.name.trim(),
-          unit: m.unit.trim() || 'pcs',
-          onSiteQty,
-          deliveredQty,
-          usedTodayQty,
-          remainingQty: computeDailyLogMaterialRemaining({
-            onSiteQty,
-            deliveredQty,
-            usedTodayQty,
-          }),
-          remarks: m.remarks?.trim() || '',
-        };
-      })
-      .filter((m) => m.name.length > 0);
-
     const cleanEquipments = equipmentItems
       .map((eq) => ({
         ...eq,
@@ -990,21 +740,6 @@ export function DailyLogsView({
       }))
       .filter((v) => v.name.length > 0);
 
-    const cleanSafetyLogs = safetyLogs
-      .map((s) => ({
-        ...s,
-        timeOrActivity: s.timeOrActivity.trim(),
-        hazardOrFinding: s.hazardOrFinding.trim(),
-        actionTaken: s.actionTaken.trim(),
-        status: s.status.trim() || 'Compliant',
-      }))
-      .filter(
-        (s) =>
-          s.timeOrActivity.length > 0 ||
-          s.hazardOrFinding.length > 0 ||
-          s.actionTaken.length > 0
-      );
-
     const cleanDocumentation = documentationItems
       .map((doc) => ({
         ...doc,
@@ -1031,23 +766,18 @@ export function DailyLogsView({
       activities: cleanActivities,
       foundationsWorked: selectedFoundations,
       workers: activeWorkers,
-      materialsOnSite: cleanMaterials,
+      materialsOnSite: [],
       cementUsedBags: 0,
       sandUsedBags: 0,
       gravelUsedBags: 0,
       equipmentItems: cleanEquipments,
       delayItems: cleanDelays,
       visitorItems: cleanVisitors,
-      safetyOfficer: safetyOfficer.trim() || undefined,
-      safetyLogs: cleanSafetyLogs,
+      safetyOfficer: undefined,
+      safetyLogs: [],
       documentationItems: cleanDocumentation,
       equipmentOnSite: cleanEquipments.map((eq) => `${eq.qty}x ${eq.name}`).join(', '),
-      safetyAndVisitors: [
-        safetyOfficer.trim() ? `Safety Officer: ${safetyOfficer.trim()}` : '',
-        cleanVisitors.map((v) => v.name).join(', '),
-      ]
-        .filter(Boolean)
-        .join(' | '),
+      safetyAndVisitors: cleanVisitors.map((v) => v.name).join(', '),
       nextDayPlan: '',
       issuesOrDelays:
         cleanDelays.map((d) => d.description).join('; ') || 'None.',
@@ -1064,48 +794,38 @@ export function DailyLogsView({
 
     if (editingLogId) {
       updateDailyLog(editingLogId, payload);
-      const updatedCarryOverSource =
-        latestLog && editingLogId === latestLog.id
-          ? { ...latestLog, ...payload }
-          : latestLog;
       const nextNumAfterEdit =
         latestLog && editingLogId === latestLog.id
           ? Math.max(1, dayNumber + 1)
           : nextDayNum;
-      resetFormForNewEntry(nextNumAfterEdit, updatedCarryOverSource);
+      resetFormForNewEntry(nextNumAfterEdit);
     } else {
       addDailyLog(payload);
-      // Immediately carry over today's Remaining materials into tomorrow's On Site column
-      resetFormForNewEntry(dayNumber + 1, {
-        ...payload,
-        id: 'pending-carryover',
-        totalWorkers: totalPreviewWorkers,
-        totalManHours: 0,
-      });
+      resetFormForNewEntry(dayNumber + 1);
     }
-    setMobilePane('history');
+    setActiveTab('history');
   };
 
   return (
-    <div className="p-3 sm:p-4 max-w-7xl w-full mx-auto space-y-3">
-      {/* Mobile & Tablet Sub-Pane Switcher */}
-      <div className="sticky top-[3.75rem] z-20 xl:hidden flex items-center justify-between gap-2 bg-white/95 backdrop-blur-xs border border-slate-200 rounded-xl p-1.5 shadow-xs">
+    <div className="p-3 sm:p-4 max-w-5xl w-full mx-auto space-y-3">
+      {/* Unified Panel Tab Switcher (Desktop, Tablet & Mobile) */}
+      <div className="sticky top-[3.75rem] z-20 flex items-center justify-between gap-2 bg-white/95 backdrop-blur-xs border border-slate-200 rounded-xl p-1.5 shadow-xs">
         <button
           type="button"
-          onClick={() => setMobilePane('form')}
-          className={`flex-1 min-h-11 py-2.5 px-3 rounded-lg text-xs font-bold transition cursor-pointer ${
-            mobilePane === 'form'
+          onClick={() => setActiveTab('form')}
+          className={`flex-1 min-h-10 py-2 px-3 rounded-lg text-xs font-bold transition cursor-pointer ${
+            activeTab === 'form'
               ? 'bg-sky-600 text-white shadow-xs'
               : 'text-slate-600 hover:bg-slate-50'
           }`}
         >
-          {editingLogId ? 'Edit Daily Log' : '+ New Daily Log'}
+          {editingLogId ? `Edit Daily Log #${dayNumber}` : '+ Daily Log Input'}
         </button>
         <button
           type="button"
-          onClick={() => setMobilePane('history')}
-          className={`flex-1 min-h-11 py-2.5 px-3 rounded-lg text-xs font-bold transition cursor-pointer ${
-            mobilePane === 'history'
+          onClick={() => setActiveTab('history')}
+          className={`flex-1 min-h-10 py-2 px-3 rounded-lg text-xs font-bold transition cursor-pointer ${
+            activeTab === 'history'
               ? 'bg-sky-600 text-white shadow-xs'
               : 'text-slate-600 hover:bg-slate-50'
           }`}
@@ -1114,13 +834,10 @@ export function DailyLogsView({
         </button>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-        {/* LEFT COLUMN: Daily Log Form */}
+      {activeTab === 'form' ? (
         <form
           onSubmit={handleSubmit}
-          className={`xl:col-span-7 rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden ${
-            mobilePane === 'form' ? 'block' : 'hidden xl:block'
-          }`}
+          className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden"
         >
           {/* Form Header */}
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-slate-200 bg-slate-50/80">
@@ -1135,13 +852,13 @@ export function DailyLogsView({
               {project.dailyLogs.length > 0 && !editingLogId && (
                 <button
                   type="button"
-                  onClick={handleCopyPreviousCrewAndMaterials}
-                  title="Copy Last Crew & Materials"
+                  onClick={handleCopyPreviousCrewAndEquipment}
+                  title="Copy Last Crew & Equipment"
                   className="inline-flex items-center gap-1.5 min-h-10 sm:min-h-0 px-2.5 sm:px-2 py-2 sm:py-1 rounded-lg sm:rounded-md border border-slate-200 bg-white hover:bg-slate-100 text-xs sm:text-[11px] font-semibold text-slate-700 cursor-pointer"
                 >
                   <Copy className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-sky-600" />
                   <span className="sm:hidden">Copy Previous</span>
-                  <span className="hidden sm:inline">Copy Last Crew/Materials</span>
+                  <span className="hidden sm:inline">Copy Last Crew &amp; Equipment</span>
                 </button>
               )}
               {editingLogId && (
@@ -1286,7 +1003,7 @@ export function DailyLogsView({
                   buildDailyLogManpowerFromAttendance(
                     manpowerSeedProject,
                     date,
-                    { preparedBy, safetyOfficer }
+                    { preparedBy, safetyOfficer: defaultSafetyOfficer }
                   )
                 );
               }}
@@ -1297,46 +1014,6 @@ export function DailyLogsView({
               }
               onRemoveWorkerRow={removeWorkerRow}
               onUpdateWorkerRow={updateWorkerRow}
-            />
-
-            <DailyLogMaterialsSection
-              isVerticalMast={isVerticalMast}
-              materialsOnSite={materialsOnSite}
-              hauledItemsOnDateCount={hauledItemsOnDate.length}
-              date={date}
-              hasPrevLog={Boolean(prevLogForDraft)}
-              prevLogDayNumber={prevLogForDraft?.dayNumber}
-              editingLogId={editingLogId}
-              onSyncHauling={() => {
-                setMaterialsTouched(true);
-                setMaterialsOnSite((prev) =>
-                  syncDailyLogMaterialsWithHauling(
-                    project,
-                    date,
-                    prev,
-                    computeDailyLogMaterialRemaining
-                  )
-                );
-              }}
-              onAutoFillPrev={() => {
-                if (!prevLogForDraft) return;
-                setMaterialsTouched(false);
-                setMaterialsOnSite(
-                  buildCentralizedDailyLogMaterials(
-                    project,
-                    prevLogForDraft,
-                    date,
-                    computeDailyLogMaterialRemaining
-                  )
-                );
-              }}
-              onAddMaterialRow={addMaterialRow}
-              onOpenAddModal={() => openAddModal('material')}
-              onOpenEditModal={(item, idx) =>
-                setModalTarget({ kind: 'material', index: idx, item: { ...item } })
-              }
-              onRemoveMaterialRow={removeMaterialRow}
-              onUpdateMaterialRow={updateMaterialRow}
             />
 
             <DailyLogActivitiesSection
@@ -1351,6 +1028,7 @@ export function DailyLogsView({
               lidarLocations={lidarLocations}
               verticalMastSections={verticalMastSections}
               verticalMastGuyLayers={verticalMastGuyLayers}
+              customLocations={project.customActivityLocations}
               activityStatuses={ACTIVITY_STATUS_OPTIONS}
               onAddActivityRow={addActivityRow}
               onOpenAddModal={() => openAddModal('activity')}
@@ -1361,12 +1039,12 @@ export function DailyLogsView({
               onUpdateActivityRow={updateActivityRow}
             />
 
-            {/* 6. Equipments (Table Format) */}
+            {/* 5. Equipments (Table Format) */}
             <section className="space-y-2 pt-2 border-t border-slate-100">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   <Wrench className="w-3.5 h-3.5 text-sky-600" />
-                  6. Equipments
+                  5. Equipments
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -1519,12 +1197,12 @@ export function DailyLogsView({
               </div>
             </section>
 
-            {/* 7. Delays (Table Format) */}
+            {/* 6. Delays (Table Format) */}
             <section className="space-y-2 pt-2 border-t border-slate-100">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-                  7. Delays / Issues
+                  6. Delays / Issues
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -1661,12 +1339,12 @@ export function DailyLogsView({
               </div>
             </section>
 
-            {/* 8. Visitors (Table Format) */}
+            {/* 7. Visitors (Table Format) */}
             <section className="space-y-2 pt-2 border-t border-slate-100">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                   <UserCheck className="w-3.5 h-3.5 text-sky-600" />
-                  8. Visitors
+                  7. Visitors
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -1812,22 +1490,6 @@ export function DailyLogsView({
               </div>
             </section>
 
-            <DailyLogSafetySection
-              safetyOfficer={safetyOfficer}
-              onSafetyOfficerChange={(name) => {
-                setSafetyOfficerTouched(true);
-                setSafetyOfficer(name);
-              }}
-              safetyLogs={safetyLogs}
-              onAddRow={addSafetyRow}
-              onMobileAdd={() => openAddModal('safety')}
-              onOpenModal={(item, idx) =>
-                setModalTarget({ kind: 'safety', index: idx, item: { ...item } })
-              }
-              onRemoveRow={removeSafetyRow}
-              onUpdateRow={updateSafetyRow}
-            />
-
             <DailyLogDsrSection
               dsrData={dsrData}
               onChange={setDsrData}
@@ -1874,15 +1536,14 @@ export function DailyLogsView({
             </button>
           </div>
         </form>
-
+      ) : (
         <DailyLogsHistoryFeed
           project={project}
           sortedDailyLogs={sortedDailyLogs}
-          mobilePane={mobilePane}
           onLoadLogForEdit={handleLoadLogForEdit}
           onBatchPrint={() => setBatchPrintOpen(true)}
         />
-      </div>
+      )}
 
       <DailyLogRowEditorModal
         target={modalTarget}

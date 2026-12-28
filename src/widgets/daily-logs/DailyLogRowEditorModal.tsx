@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ImagePlus, Trash2, X } from 'lucide-react';
+import { ActivityLocationSelect } from '@/shared/ui/ActivityLocationSelect';
 import { computeDailyLogMaterialRemaining } from '@/entities/project/calculations';
 import type {
   DailyLogActivityItem,
@@ -380,57 +381,24 @@ export function DailyLogRowEditorModal({
                   <span className="text-xs font-bold uppercase tracking-wide text-slate-600">
                     Location
                   </span>
-                  <select
+                  <ActivityLocationSelect
+                    emptyLabel="Site"
+                    ariaLabel="Activity location"
                     value={draft.item.foundationId ?? ''}
-                    onChange={(e) =>
+                    foundations={foundations}
+                    isVerticalMast={isVerticalMast}
+                    isLidarProject={isLidarProject}
+                    lidarLocations={lidarLocations}
+                    verticalMastSections={verticalMastSections}
+                    verticalMastGuyLayers={verticalMastGuyLayers}
+                    onChange={(nextLoc) =>
                       setDraft({
                         ...draft,
-                        item: { ...draft.item, foundationId: e.target.value },
+                        item: { ...draft.item, foundationId: nextLoc },
                       })
                     }
                     className="w-full h-11 rounded-xl border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800"
-                  >
-                    <option value="">Site</option>
-                    {isLidarProject ? (
-                      <optgroup label="PV LiDAR Station">
-                        {lidarLocations.map((loc) => (
-                          <option key={loc.id} value={loc.id}>
-                            {loc.id}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ) : isVerticalMast ? (
-                      <>
-                        <optgroup label="Guy Layers">
-                          {verticalMastGuyLayers.map((g) => (
-                            <option key={g.id} value={g.id}>
-                              {g.id} (+{g.elevationM}m)
-                            </option>
-                          ))}
-                        </optgroup>
-                        <optgroup label="Tower Sections">
-                          {verticalMastSections.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.id} ({s.elevationFromM}–{s.elevationToM}m)
-                            </option>
-                          ))}
-                        </optgroup>
-                        <optgroup label="Ground Anchors">
-                          {foundations.map((f) => (
-                            <option key={f.id} value={f.id}>
-                              {f.id}
-                            </option>
-                          ))}
-                        </optgroup>
-                      </>
-                    ) : (
-                      foundations.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.id}
-                        </option>
-                      ))
-                    )}
-                  </select>
+                  />
                 </label>
 
                 <label className="block space-y-1">
