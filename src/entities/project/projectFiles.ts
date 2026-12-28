@@ -40,6 +40,13 @@ export const PROJECT_FILE_CATEGORY_META: Record<
     description: 'Clearances, permits, notices, transmittals & correspondence',
     badgeClass: 'border-indigo-300 bg-indigo-50 text-indigo-900',
   },
+  site_images: {
+    label: 'Site Images',
+    shortLabel: 'Site Images',
+    driveFolderName: 'Site Images',
+    description: 'Geotagged site progress, excavation, rebar & field documentation photos',
+    badgeClass: 'border-teal-300 bg-teal-50 text-teal-900',
+  },
   other: {
     label: 'Other Files',
     shortLabel: 'Other',
@@ -49,12 +56,17 @@ export const PROJECT_FILE_CATEGORY_META: Record<
   },
 };
 
-export const PROJECT_FILE_CATEGORY_ORDER: readonly ProjectFileCategory[] = [
+export const DOCUMENT_FILE_CATEGORY_ORDER: readonly ProjectFileCategory[] = [
   'plans',
   'reports',
   'references',
   'permits',
   'other',
+];
+
+export const PROJECT_FILE_CATEGORY_ORDER: readonly ProjectFileCategory[] = [
+  ...DOCUMENT_FILE_CATEGORY_ORDER,
+  'site_images',
 ];
 
 export interface ParsedGoogleDriveUrl {
@@ -190,4 +202,74 @@ export function resolveInAppPreviewKind(
 
 export function getAdminDriveFileContentUrl(driveFileId: string): string {
   return `/api/admin/files/content/${encodeURIComponent(driveFileId)}`;
+}
+
+export function resolveProjectFileStreamUrl(
+  file: Pick<ProjectFileItem, 'driveFileId'>,
+  authRole?: string | null,
+  activeProjectId?: string | null
+): string | undefined {
+  if (!file.driveFileId) return undefined;
+  if (authRole === 'staff' && activeProjectId) {
+    return `/api/admin/staff/projects/${encodeURIComponent(activeProjectId)}/files/content/${encodeURIComponent(file.driveFileId)}`;
+  }
+  return getAdminDriveFileContentUrl(file.driveFileId);
+}
+
+function formatLocalIsoDate(date: Date): string {
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+/**
+ * Extracts a YYYY-MM-DD date from a browser File's `lastModified` timestamp,
+ * falling back to `fallbackDate` (or today's local ISO date).
+ */
+export function inferFileTakenDateIso(file: Pick<File, 'lastModified'>, fallbackDate?: string): string {
+  if (Number.isFinite(file.lastModified) && file.lastModified > 0) {
+    const parsed = new Date(file.lastModified);
+    if (!Number.isNaN(parsed.getTime()) && parsed.getFullYear() >= 2000) {
+      return formatLocalIsoDate(parsed);
+    }
+  }
+  const cleanFallback = fallbackDate?.trim().slice(0, 10);
+  if (cleanFallback && /^\d{4}-\d{2}-\d{2}$/.test(cleanFallback)) {
+    return cleanFallback;
+  }
+  return formatLocalIsoDate(new Date());
+}
+
+export function getProjectFileTakenDate(file: Pick<ProjectFileItem, 'takenAt' | 'uploadedAt'>): string {
+  const taken = file.takenAt?.trim().slice(0, 10);
+  if (taken) return taken;
+  const uploaded = file.uploadedAt?.trim().slice(0, 10);
+  return uploaded || 'Unknown Date';
+}
+
+export function groupProjectFilesByTakenDate(
+  files: ProjectFileItem[]
+): Array<{ date: string; files: ProjectFileItem[] }> {
+  const groups = new Map<string, ProjectFileItem[]>();
+  for (const item of files) {
+    const dateKey = getProjectFileTakenDate(item);
+    const list = groups.get(dateKey);
+    if (list) {
+      list.push(item);
+    } else {
+      groups.set(dateKey, [item]);
+    }
+  }
+
+  return Array.from(groups.entries())
+    .sort(([a], [b]) => {
+      if (a === 'Unknown Date') return 1;
+      if (b === 'Unknown Date') return -1;
+      return b.localeCompare(a);
+    })
+    .map(([date, groupedFiles]) => ({
+      date,
+      files: groupedFiles,
+    }));
 }

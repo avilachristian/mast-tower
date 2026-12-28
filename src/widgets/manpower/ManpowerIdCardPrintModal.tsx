@@ -411,7 +411,7 @@ export function ManpowerIdCardPrintModal({
                 </label>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-3">
                 <label className="inline-flex items-center gap-1.5 px-2.5 py-1 border border-stone-300 bg-white hover:border-neutral-950 text-[11px] font-semibold cursor-pointer">
                   <Upload className="w-3 h-3" />
                   <span>{uploadingLogo ? 'Uploading...' : 'Upload Custom Card Logo'}</span>
@@ -432,6 +432,16 @@ export function ManpowerIdCardPrintModal({
                     }
                   />
                   <span>Show Site</span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 text-[11px] text-neutral-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={savedConfig.roundedCorners !== false}
+                    onChange={(e) =>
+                      patchConfig({ roundedCorners: e.target.checked })
+                    }
+                  />
+                  <span>Rounded Corners</span>
                 </label>
               </div>
             </div>

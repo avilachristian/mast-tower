@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  Calendar,
+  Camera,
   Cloud,
   ExternalLink,
   Eye,
@@ -8,7 +10,9 @@ import {
   FileText,
   FolderOpen,
   Image as ImageIcon,
+  LayoutGrid,
   Link2,
+  List as ListIcon,
   Loader2,
   Pencil,
   Search,
@@ -17,11 +21,16 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DOCUMENT_FILE_CATEGORY_ORDER,
   formatFileSizeBytes,
+  groupProjectFilesByTakenDate,
+  inferFileTakenDateIso,
   MAX_GOOGLE_DRIVE_UPLOAD_BYTES,
   parseGoogleDriveUrl,
   PROJECT_FILE_CATEGORY_META,
   PROJECT_FILE_CATEGORY_ORDER,
+  resolveInAppPreviewKind,
+  resolveProjectFileStreamUrl,
 } from '@/entities/project/projectFiles';
 import type { ProjectFileCategory, ProjectFileItem } from '@/entities/project/types';
 import { apiClient, ApiError, type GoogleDriveStatusDto } from '@/shared/api/client';
@@ -29,20 +38,182 @@ import { useAuthStore } from '@/shared/state/authStore';
 import { useFeedbackStore } from '@/shared/state/feedbackStore';
 import { useProjectStore } from '@/shared/state/projectStore';
 import { useUiStore } from '@/shared/state/uiStore';
+import { CameraCaptureModal } from '@/shared/ui/CameraCaptureModal';
 import { FilePreviewModal } from './FilePreviewModal';
 
-function FileIconForMime({ item }: { item: ProjectFileItem }) {
+function formatReadableTakenDate(isoDate: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate;
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  if (Number.isNaN(dt.getTime())) return isoDate;
+  return dt.toLocaleDateString(undefined, {
+    weekday: 'short',
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+function isImageItem(item: ProjectFileItem): boolean {
+  const mime = (item.mimeType ?? '').toLowerCase();
+  if (mime.startsWith('image/')) return true;
+  if (resolveInAppPreviewKind(item) === 'image') return true;
+  return /\.(png|jpe?g|webp|gif|bmp|heic)$/i.test(item.name);
+}
+
+function FileIconForMime({
+  item,
+  sizeClass = 'w-4 h-4',
+}: {
+  item: ProjectFileItem;
+  sizeClass?: string;
+}) {
   if (item.driveFolderId && !item.driveFileId) {
-    return <FolderOpen className="w-4 h-4 text-amber-700 shrink-0" />;
+    return <FolderOpen className={`${sizeClass} text-amber-700 shrink-0`} />;
   }
   const mime = (item.mimeType ?? '').toLowerCase();
-  if (mime.startsWith('image/')) {
-    return <ImageIcon className="w-4 h-4 text-sky-700 shrink-0" />;
+  if (isImageItem(item)) {
+    return <ImageIcon className={`${sizeClass} text-teal-700 shrink-0`} />;
   }
   if (mime === 'application/pdf') {
-    return <FileText className="w-4 h-4 text-rose-700 shrink-0" />;
+    return <FileText className={`${sizeClass} text-rose-700 shrink-0`} />;
   }
-  return <FileIcon className="w-4 h-4 text-neutral-700 shrink-0" />;
+  return <FileIcon className={`${sizeClass} text-neutral-700 shrink-0`} />;
+}
+
+function ProjectFileCard({
+  item,
+  authRole,
+  activeProjectId,
+  showCategoryBadge = true,
+  onPreview,
+  onEdit,
+  onDelete,
+}: {
+  item: ProjectFileItem;
+  authRole?: string | null;
+  activeProjectId?: string | null;
+  showCategoryBadge?: boolean;
+  onPreview: (item: ProjectFileItem) => void;
+  onEdit: (item: ProjectFileItem) => void;
+  onDelete: (item: ProjectFileItem) => void;
+}) {
+  const [thumbFailed, setThumbFailed] = useState(false);
+  const catMeta =
+    PROJECT_FILE_CATEGORY_META[item.category] ?? PROJECT_FILE_CATEGORY_META.other;
+  const sizeLabel = formatFileSizeBytes(item.sizeBytes);
+  const streamUrl = isImageItem(item)
+    ? resolveProjectFileStreamUrl(item, authRole, activeProjectId)
+    : undefined;
+  const showThumb = Boolean(streamUrl) && !thumbFailed;
+
+  return (
+    <div className="group border border-stone-300 bg-white flex flex-col overflow-hidden hover:border-neutral-950 transition">
+      {/* Thumbnail / Type Preview Area */}
+      <button
+        type="button"
+        onClick={() => onPreview(item)}
+        className="relative aspect-[4/3] w-full bg-[#F2F0EA] border-b border-stone-200 overflow-hidden flex items-center justify-center cursor-pointer text-left"
+      >
+        {showThumb ? (
+          <img
+            src={streamUrl}
+            alt={item.name}
+            loading="lazy"
+            onError={() => setThumbFailed(true)}
+            className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+          />
+        ) : (
+          <div className="flex flex-col items-center justify-center gap-1.5 p-4 text-center">
+            <FileIconForMime item={item} sizeClass="w-8 h-8" />
+            <span className="text-[10px] font-mono uppercase tracking-wider text-neutral-500">
+              {item.driveFolderId && !item.driveFileId
+                ? 'Drive Folder'
+                : item.mimeType?.split('/').pop()?.toUpperCase() || 'File'}
+            </span>
+          </div>
+        )}
+
+        {showCategoryBadge && (
+          <span
+            className={`absolute top-2 left-2 px-1.5 py-0.5 border text-[9.5px] font-mono font-bold uppercase shadow-2xs ${catMeta.badgeClass}`}
+          >
+            {catMeta.shortLabel}
+          </span>
+        )}
+        {sizeLabel && (
+          <span className="absolute bottom-2 right-2 px-1.5 py-0.5 bg-neutral-950/75 text-white text-[9.5px] font-mono tabular-nums">
+            {sizeLabel}
+          </span>
+        )}
+      </button>
+
+      {/* Card Body */}
+      <div className="p-3 flex-1 flex flex-col justify-between gap-2 min-w-0">
+        <div className="min-w-0">
+          <button
+            type="button"
+            onClick={() => onPreview(item)}
+            title={item.name}
+            className="text-xs font-bold text-neutral-950 hover:underline text-left line-clamp-2 break-words cursor-pointer w-full"
+          >
+            {item.name}
+          </button>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-[10px] font-mono text-neutral-500">
+            <span>{item.takenAt ? `Taken ${item.takenAt}` : item.uploadedAt}</span>
+            {item.uploadedBy && (
+              <span className="truncate max-w-[130px]">{item.uploadedBy}</span>
+            )}
+          </div>
+          {item.notes && (
+            <p className="text-[11px] text-neutral-600 mt-1.5 line-clamp-2 bg-[#F7F6F2] border border-stone-200 px-2 py-1">
+              {item.notes}
+            </p>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between gap-1.5 pt-2 border-t border-stone-100">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => onPreview(item)}
+              className="inline-flex items-center gap-1 px-2 py-1 bg-neutral-950 hover:bg-neutral-800 text-white text-[10.5px] font-mono uppercase cursor-pointer"
+            >
+              <Eye className="w-3 h-3" />
+              <span>Open</span>
+            </button>
+            <a
+              href={item.webViewLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 px-2 py-1 border border-stone-300 bg-white hover:border-neutral-950 text-neutral-800 text-[10.5px] font-semibold"
+            >
+              <ExternalLink className="w-3 h-3" />
+              <span>Drive</span>
+            </a>
+          </div>
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => onEdit(item)}
+              aria-label={`Edit ${item.name}`}
+              className="p-1.5 text-neutral-500 hover:text-neutral-950 hover:bg-stone-100 cursor-pointer"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onDelete(item)}
+              aria-label={`Remove ${item.name}`}
+              className="p-1.5 text-neutral-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function ProjectFilesView() {
@@ -59,26 +230,41 @@ export function ProjectFilesView() {
   const requestConfirm = useFeedbackStore((s) => s.requestConfirm);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const siteImageInputRef = useRef<HTMLInputElement>(null);
 
   const [driveStatus, setDriveStatus] = useState<GoogleDriveStatusDto | null>(null);
   const [statusLoading, setStatusLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
-  const [uploadCategory, setUploadCategory] = useState<ProjectFileCategory>('plans');
 
+  const [activeSection, setActiveSection] = useState<'documents' | 'site_images'>('documents');
+  const [viewMode, setViewMode] = useState<'list' | 'card'>('list');
+
+  const [uploadCategory, setUploadCategory] = useState<ProjectFileCategory>('plans');
   const [categoryFilter, setCategoryFilter] = useState<'all' | ProjectFileCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Site images upload state
+  const todayIso = useMemo(
+    () => inferFileTakenDateIso({ lastModified: Date.now() }),
+    []
+  );
+  const [siteImageDateTaken, setSiteImageDateTaken] = useState<string>(todayIso);
+  const [usePhotoFileDate, setUsePhotoFileDate] = useState<boolean>(true);
+  const [cameraModalOpen, setCameraModalOpen] = useState(false);
 
   // Link modal state
   const [linkModalOpen, setLinkModalOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
   const [linkName, setLinkName] = useState('');
   const [linkCategory, setLinkCategory] = useState<ProjectFileCategory>('plans');
+  const [linkTakenAt, setLinkTakenAt] = useState<string>(todayIso);
   const [linkNotes, setLinkNotes] = useState('');
 
   // Edit metadata modal state
   const [editingFile, setEditingFile] = useState<ProjectFileItem | null>(null);
   const [editName, setEditName] = useState('');
   const [editCategory, setEditCategory] = useState<ProjectFileCategory>('plans');
+  const [editTakenAt, setEditTakenAt] = useState<string>('');
   const [editNotes, setEditNotes] = useState('');
 
   // Preview modal state
@@ -112,12 +298,23 @@ export function ProjectFilesView() {
     };
   }, [isSuperAdmin]);
 
+  const documentFiles = useMemo(
+    () => files.filter((f) => f.category !== 'site_images'),
+    [files]
+  );
+
+  const siteImageFiles = useMemo(
+    () => files.filter((f) => f.category === 'site_images'),
+    [files]
+  );
+
   const categoryCounts = useMemo(() => {
     const counts: Record<ProjectFileCategory, number> = {
       plans: 0,
       reports: 0,
       references: 0,
       permits: 0,
+      site_images: 0,
       other: 0,
     };
     for (const f of files) {
@@ -126,41 +323,68 @@ export function ProjectFilesView() {
     return counts;
   }, [files]);
 
-  const filteredFiles = useMemo(() => {
+  const matchesSearch = (f: ProjectFileItem, q: string): boolean => {
+    if (!q) return true;
+    return (
+      f.name.toLowerCase().includes(q) ||
+      PROJECT_FILE_CATEGORY_META[f.category].label.toLowerCase().includes(q) ||
+      (f.mimeType ?? '').toLowerCase().includes(q) ||
+      (f.takenAt ?? '').toLowerCase().includes(q) ||
+      (f.notes ?? '').toLowerCase().includes(q) ||
+      (f.uploadedBy ?? '').toLowerCase().includes(q)
+    );
+  };
+
+  const filteredDocumentFiles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return files.filter((f) => {
+    return documentFiles.filter((f) => {
       if (categoryFilter !== 'all' && f.category !== categoryFilter) {
         return false;
       }
-      if (!q) return true;
-      return (
-        f.name.toLowerCase().includes(q) ||
-        PROJECT_FILE_CATEGORY_META[f.category].label.toLowerCase().includes(q) ||
-        (f.mimeType ?? '').toLowerCase().includes(q) ||
-        (f.notes ?? '').toLowerCase().includes(q) ||
-        (f.uploadedBy ?? '').toLowerCase().includes(q)
-      );
+      return matchesSearch(f, q);
     });
-  }, [files, categoryFilter, searchQuery]);
+  }, [documentFiles, categoryFilter, searchQuery]);
+
+  const groupedSiteImages = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const matching = siteImageFiles.filter((f) => matchesSearch(f, q));
+    return groupProjectFilesByTakenDate(matching);
+  }, [siteImageFiles, searchQuery]);
 
   const maxUploadBytes = driveStatus?.maxUploadBytes ?? MAX_GOOGLE_DRIVE_UPLOAD_BYTES;
   const isDriveConnected = !isSuperAdmin || Boolean(driveStatus?.connected);
 
-  const handleOpenUploadPicker = () => {
+  const switchSection = (next: 'documents' | 'site_images') => {
+    setActiveSection(next);
+    if (next === 'site_images') {
+      setViewMode('card');
+      setUploadCategory('site_images');
+    } else {
+      setViewMode('list');
+      if (uploadCategory === 'site_images') {
+        setUploadCategory('plans');
+      }
+    }
+  };
+
+  const ensureDriveReadyForUpload = (): boolean => {
     if (isSuperAdmin && !driveStatus?.connected) {
       pushToast({
         tone: 'info',
         message:
           'Connect Google Drive in Settings -> Sync & Storage to upload directly, or use Paste Drive Link.',
       });
-      return;
+      return false;
     }
-    fileInputRef.current?.click();
+    return true;
   };
 
-  const handleFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const selected = Array.from(e.target.files ?? []);
-    e.target.value = '';
+  const uploadBatchToDrive = async (
+    selected: File[],
+    targetCategory: ProjectFileCategory,
+    explicitTakenAt?: string,
+    preferFileLastModified?: boolean
+  ) => {
     if (selected.length === 0) return;
 
     setUploading(true);
@@ -183,18 +407,28 @@ export function ProjectFilesView() {
               ? await apiClient.uploadScopedProjectFileToDrive({
                   projectId: activeProjectId,
                   file,
-                  category: uploadCategory,
+                  category: targetCategory,
                 })
               : await apiClient.uploadProjectFileToDrive({
                   file,
                   projectName: projectDisplayName,
                   projectFolderId: currentFolderId,
-                  category: uploadCategory,
+                  category: targetCategory,
                 });
           if (res.projectFolderId) {
             currentFolderId = res.projectFolderId;
           }
-          addProjectFile(res.file, res.projectFolderId);
+          const resolvedTakenAt =
+            targetCategory === 'site_images'
+              ? preferFileLastModified
+                ? inferFileTakenDateIso(file, explicitTakenAt || todayIso)
+                : explicitTakenAt || todayIso
+              : undefined;
+
+          addProjectFile(
+            resolvedTakenAt ? { ...res.file, takenAt: resolvedTakenAt } : res.file,
+            res.projectFolderId
+          );
           uploadedCount += 1;
         } catch (err) {
           const msg =
@@ -207,12 +441,48 @@ export function ProjectFilesView() {
       if (uploadedCount > 0) {
         pushToast({
           tone: 'success',
-          message: `Uploaded ${uploadedCount} ${uploadedCount === 1 ? 'file' : 'files'} to Google Drive (${PROJECT_FILE_CATEGORY_META[uploadCategory].label}).`,
+          message: `Uploaded ${uploadedCount} ${uploadedCount === 1 ? 'file' : 'files'} to Google Drive (${PROJECT_FILE_CATEGORY_META[targetCategory].label}).`,
         });
       }
     } finally {
       setUploading(false);
     }
+  };
+
+  const handleOpenUploadPicker = () => {
+    if (!ensureDriveReadyForUpload()) return;
+    fileInputRef.current?.click();
+  };
+
+  const handleOpenSiteImagePicker = () => {
+    if (!ensureDriveReadyForUpload()) return;
+    siteImageInputRef.current?.click();
+  };
+
+  const handleFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    await uploadBatchToDrive(
+      selected,
+      uploadCategory,
+      siteImageDateTaken,
+      usePhotoFileDate
+    );
+  };
+
+  const handleSiteImagesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = Array.from(e.target.files ?? []);
+    e.target.value = '';
+    await uploadBatchToDrive(
+      selected,
+      'site_images',
+      siteImageDateTaken,
+      usePhotoFileDate
+    );
+  };
+
+  const handleCameraSiteCapture = async (file: File) => {
+    await uploadBatchToDrive([file], 'site_images', siteImageDateTaken, false);
   };
 
   const parsedLinkPreview = useMemo(() => parseGoogleDriveUrl(linkUrl), [linkUrl]);
@@ -240,6 +510,9 @@ export function ProjectFilesView() {
         : { driveFileId: parsed.id }),
       webViewLink: parsed.webViewLink,
       ...(parsed.previewUrl ? { previewUrl: parsed.previewUrl } : {}),
+      ...(linkCategory === 'site_images' && linkTakenAt
+        ? { takenAt: linkTakenAt }
+        : {}),
       notes: linkNotes.trim() || undefined,
     });
 
@@ -254,6 +527,7 @@ export function ProjectFilesView() {
     setEditingFile(item);
     setEditName(item.name);
     setEditCategory(item.category);
+    setEditTakenAt(item.takenAt ?? (item.category === 'site_images' ? item.uploadedAt : ''));
     setEditNotes(item.notes ?? '');
   };
 
@@ -263,6 +537,7 @@ export function ProjectFilesView() {
     updateProjectFile(editingFile.id, {
       name: editName.trim(),
       category: editCategory,
+      takenAt: editTakenAt.trim() || undefined,
       notes: editNotes.trim() || undefined,
     });
     setEditingFile(null);
@@ -306,6 +581,212 @@ export function ProjectFilesView() {
     deleteProjectFile(item.id);
   };
 
+  const renderListRows = (items: ProjectFileItem[], isSiteImageList = false) => (
+    <>
+      {/* Mobile Cards */}
+      <div className="md:hidden space-y-2.5">
+        {items.map((item) => {
+          const catMeta =
+            PROJECT_FILE_CATEGORY_META[item.category] ??
+            PROJECT_FILE_CATEGORY_META.other;
+          const sizeLabel = formatFileSizeBytes(item.sizeBytes);
+          return (
+            <div
+              key={item.id}
+              className="border border-stone-300 bg-white p-3.5 space-y-2.5"
+            >
+              <div className="flex items-start gap-2 min-w-0">
+                <div className="mt-0.5">
+                  <FileIconForMime item={item} />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-neutral-950 break-words">
+                    {item.name}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                    <span
+                      className={`px-1.5 py-0.2 border text-[10px] font-mono font-bold uppercase ${catMeta.badgeClass}`}
+                    >
+                      {catMeta.shortLabel}
+                    </span>
+                    {sizeLabel && (
+                      <span className="text-[10px] font-mono text-neutral-600 tabular-nums">
+                        {sizeLabel}
+                      </span>
+                    )}
+                    <span className="text-[10px] font-mono text-neutral-500">
+                      {isSiteImageList && item.takenAt
+                        ? `Taken ${item.takenAt}`
+                        : item.uploadedAt}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {item.notes && (
+                <p className="text-[11px] text-neutral-600 bg-[#F7F6F2] border border-stone-200 px-2.5 py-1.5">
+                  {item.notes}
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-stone-100">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewFile(item)}
+                    className="inline-flex items-center gap-1 min-h-9 px-2.5 bg-neutral-950 text-white text-[11px] font-mono uppercase cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Open in App</span>
+                  </button>
+                  <a
+                    href={item.webViewLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 min-h-9 px-2.5 border border-stone-300 bg-white text-neutral-800 text-[11px] font-semibold"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Drive</span>
+                  </a>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEdit(item)}
+                    aria-label={`Edit ${item.name}`}
+                    className="h-9 w-9 inline-flex items-center justify-center border border-stone-300 text-neutral-600 cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteFile(item)}
+                    aria-label={`Remove ${item.name}`}
+                    className="h-9 w-9 inline-flex items-center justify-center border border-rose-200 text-rose-600 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Desktop Table */}
+      <div className="hidden md:block border border-stone-300 bg-white overflow-x-auto">
+        <table className="w-full text-left text-xs border-collapse">
+          <thead className="bg-[#F2F0EA] border-b border-stone-300 text-[10.5px] font-mono uppercase tracking-wider text-neutral-600">
+            <tr>
+              <th className="px-3 py-2.5 font-bold">File / Resource</th>
+              <th className="px-2.5 py-2.5 font-bold w-40">Category</th>
+              <th className="px-2.5 py-2.5 font-bold w-24 text-right">Size</th>
+              <th className="px-2.5 py-2.5 font-bold w-32">
+                {isSiteImageList ? 'Date Taken' : 'Uploaded'}
+              </th>
+              <th className="px-3 py-2.5 font-bold text-right w-56">View &amp; Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-stone-200">
+            {items.map((item) => {
+              const catMeta =
+                PROJECT_FILE_CATEGORY_META[item.category] ??
+                PROJECT_FILE_CATEGORY_META.other;
+              const sizeLabel = formatFileSizeBytes(item.sizeBytes);
+              return (
+                <tr key={item.id} className="hover:bg-[#F7F6F2]/70 align-middle">
+                  <td className="px-3 py-2.5">
+                    <div className="flex items-start gap-2.5">
+                      <div className="mt-0.5">
+                        <FileIconForMime item={item} />
+                      </div>
+                      <div className="min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewFile(item)}
+                          className="font-bold text-neutral-950 hover:underline text-left cursor-pointer"
+                        >
+                          {item.name}
+                        </button>
+                        {item.notes && (
+                          <div className="text-[11px] text-neutral-500 mt-0.5">
+                            {item.notes}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-2.5 py-2.5 whitespace-nowrap">
+                    <span
+                      className={`inline-block px-2 py-0.5 border text-[10px] font-mono font-bold uppercase ${catMeta.badgeClass}`}
+                    >
+                      {catMeta.label}
+                    </span>
+                  </td>
+                  <td className="px-2.5 py-2.5 text-right font-mono text-[11px] text-neutral-700 whitespace-nowrap tabular-nums">
+                    {sizeLabel ||
+                      (item.driveFolderId && !item.driveFileId ? 'Folder' : 'Linked')}
+                  </td>
+                  <td className="px-2.5 py-2.5 text-[11px] text-neutral-600 whitespace-nowrap">
+                    <div className="font-mono tabular-nums">
+                      {isSiteImageList && item.takenAt
+                        ? item.takenAt
+                        : item.uploadedAt}
+                    </div>
+                    {item.uploadedBy && (
+                      <div className="text-[10px] text-neutral-500 truncate max-w-[120px]">
+                        {item.uploadedBy}
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewFile(item)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-neutral-950 hover:bg-neutral-800 text-white text-[11px] font-mono uppercase cursor-pointer"
+                      >
+                        <Eye className="w-3 h-3" />
+                        <span>Open</span>
+                      </button>
+                      <a
+                        href={item.webViewLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Open directly in Google Drive"
+                        className="inline-flex items-center gap-1 px-2 py-1 border border-stone-300 bg-white hover:border-neutral-950 text-neutral-800 text-[11px] font-semibold"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>Drive</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEdit(item)}
+                        aria-label={`Edit ${item.name}`}
+                        className="p-1.5 text-neutral-500 hover:text-neutral-950 hover:bg-stone-100 cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteFile(item)}
+                        aria-label={`Remove ${item.name}`}
+                        className="p-1.5 text-neutral-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+
   return (
     <div className="max-w-6xl mx-auto p-3 sm:p-5 space-y-4">
       <input
@@ -313,6 +794,14 @@ export function ProjectFilesView() {
         type="file"
         multiple
         onChange={handleFilesSelected}
+        className="hidden"
+      />
+      <input
+        ref={siteImageInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        onChange={handleSiteImagesSelected}
         className="hidden"
       />
 
@@ -350,7 +839,7 @@ export function ProjectFilesView() {
               Project Files — {projectDisplayName}
             </h2>
             <p className="text-xs text-neutral-600 mt-0.5">
-              Store plans, drawings, reports, references &amp; permits in Google Drive. Open previews in-app or jump straight to Drive.
+              Store plans, drawings, reports, permits &amp; date-grouped site progress photos in Google Drive. Preview in-app or jump straight to Drive.
             </p>
           </div>
 
@@ -371,8 +860,13 @@ export function ProjectFilesView() {
               type="button"
               onClick={() => {
                 setLinkCategory(
-                  categoryFilter === 'all' ? 'plans' : categoryFilter
+                  activeSection === 'site_images'
+                    ? 'site_images'
+                    : categoryFilter === 'all'
+                      ? 'plans'
+                      : categoryFilter
                 );
+                setLinkTakenAt(siteImageDateTaken);
                 setLinkModalOpen(true);
               }}
               className="inline-flex items-center gap-1.5 min-h-9 px-3 py-1.5 border border-stone-300 bg-white hover:border-neutral-950 text-xs font-semibold text-neutral-800 cursor-pointer"
@@ -413,6 +907,87 @@ export function ProjectFilesView() {
           </div>
         </div>
 
+        {/* Section Tabs + View Switcher Row */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-200">
+          <div className="inline-flex border border-stone-300 bg-[#F2F0EA] p-0.5">
+            <button
+              type="button"
+              onClick={() => switchSection('documents')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono uppercase cursor-pointer transition ${
+                activeSection === 'documents'
+                  ? 'bg-neutral-950 text-white font-bold'
+                  : 'text-neutral-700 hover:text-neutral-950'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>Project Documents</span>
+              <span
+                className={`px-1.5 py-0.2 text-[10px] tabular-nums ${
+                  activeSection === 'documents'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-white text-neutral-700'
+                }`}
+              >
+                {documentFiles.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => switchSection('site_images')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-mono uppercase cursor-pointer transition ${
+                activeSection === 'site_images'
+                  ? 'bg-neutral-950 text-white font-bold'
+                  : 'text-neutral-700 hover:text-neutral-950'
+              }`}
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span>Site Images</span>
+              <span
+                className={`px-1.5 py-0.2 text-[10px] tabular-nums ${
+                  activeSection === 'site_images'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-white text-neutral-700'
+                }`}
+              >
+                {siteImageFiles.length}
+              </span>
+            </button>
+          </div>
+
+          <div
+            role="group"
+            aria-label="Files view mode"
+            className="inline-flex border border-stone-300 bg-[#F2F0EA] p-0.5"
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode('card')}
+              aria-pressed={viewMode === 'card'}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-mono uppercase cursor-pointer transition ${
+                viewMode === 'card'
+                  ? 'bg-neutral-950 text-white font-bold'
+                  : 'text-neutral-700 hover:text-neutral-950'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Card View</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              aria-pressed={viewMode === 'list'}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-mono uppercase cursor-pointer transition ${
+                viewMode === 'list'
+                  ? 'bg-neutral-950 text-white font-bold'
+                  : 'text-neutral-700 hover:text-neutral-950'
+              }`}
+            >
+              <ListIcon className="w-3.5 h-3.5" />
+              <span>List View</span>
+            </button>
+          </div>
+        </div>
+
         {!statusLoading && !isDriveConnected && (
           <div className="border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
             <span>
@@ -432,282 +1007,227 @@ export function ProjectFilesView() {
         )}
       </div>
 
-      {/* Category Filter Strip + Search */}
-      <div className="border border-stone-300 bg-[#F2F0EA] p-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-        <div className="flex flex-nowrap overflow-x-auto pb-1 lg:pb-0 gap-1">
-          <button
-            type="button"
-            onClick={() => setCategoryFilter('all')}
-            className={`shrink-0 inline-flex items-center gap-1.5 min-h-8 px-2.5 text-xs font-mono uppercase cursor-pointer transition ${
-              categoryFilter === 'all'
-                ? 'bg-neutral-950 text-white font-bold'
-                : 'border border-stone-300 bg-white text-neutral-700 hover:border-neutral-950'
-            }`}
-          >
-            <span>All</span>
-            <span
-              className={`px-1.5 py-0.2 text-[10px] tabular-nums ${
-                categoryFilter === 'all'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-stone-100 text-neutral-700'
-              }`}
-            >
-              {files.length}
-            </span>
-          </button>
-
-          {PROJECT_FILE_CATEGORY_ORDER.map((cat) => {
-            const active = categoryFilter === cat;
-            return (
+      {/* Site Images Quick Capture & Date Taken Upload Strip */}
+      {activeSection === 'site_images' ? (
+        <div className="border border-stone-300 bg-[#F2F0EA] p-3 space-y-2.5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <button
-                key={cat}
                 type="button"
-                onClick={() => setCategoryFilter(cat)}
-                className={`shrink-0 inline-flex items-center gap-1.5 min-h-8 px-2.5 text-xs font-mono uppercase cursor-pointer transition ${
-                  active
-                    ? 'bg-neutral-950 text-white font-bold'
-                    : 'border border-stone-300 bg-white text-neutral-700 hover:border-neutral-950'
-                }`}
+                disabled={uploading}
+                onClick={handleOpenSiteImagePicker}
+                className="inline-flex items-center gap-1.5 min-h-9 px-3 py-1.5 bg-neutral-950 hover:bg-neutral-800 text-white text-xs font-mono uppercase tracking-wider cursor-pointer disabled:opacity-60"
               >
-                <span>{PROJECT_FILE_CATEGORY_META[cat].shortLabel}</span>
-                <span
-                  className={`px-1.5 py-0.2 text-[10px] tabular-nums ${
-                    active
-                      ? 'bg-white/20 text-white'
-                      : 'bg-stone-100 text-neutral-700'
-                  }`}
-                >
-                  {categoryCounts[cat]}
-                </span>
+                {uploading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5" />
+                )}
+                <span>Upload Site Photos</span>
               </button>
-            );
-          })}
-        </div>
 
-        <div className="relative w-full lg:w-64 shrink-0">
-          <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter plans, reports, notes..."
-            className="w-full min-h-9 border border-stone-300 bg-white pl-8 pr-3 py-1.5 text-xs text-neutral-900 focus:border-neutral-950 focus:outline-none"
-          />
-        </div>
-      </div>
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={() => {
+                  if (!ensureDriveReadyForUpload()) return;
+                  setCameraModalOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 min-h-9 px-3 py-1.5 border border-teal-700 bg-teal-700 hover:bg-teal-800 text-white text-xs font-mono uppercase tracking-wider cursor-pointer disabled:opacity-60"
+              >
+                <Camera className="w-3.5 h-3.5" />
+                <span>Take Site Photo</span>
+              </button>
 
-      {/* Files List */}
-      {filteredFiles.length === 0 ? (
-        <div className="border border-dashed border-stone-300 bg-white p-8 text-center space-y-2.5">
-          <FolderOpen className="w-8 h-8 text-stone-300 mx-auto" />
-          <div className="text-sm font-bold text-neutral-800">
-            {files.length === 0
-              ? 'No project files stored yet'
-              : 'No files match the selected filter'}
+              <label className="inline-flex items-center gap-1.5 border border-stone-300 bg-white px-2.5 min-h-9 text-xs">
+                <Calendar className="w-3.5 h-3.5 text-neutral-500" />
+                <span className="text-[10.5px] font-mono uppercase text-neutral-600">
+                  Date Taken:
+                </span>
+                <input
+                  type="date"
+                  value={siteImageDateTaken}
+                  onChange={(e) => setSiteImageDateTaken(e.target.value)}
+                  className="text-xs font-mono text-neutral-900 focus:outline-none"
+                />
+              </label>
+
+              <label className="inline-flex items-center gap-1.5 text-[11px] text-neutral-700 cursor-pointer px-1">
+                <input
+                  type="checkbox"
+                  checked={usePhotoFileDate}
+                  onChange={(e) => setUsePhotoFileDate(e.target.checked)}
+                />
+                <span>Auto-read file date when uploading multiple</span>
+              </label>
+            </div>
+
+            <div className="relative w-full lg:w-64 shrink-0">
+              <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search site images or YYYY-MM-DD..."
+                className="w-full min-h-9 border border-stone-300 bg-white pl-8 pr-3 py-1.5 text-xs text-neutral-900 focus:border-neutral-950 focus:outline-none"
+              />
+            </div>
           </div>
-          <p className="text-xs text-neutral-500 max-w-md mx-auto">
-            {files.length === 0
-              ? `Upload PDF plans, reports, and references directly to Google Drive (up to ${formatFileSizeBytes(maxUploadBytes)} per file), or paste any existing Google Drive file or folder link.`
-              : 'Try switching category filters or clearing your search query.'}
-          </p>
         </div>
       ) : (
-        <>
-          {/* Mobile Cards */}
-          <div className="md:hidden space-y-2.5">
-            {filteredFiles.map((item) => {
-              const catMeta =
-                PROJECT_FILE_CATEGORY_META[item.category] ??
-                PROJECT_FILE_CATEGORY_META.other;
-              const sizeLabel = formatFileSizeBytes(item.sizeBytes);
+        /* Category Filter Strip + Search for Project Documents */
+        <div className="border border-stone-300 bg-[#F2F0EA] p-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          <div className="flex flex-nowrap overflow-x-auto pb-1 lg:pb-0 gap-1">
+            <button
+              type="button"
+              onClick={() => setCategoryFilter('all')}
+              className={`shrink-0 inline-flex items-center gap-1.5 min-h-8 px-2.5 text-xs font-mono uppercase cursor-pointer transition ${
+                categoryFilter === 'all'
+                  ? 'bg-neutral-950 text-white font-bold'
+                  : 'border border-stone-300 bg-white text-neutral-700 hover:border-neutral-950'
+              }`}
+            >
+              <span>All</span>
+              <span
+                className={`px-1.5 py-0.2 text-[10px] tabular-nums ${
+                  categoryFilter === 'all'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-stone-100 text-neutral-700'
+                }`}
+              >
+                {documentFiles.length}
+              </span>
+            </button>
+
+            {DOCUMENT_FILE_CATEGORY_ORDER.map((cat) => {
+              const active = categoryFilter === cat;
               return (
-                <div
-                  key={item.id}
-                  className="border border-stone-300 bg-white p-3.5 space-y-2.5"
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategoryFilter(cat)}
+                  className={`shrink-0 inline-flex items-center gap-1.5 min-h-8 px-2.5 text-xs font-mono uppercase cursor-pointer transition ${
+                    active
+                      ? 'bg-neutral-950 text-white font-bold'
+                      : 'border border-stone-300 bg-white text-neutral-700 hover:border-neutral-950'
+                  }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-start gap-2 min-w-0">
-                      <div className="mt-0.5">
-                        <FileIconForMime item={item} />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-neutral-950 break-words">
-                          {item.name}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                          <span
-                            className={`px-1.5 py-0.2 border text-[10px] font-mono font-bold uppercase ${catMeta.badgeClass}`}
-                          >
-                            {catMeta.shortLabel}
-                          </span>
-                          {sizeLabel && (
-                            <span className="text-[10px] font-mono text-neutral-600 tabular-nums">
-                              {sizeLabel}
-                            </span>
-                          )}
-                          <span className="text-[10px] font-mono text-neutral-500">
-                            {item.uploadedAt}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {item.notes && (
-                    <p className="text-[11px] text-neutral-600 bg-[#F7F6F2] border border-stone-200 px-2.5 py-1.5">
-                      {item.notes}
-                    </p>
-                  )}
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-stone-100">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setPreviewFile(item)}
-                        className="inline-flex items-center gap-1 min-h-9 px-2.5 bg-neutral-950 text-white text-[11px] font-mono uppercase cursor-pointer"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Open in App</span>
-                      </button>
-                      <a
-                        href={item.webViewLink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 min-h-9 px-2.5 border border-stone-300 bg-white text-neutral-800 text-[11px] font-semibold"
-                      >
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        <span>Drive</span>
-                      </a>
-                    </div>
-
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEdit(item)}
-                        aria-label={`Edit ${item.name}`}
-                        className="h-9 w-9 inline-flex items-center justify-center border border-stone-300 text-neutral-600 cursor-pointer"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteFile(item)}
-                        aria-label={`Remove ${item.name}`}
-                        className="h-9 w-9 inline-flex items-center justify-center border border-rose-200 text-rose-600 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
+                  <span>{PROJECT_FILE_CATEGORY_META[cat].shortLabel}</span>
+                  <span
+                    className={`px-1.5 py-0.2 text-[10px] tabular-nums ${
+                      active
+                        ? 'bg-white/20 text-white'
+                        : 'bg-stone-100 text-neutral-700'
+                    }`}
+                  >
+                    {categoryCounts[cat]}
+                  </span>
+                </button>
               );
             })}
           </div>
 
-          {/* Desktop Table */}
-          <div className="hidden md:block border border-stone-300 bg-white overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead className="bg-[#F2F0EA] border-b border-stone-300 text-[10.5px] font-mono uppercase tracking-wider text-neutral-600">
-                <tr>
-                  <th className="px-3 py-2.5 font-bold">File / Resource</th>
-                  <th className="px-2.5 py-2.5 font-bold w-40">Category</th>
-                  <th className="px-2.5 py-2.5 font-bold w-24 text-right">Size</th>
-                  <th className="px-2.5 py-2.5 font-bold w-32">Uploaded</th>
-                  <th className="px-3 py-2.5 font-bold text-right w-56">View &amp; Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-200">
-                {filteredFiles.map((item) => {
-                  const catMeta =
-                    PROJECT_FILE_CATEGORY_META[item.category] ??
-                    PROJECT_FILE_CATEGORY_META.other;
-                  const sizeLabel = formatFileSizeBytes(item.sizeBytes);
-                  return (
-                    <tr key={item.id} className="hover:bg-[#F7F6F2]/70 align-middle">
-                      <td className="px-3 py-2.5">
-                        <div className="flex items-start gap-2.5">
-                          <div className="mt-0.5">
-                            <FileIconForMime item={item} />
-                          </div>
-                          <div className="min-w-0">
-                            <button
-                              type="button"
-                              onClick={() => setPreviewFile(item)}
-                              className="font-bold text-neutral-950 hover:underline text-left cursor-pointer"
-                            >
-                              {item.name}
-                            </button>
-                            {item.notes && (
-                              <div className="text-[11px] text-neutral-500 mt-0.5">
-                                {item.notes}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-2.5 py-2.5 whitespace-nowrap">
-                        <span
-                          className={`inline-block px-2 py-0.5 border text-[10px] font-mono font-bold uppercase ${catMeta.badgeClass}`}
-                        >
-                          {catMeta.label}
-                        </span>
-                      </td>
-                      <td className="px-2.5 py-2.5 text-right font-mono text-[11px] text-neutral-700 whitespace-nowrap tabular-nums">
-                        {sizeLabel || (item.driveFolderId && !item.driveFileId ? 'Folder' : 'Linked')}
-                      </td>
-                      <td className="px-2.5 py-2.5 text-[11px] text-neutral-600 whitespace-nowrap">
-                        <div className="font-mono tabular-nums">{item.uploadedAt}</div>
-                        {item.uploadedBy && (
-                          <div className="text-[10px] text-neutral-500 truncate max-w-[120px]">
-                            {item.uploadedBy}
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setPreviewFile(item)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-neutral-950 hover:bg-neutral-800 text-white text-[11px] font-mono uppercase cursor-pointer"
-                          >
-                            <Eye className="w-3 h-3" />
-                            <span>Open</span>
-                          </button>
-                          <a
-                            href={item.webViewLink}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title="Open directly in Google Drive"
-                            className="inline-flex items-center gap-1 px-2 py-1 border border-stone-300 bg-white hover:border-neutral-950 text-neutral-800 text-[11px] font-semibold"
-                          >
-                            <ExternalLink className="w-3 h-3" />
-                            <span>Drive</span>
-                          </a>
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEdit(item)}
-                            aria-label={`Edit ${item.name}`}
-                            className="p-1.5 text-neutral-500 hover:text-neutral-950 hover:bg-stone-100 cursor-pointer"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteFile(item)}
-                            aria-label={`Remove ${item.name}`}
-                            className="p-1.5 text-neutral-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className="relative w-full lg:w-64 shrink-0">
+            <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Filter plans, reports, notes..."
+              className="w-full min-h-9 border border-stone-300 bg-white pl-8 pr-3 py-1.5 text-xs text-neutral-900 focus:border-neutral-950 focus:outline-none"
+            />
           </div>
-        </>
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      {activeSection === 'site_images' ? (
+        groupedSiteImages.length === 0 ? (
+          <div className="border border-dashed border-stone-300 bg-white p-8 text-center space-y-2.5">
+            <ImageIcon className="w-8 h-8 text-stone-300 mx-auto" />
+            <div className="text-sm font-bold text-neutral-800">
+              {siteImageFiles.length === 0
+                ? 'No site images uploaded yet'
+                : 'No site images match your search'}
+            </div>
+            <p className="text-xs text-neutral-500 max-w-md mx-auto">
+              Upload multiple site photos at once or capture directly with your camera. Images are uploaded to your project&apos;s Google Drive Site Images folder and automatically grouped by Date Taken.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-5">
+            {groupedSiteImages.map((group) => (
+              <section key={group.date} className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2 px-3 py-2 border border-stone-300 bg-[#F2F0EA]">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Calendar className="w-4 h-4 text-teal-800 shrink-0" />
+                    <h3 className="text-xs sm:text-sm font-bold text-neutral-950 truncate">
+                      {formatReadableTakenDate(group.date)}
+                    </h3>
+                    {group.date !== 'Unknown Date' && (
+                      <span className="text-[11px] font-mono text-neutral-500">
+                        ({group.date})
+                      </span>
+                    )}
+                  </div>
+                  <span className="px-2 py-0.5 border border-stone-300 bg-white text-[10.5px] font-mono font-bold text-neutral-700 shrink-0">
+                    {group.files.length}{' '}
+                    {group.files.length === 1 ? 'photo' : 'photos'}
+                  </span>
+                </div>
+
+                {viewMode === 'card' ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                    {group.files.map((item) => (
+                      <ProjectFileCard
+                        key={item.id}
+                        item={item}
+                        authRole={authRole}
+                        activeProjectId={activeProjectId}
+                        showCategoryBadge={false}
+                        onPreview={setPreviewFile}
+                        onEdit={handleOpenEdit}
+                        onDelete={(target) => void handleDeleteFile(target)}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  renderListRows(group.files, true)
+                )}
+              </section>
+            ))}
+          </div>
+        )
+      ) : filteredDocumentFiles.length === 0 ? (
+        <div className="border border-dashed border-stone-300 bg-white p-8 text-center space-y-2.5">
+          <FolderOpen className="w-8 h-8 text-stone-300 mx-auto" />
+          <div className="text-sm font-bold text-neutral-800">
+            {documentFiles.length === 0
+              ? 'No project documents stored yet'
+              : 'No files match the selected filter'}
+          </div>
+          <p className="text-xs text-neutral-500 max-w-md mx-auto">
+            {documentFiles.length === 0
+              ? `Upload PDF plans, reports, and references directly to Google Drive (up to ${formatFileSizeBytes(maxUploadBytes)} per file), or paste any existing Google Drive file or folder link.`
+              : 'Try switching category filters or clearing your search query.'}
+          </p>
+        </div>
+      ) : viewMode === 'card' ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+          {filteredDocumentFiles.map((item) => (
+            <ProjectFileCard
+              key={item.id}
+              item={item}
+              authRole={authRole}
+              activeProjectId={activeProjectId}
+              onPreview={setPreviewFile}
+              onEdit={handleOpenEdit}
+              onDelete={(target) => void handleDeleteFile(target)}
+            />
+          ))}
+        </div>
+      ) : (
+        renderListRows(filteredDocumentFiles, false)
       )}
 
       {/* Paste Google Drive Link Modal */}
@@ -801,6 +1321,20 @@ export function ProjectFilesView() {
                   </div>
                 </div>
 
+                {linkCategory === 'site_images' && (
+                  <div>
+                    <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-600 mb-1">
+                      Date Taken
+                    </label>
+                    <input
+                      type="date"
+                      value={linkTakenAt}
+                      onChange={(e) => setLinkTakenAt(e.target.value)}
+                      className="w-full min-h-10 border border-stone-300 px-3 py-1.5 text-xs font-mono text-neutral-900 focus:border-neutral-950 focus:outline-none"
+                    />
+                  </div>
+                )}
+
                 <div>
                   <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-600 mb-1">
                     Notes / Revision Info
@@ -892,6 +1426,19 @@ export function ProjectFilesView() {
                     ))}
                   </select>
                 </div>
+                {(editCategory === 'site_images' || editTakenAt) && (
+                  <div>
+                    <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-600 mb-1">
+                      Date Taken
+                    </label>
+                    <input
+                      type="date"
+                      value={editTakenAt}
+                      onChange={(e) => setEditTakenAt(e.target.value)}
+                      className="w-full min-h-10 border border-stone-300 px-3 py-1.5 text-xs font-mono text-neutral-900 focus:border-neutral-950 focus:outline-none"
+                    />
+                  </div>
+                )}
                 <div>
                   <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-600 mb-1">
                     Notes
@@ -923,6 +1470,17 @@ export function ProjectFilesView() {
           </div>,
           document.body
         )}
+
+      <CameraCaptureModal
+        open={cameraModalOpen}
+        title="Capture Site Photo"
+        subtitle={`Uploads directly to Google Drive Site Images (${siteImageDateTaken || todayIso})`}
+        aspectMode="free"
+        defaultFacingMode="environment"
+        fileNamePrefix="site-photo"
+        onClose={() => setCameraModalOpen(false)}
+        onCapture={handleCameraSiteCapture}
+      />
 
       <FilePreviewModal file={previewFile} onClose={() => setPreviewFile(null)} />
     </div>

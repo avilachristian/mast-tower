@@ -74,6 +74,7 @@ function WorkerIdCardFront({
   logoUrl,
   accentColor,
   showProjectName,
+  roundedCorners,
 }: {
   item: ResolvedIdCardRenderProps;
   widthMm: number;
@@ -85,6 +86,7 @@ function WorkerIdCardFront({
   logoUrl: string;
   accentColor: string;
   showProjectName: boolean;
+  roundedCorners: boolean;
 }) {
   const { member, employeeIdNo, issuedDate, expirationDate, expired, qr } = item;
   const isCompactPortrait = orientation === 'portrait';
@@ -95,6 +97,7 @@ function WorkerIdCardFront({
     : heightMm < 58
       ? 52
       : 62;
+  const cardRadiusClass = roundedCorners ? 'rounded-[2.5mm]' : 'rounded-none';
 
   return (
     <div
@@ -103,7 +106,7 @@ function WorkerIdCardFront({
         height: `${heightMm}mm`,
         boxSizing: 'border-box',
       }}
-      className="bg-white text-slate-900 border border-slate-400 rounded-[2.5mm] overflow-hidden flex flex-col justify-between relative select-none shadow-2xs print:shadow-none"
+      className={`bg-white text-slate-900 border border-slate-400 ${cardRadiusClass} overflow-hidden flex flex-col justify-between relative select-none shadow-2xs print:shadow-none`}
     >
       {/* Top Brand Band */}
       <div
@@ -112,13 +115,11 @@ function WorkerIdCardFront({
       >
         <div className="flex items-center gap-[2mm] min-w-0">
           {logoUrl && (
-            <div className="bg-white rounded-[1mm] p-[0.6mm] h-[6.8mm] max-w-[16mm] flex items-center justify-center shrink-0">
-              <img
-                src={logoUrl}
-                alt={companyName}
-                className="h-full w-auto max-w-full object-contain"
-              />
-            </div>
+            <img
+              src={logoUrl}
+              alt={companyName}
+              className="h-[6.8mm] w-auto max-w-[16mm] object-contain shrink-0"
+            />
           )}
           <div className="min-w-0 leading-tight">
             <div className="text-[8.5pt] font-extrabold uppercase tracking-wide truncate">
@@ -276,6 +277,7 @@ function WorkerIdCardBack({
   companyName,
   accentColor,
   config,
+  roundedCorners,
 }: {
   item: ResolvedIdCardRenderProps;
   widthMm: number;
@@ -283,14 +285,17 @@ function WorkerIdCardBack({
   companyName: string;
   accentColor: string;
   config: ManpowerIdCardConfig;
+  roundedCorners: boolean;
 }) {
   const { member, employeeIdNo, issuedDate, expirationDate, expired } = item;
   const headerTitle = config.backHeaderTitle?.trim() || DEFAULT_BACK_HEADER_TITLE;
   const briefDetails =
     config.backBriefDetails?.trim() || DEFAULT_BACK_BRIEF_DETAILS;
+  const fullBackMessage = `${briefDetails}${member.customBackNotes ? ` (${member.customBackNotes})` : ''}`;
   const showEmergency = config.showEmergencyContact !== false;
   const showBlood = config.showBloodType !== false;
   const showAddress = config.showAddress !== false;
+  const cardRadiusClass = roundedCorners ? 'rounded-[2.5mm]' : 'rounded-none';
 
   return (
     <div
@@ -299,7 +304,7 @@ function WorkerIdCardBack({
         height: `${heightMm}mm`,
         boxSizing: 'border-box',
       }}
-      className="bg-white text-slate-900 border border-slate-400 rounded-[2.5mm] overflow-hidden flex flex-col justify-between relative select-none shadow-2xs print:shadow-none"
+      className={`bg-white text-slate-900 border border-slate-400 ${cardRadiusClass} overflow-hidden flex flex-col justify-between relative select-none shadow-2xs print:shadow-none`}
     >
       {/* Top Strip */}
       <div
@@ -318,9 +323,9 @@ function WorkerIdCardBack({
       </div>
 
       {/* Back Body */}
-      <div className="flex-1 px-[3mm] py-[2mm] flex flex-col justify-between gap-[1.4mm] min-h-0 text-[6pt] leading-snug">
+      <div className="flex-1 px-[3mm] py-[1.8mm] flex flex-col justify-between gap-[1.2mm] min-h-0 text-[6pt] leading-snug">
         {/* Cardholder & Validity Summary */}
-        <div className="flex items-center justify-between gap-[2mm] border-b border-slate-200 pb-[1.2mm]">
+        <div className="flex items-center justify-between gap-[2mm] border-b border-slate-200 pb-[1mm] shrink-0">
           <div className="min-w-0">
             <div className="font-bold text-[7pt] text-slate-950 truncate">
               {member.name}
@@ -349,7 +354,7 @@ function WorkerIdCardBack({
 
         {/* Emergency / Blood / Address Metadata */}
         {(showBlood || showEmergency || showAddress) && (
-          <div className="grid grid-cols-1 gap-[0.7mm] bg-slate-50 border border-slate-200 rounded-[1mm] px-[2mm] py-[1.2mm] text-[5.8pt]">
+          <div className="grid grid-cols-1 gap-[0.6mm] bg-slate-50 border border-slate-200 rounded-[1mm] px-[2mm] py-[1mm] text-[5.6pt] shrink-0">
             <div className="flex items-center justify-between gap-[2mm]">
               {showEmergency && (
                 <div className="truncate">
@@ -379,14 +384,19 @@ function WorkerIdCardBack({
           </div>
         )}
 
-        {/* Brief Details / Policy Notice */}
-        <div className="text-[5.5pt] text-slate-700 leading-tight line-clamp-4">
-          {briefDetails}
-          {member.customBackNotes ? ` (${member.customBackNotes})` : ''}
+        {/* Brief Details / Policy Notice (no line-clamp truncation) */}
+        <div
+          className={`flex-1 min-h-0 text-slate-700 whitespace-pre-wrap break-words ${
+            fullBackMessage.length > 220
+              ? 'text-[4.8pt] leading-[1.18]'
+              : 'text-[5.3pt] leading-[1.24]'
+          }`}
+        >
+          {fullBackMessage}
         </div>
 
         {/* Bottom Signature & Hotline */}
-        <div className="flex items-end justify-between gap-[2mm] pt-[1mm] border-t border-slate-200 text-[5.5pt]">
+        <div className="flex items-end justify-between gap-[2mm] pt-[0.8mm] border-t border-slate-200 text-[5.5pt] shrink-0">
           <div className="min-w-0">
             {config.backHotline && (
               <div className="font-mono text-slate-700 truncate">
@@ -467,6 +477,7 @@ export function ManpowerIdCardSheet({
     '';
   const accentColor = config.accentColor?.trim() || '#0f172a';
   const showProjectName = config.showProjectName !== false;
+  const roundedCorners = config.roundedCorners !== false;
   const todayIso = todayLocalIso();
 
   const resolvedCards: ResolvedIdCardRenderProps[] = members.map((member) => {
@@ -528,6 +539,7 @@ export function ManpowerIdCardSheet({
       logoUrl={logoUrl}
       accentColor={accentColor}
       showProjectName={showProjectName}
+      roundedCorners={roundedCorners}
     />
   );
 
@@ -539,6 +551,7 @@ export function ManpowerIdCardSheet({
       companyName={companyName}
       accentColor={accentColor}
       config={config}
+      roundedCorners={roundedCorners}
     />
   );
 

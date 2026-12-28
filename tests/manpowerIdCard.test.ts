@@ -128,6 +128,9 @@ describe('Manpower ID card generation, duplex layout, QR verification & attendan
       })
     );
     expect(duplexHtml).toContain('width:85.6mm;height:53.98mm');
+    expect(duplexHtml).toContain('rounded-[2.5mm]');
+    expect(duplexHtml).not.toContain('bg-white rounded-[1mm] p-[0.6mm]');
+    expect(duplexHtml).not.toContain('line-clamp-4');
     expect(duplexHtml).toContain('Elena Reyes');
     expect(duplexHtml).toContain('GSL-001');
     expect(duplexHtml).toContain('OFFICIAL WORKER PASS');
@@ -136,20 +139,29 @@ describe('Manpower ID card generation, duplex layout, QR verification & attendan
     expect(duplexHtml).toContain('Mario Reyes');
     expect(duplexHtml).toContain('<svg');
 
-    const foldHtml = renderToStaticMarkup(
+    const longNotice =
+      'This identification card remains the property of GSL Utility Builders OPC. Personnel must surrender this pass upon completion of assignment, wear approved hard hats, safety harness, and insulated footwear in active mast tower zones, and report any lost badge immediately to the Site Safety Officer or Project Office for deactivation.';
+    const squareCornersHtml = renderToStaticMarkup(
       createElement(ManpowerIdCardSheet, {
         project,
         projectId: 'proj-1',
         members,
-        config: {},
+        config: {
+          roundedCorners: false,
+          backBriefDetails: longNotice,
+        },
         sizePreset: 'custom',
         customWidthMm: 70,
         customHeightMm: 100,
         printLayout: 'fold_side_by_side',
       })
     );
-    expect(foldHtml).toContain('width:70mm;height:100mm');
-    expect(foldHtml).toContain('Foldable Layout');
+    expect(squareCornersHtml).toContain('width:70mm;height:100mm');
+    expect(squareCornersHtml).toContain('rounded-none');
+    expect(squareCornersHtml).not.toContain('rounded-[2.5mm]');
+    expect(squareCornersHtml).not.toContain('line-clamp-4');
+    expect(squareCornersHtml).toContain(longNotice);
+    expect(squareCornersHtml).toContain('Foldable Layout');
   });
 
   it('serves unauthenticated public verification data for valid, expired, and inactive worker IDs without leaking wage rates', async () => {

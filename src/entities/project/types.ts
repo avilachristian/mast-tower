@@ -376,6 +376,7 @@ export interface ManpowerIdCardConfig {
   customWidthMm?: number;
   customHeightMm?: number;
   defaultPrintLayout?: IdCardPrintLayout;
+  roundedCorners?: boolean;
 }
 
 export interface PublicWorkerIdVerificationDto {
@@ -666,6 +667,7 @@ export type ProjectFileCategory =
   | 'reports'
   | 'references'
   | 'permits'
+  | 'site_images'
   | 'other';
 
 export type ProjectFileSource = 'google_drive_upload' | 'google_drive_link';
@@ -683,6 +685,7 @@ export interface ProjectFileItem {
   sizeBytes?: number;
   uploadedBy?: string;
   uploadedAt: string;
+  takenAt?: string;
   notes?: string;
 }
 

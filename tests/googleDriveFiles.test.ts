@@ -3,8 +3,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   formatFileSizeBytes,
+  groupProjectFilesByTakenDate,
   MAX_GOOGLE_DRIVE_UPLOAD_BYTES,
   parseGoogleDriveUrl,
+  PROJECT_FILE_CATEGORY_META,
+  PROJECT_FILE_CATEGORY_ORDER,
   resolveInAppPreviewKind,
 } from '@/entities/project/projectFiles';
 import { searchProject } from '@/shared/search/globalProjectSearch';
@@ -398,6 +401,51 @@ describe('Google Drive Project Files integration & UI', () => {
     expect(viewHtml).toContain('Project Files');
     expect(viewHtml).toContain('Upload to Drive');
     expect(viewHtml).toContain('Paste Drive Link');
+    expect(viewHtml).toContain('Site Images');
+    expect(viewHtml).toContain('Card View');
+    expect(viewHtml).toContain('List View');
+
+    expect(PROJECT_FILE_CATEGORY_ORDER).toContain('site_images');
+    expect(PROJECT_FILE_CATEGORY_META.site_images.driveFolderName).toBe('Site Images');
+
+    const grouped = groupProjectFilesByTakenDate([
+      {
+        id: 'img-1',
+        name: 'Excavation-South.jpg',
+        category: 'site_images',
+        source: 'google_drive_upload',
+        driveFileId: 'driveImg1',
+        webViewLink: 'https://drive.google.com/file/d/driveImg1/view',
+        mimeType: 'image/jpeg',
+        uploadedAt: '2026-12-27',
+        takenAt: '2026-12-24',
+      },
+      {
+        id: 'img-2',
+        name: 'Tower-Ginpole.jpg',
+        category: 'site_images',
+        source: 'google_drive_upload',
+        driveFileId: 'driveImg2',
+        webViewLink: 'https://drive.google.com/file/d/driveImg2/view',
+        mimeType: 'image/jpeg',
+        uploadedAt: '2026-12-27',
+        takenAt: '2026-12-27',
+      },
+      {
+        id: 'img-3',
+        name: 'Anchor-Bolt.jpg',
+        category: 'site_images',
+        source: 'google_drive_upload',
+        driveFileId: 'driveImg3',
+        webViewLink: 'https://drive.google.com/file/d/driveImg3/view',
+        mimeType: 'image/jpeg',
+        uploadedAt: '2026-12-26',
+      },
+    ]);
+    expect(grouped.map((g) => g.date)).toEqual(['2026-12-27', '2026-12-26', '2026-12-24']);
+    expect(grouped[0].files[0].id).toBe('img-2');
+    expect(grouped[1].files[0].id).toBe('img-3');
+    expect(grouped[2].files[0].id).toBe('img-1');
 
     const previewHtml = renderToStaticMarkup(
       createElement(FilePreviewModal, {

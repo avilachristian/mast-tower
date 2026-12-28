@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Camera, IdCard, Info, Trash2, UserPlus, X } from 'lucide-react';
+import { Camera, IdCard, Info, Trash2, Upload, UserPlus, X } from 'lucide-react';
+import { CameraCaptureModal } from '@/shared/ui/CameraCaptureModal';
 import { resolveHaulingRateConfig } from '@/entities/project/haulingInventory';
 import {
   CIVIL_WORK_POSITIONS,
@@ -62,6 +63,7 @@ export function ManpowerMemberModal({
   const [address, setAddress] = useState('');
   const [customBackNotes, setCustomBackNotes] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [cameraModalOpen, setCameraModalOpen] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -193,10 +195,7 @@ export function ManpowerMemberModal({
     onClose();
   };
 
-  const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const processPhotoFile = async (file: File) => {
     setUploadingPhoto(true);
     try {
       const res = await uploadOrStageProjectImage({
@@ -212,6 +211,13 @@ export function ManpowerMemberModal({
     } finally {
       setUploadingPhoto(false);
     }
+  };
+
+  const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await processPhotoFile(file);
   };
 
   return createPortal(
@@ -415,9 +421,18 @@ export function ManpowerMemberModal({
               </div>
               <div className="flex-1 space-y-1.5 min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                  <button
+                    type="button"
+                    onClick={() => setCameraModalOpen(true)}
+                    disabled={uploadingPhoto}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-sky-300 bg-sky-50 hover:bg-sky-100 text-[11px] font-semibold text-sky-800 cursor-pointer disabled:opacity-50"
+                  >
                     <Camera className="w-3.5 h-3.5" />
-                    <span>{uploadingPhoto ? 'Processing...' : photoDataUrl ? 'Replace Photo' : 'Upload Photo'}</span>
+                    <span>Take Photo</span>
+                  </button>
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-semibold text-slate-700 cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{uploadingPhoto ? 'Processing...' : photoDataUrl ? 'Replace File' : 'Upload Photo'}</span>
                     <input
                       type="file"
                       accept="image/png,image/jpeg,image/webp"
@@ -552,6 +567,16 @@ export function ManpowerMemberModal({
           </div>
         </form>
       </div>
+      <CameraCaptureModal
+        open={cameraModalOpen}
+        title="Capture ID Profile Photo"
+        subtitle="Center face inside the dashed frame for ID badge portrait"
+        aspectMode="portrait"
+        defaultFacingMode="user"
+        fileNamePrefix="worker-id-portrait"
+        onClose={() => setCameraModalOpen(false)}
+        onCapture={processPhotoFile}
+      />
     </div>,
     document.body
   );

@@ -3,9 +3,9 @@ import { createPortal } from 'react-dom';
 import { ExternalLink, FileText, FolderOpen, X } from 'lucide-react';
 import {
   formatFileSizeBytes,
-  getAdminDriveFileContentUrl,
   PROJECT_FILE_CATEGORY_META,
   resolveInAppPreviewKind,
+  resolveProjectFileStreamUrl,
 } from '@/entities/project/projectFiles';
 import type { ProjectFileItem } from '@/entities/project/types';
 import { useAuthStore } from '@/shared/state/authStore';
@@ -47,11 +47,7 @@ export function FilePreviewModal({
   const categoryMeta =
     PROJECT_FILE_CATEGORY_META[file.category] ?? PROJECT_FILE_CATEGORY_META.other;
   const sizeLabel = formatFileSizeBytes(file.sizeBytes);
-  const streamUrl = file.driveFileId
-    ? authRole === 'staff' && activeProjectId
-      ? `/api/admin/staff/projects/${encodeURIComponent(activeProjectId)}/files/content/${encodeURIComponent(file.driveFileId)}`
-      : getAdminDriveFileContentUrl(file.driveFileId)
-    : undefined;
+  const streamUrl = resolveProjectFileStreamUrl(file, authRole, activeProjectId);
 
   const modal = (
     <div
