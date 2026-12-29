@@ -368,6 +368,7 @@ export interface ManpowerIdCardConfig {
   backHotline?: string;
   backAuthorizedBy?: string;
   backAuthorizedTitle?: string;
+  backAuthorizedSignatureUrl?: string;
   showEmergencyContact?: boolean;
   showBloodType?: boolean;
   showAddress?: boolean;

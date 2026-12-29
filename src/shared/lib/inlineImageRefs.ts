@@ -157,6 +157,7 @@ export interface InlineImageCapableState {
   }>;
   manpowerIdConfig?: {
     customLogoUrl?: string;
+    backAuthorizedSignatureUrl?: string;
   };
   reportDetails?: {
     preparedSignatureUrl?: string;
@@ -703,6 +704,20 @@ export function collectInlineImageRefs(
       getValue: () => state.manpowerIdConfig!.customLogoUrl,
       setValue: (next) => {
         state.manpowerIdConfig!.customLogoUrl = next;
+      },
+    });
+  }
+
+  if (
+    state.manpowerIdConfig?.backAuthorizedSignatureUrl &&
+    state.manpowerIdConfig.backAuthorizedSignatureUrl.startsWith('data:image/')
+  ) {
+    refs.push({
+      category: 'signature',
+      nameHint: 'manpower-id-signatory.png',
+      getValue: () => state.manpowerIdConfig!.backAuthorizedSignatureUrl,
+      setValue: (next) => {
+        state.manpowerIdConfig!.backAuthorizedSignatureUrl = next;
       },
     });
   }

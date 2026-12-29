@@ -32,6 +32,7 @@ import {
   applyPrintPageStyle,
   triggerReportPrint,
 } from '@/widgets/report/ReportLetterhead';
+import { SignatureUploadControl } from '@/widgets/report/SignatureUploadControl';
 import { ManpowerIdCardSheet } from './ManpowerIdCardSheet';
 
 const LAYOUT_OPTIONS: ReadonlyArray<{
@@ -514,18 +515,6 @@ export function ManpowerIdCardPrintModal({
               <div className="grid grid-cols-2 gap-2">
                 <label className="block">
                   <span className="text-[10px] font-semibold text-neutral-600">
-                    Site / HR Hotline
-                  </span>
-                  <input
-                    type="text"
-                    value={savedConfig.backHotline ?? ''}
-                    onChange={(e) => patchConfig({ backHotline: e.target.value })}
-                    placeholder="e.g. +63 917 000 0000"
-                    className="w-full px-2 py-1 border border-stone-300 bg-white text-xs"
-                  />
-                </label>
-                <label className="block">
-                  <span className="text-[10px] font-semibold text-neutral-600">
                     Authorized By
                   </span>
                   <input
@@ -538,7 +527,44 @@ export function ManpowerIdCardPrintModal({
                     className="w-full px-2 py-1 border border-stone-300 bg-white text-xs"
                   />
                 </label>
+                <label className="block">
+                  <span className="text-[10px] font-semibold text-neutral-600">
+                    Authorized Title
+                  </span>
+                  <input
+                    type="text"
+                    value={savedConfig.backAuthorizedTitle ?? ''}
+                    onChange={(e) =>
+                      patchConfig({ backAuthorizedTitle: e.target.value })
+                    }
+                    placeholder="Authorized Signatory"
+                    className="w-full px-2 py-1 border border-stone-300 bg-white text-xs"
+                  />
+                </label>
               </div>
+
+              <label className="block">
+                <span className="text-[10px] font-semibold text-neutral-600">
+                  Site / HR Hotline
+                </span>
+                <input
+                  type="text"
+                  value={savedConfig.backHotline ?? ''}
+                  onChange={(e) => patchConfig({ backHotline: e.target.value })}
+                  placeholder="e.g. +63 917 000 0000"
+                  className="w-full px-2 py-1 border border-stone-300 bg-white text-xs"
+                />
+              </label>
+
+              <SignatureUploadControl
+                label="Authorized Signatory Signature (Draw or Upload)"
+                value={savedConfig.backAuthorizedSignatureUrl}
+                emptyHint="Draw a signature or upload PNG/JPG to stamp above Authorized By"
+                defaultSignerName={savedConfig.backAuthorizedBy}
+                onChange={(nextUrl) =>
+                  patchConfig({ backAuthorizedSignatureUrl: nextUrl })
+                }
+              />
 
               <div className="flex flex-wrap gap-3 pt-1 text-[11px]">
                 <label className="inline-flex items-center gap-1 cursor-pointer">

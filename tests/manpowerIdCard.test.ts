@@ -149,6 +149,9 @@ describe('Manpower ID card generation, duplex layout, QR verification & attendan
         config: {
           roundedCorners: false,
           backBriefDetails: longNotice,
+          backAuthorizedBy: 'Engr. Cruz',
+          backAuthorizedTitle: 'Project Manager',
+          backAuthorizedSignatureUrl: 'data:image/png;base64,ZmFrZQ==',
         },
         sizePreset: 'custom',
         customWidthMm: 70,
@@ -162,6 +165,12 @@ describe('Manpower ID card generation, duplex layout, QR verification & attendan
     expect(squareCornersHtml).not.toContain('line-clamp-4');
     expect(squareCornersHtml).toContain(longNotice);
     expect(squareCornersHtml).toContain('Foldable Layout');
+    // Portrait layout places ID NO. below the name & renders 1-item-per-row back metadata + signatory signature
+    expect(squareCornersHtml).toContain('portrait-id-number');
+    expect(squareCornersHtml).toContain('ID NO. GSL-001');
+    expect(squareCornersHtml).toContain('Blood Type: ');
+    expect(squareCornersHtml).toContain('data:image/png;base64,ZmFrZQ==');
+    expect(squareCornersHtml).toContain('Project Manager');
   });
 
   it('serves unauthenticated public verification data for valid, expired, and inactive worker IDs without leaking wage rates', async () => {

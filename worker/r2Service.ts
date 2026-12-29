@@ -168,6 +168,7 @@ export function extractMediaKeysFromProjectState(
     collectUrl(member.photoDataUrl);
   }
   collectUrl(state.manpowerIdConfig?.customLogoUrl);
+  collectUrl(state.manpowerIdConfig?.backAuthorizedSignatureUrl);
 
   for (const report of state.safetyData?.hiracReports ?? []) {
     for (const photo of report.photos ?? []) {
