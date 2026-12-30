@@ -1,6 +1,7 @@
 import { lazy, Suspense, useMemo } from 'react';
 import {
   AlertTriangle,
+  Briefcase,
   Building2,
   Cloud,
   Download,
@@ -32,6 +33,11 @@ const ProjectReportDetailsPanel = lazy(() =>
 const AccountAccessPanel = lazy(() =>
   import('./AccountAccessPanel').then((m) => ({
     default: m.AccountAccessPanel,
+  }))
+);
+const ClientPortfolioSettingsPanel = lazy(() =>
+  import('./ClientPortfolioSettingsPanel').then((m) => ({
+    default: m.ClientPortfolioSettingsPanel,
   }))
 );
 
@@ -113,6 +119,12 @@ export function WorkspaceSettingsPanel({
                   },
                 ]
               : []),
+            {
+              id: 'portfolio' as const,
+              label: 'Client Portfolio',
+              Icon: Briefcase,
+              badgeDot: false,
+            },
             {
               id: 'accounts' as const,
               label: 'Accounts & Access',
@@ -285,7 +297,24 @@ export function WorkspaceSettingsPanel({
         </Suspense>
       )}
 
-      {/* Tab 3: Team Access Accounts */}
+      {/* Tab 3: Multi-Project Firm Portfolio Settings */}
+      {effectiveSubTab === 'portfolio' && isSuperAdmin && (
+        <Suspense
+          fallback={
+            <div className="border border-stone-300 bg-white p-8 flex items-center justify-center gap-2 text-xs font-semibold text-neutral-500">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Loading portfolio settings...</span>
+            </div>
+          }
+        >
+          <ClientPortfolioSettingsPanel
+            onOpenLivePortfolio={onOpenClientView}
+            isOffline={isOffline}
+          />
+        </Suspense>
+      )}
+
+      {/* Tab 4: Team Access Accounts */}
       {effectiveSubTab === 'accounts' && isSuperAdmin && (
         <Suspense
           fallback={
@@ -322,6 +351,20 @@ export function WorkspaceSettingsPanel({
                 Control client visibility permissions and open the read-only client portal.
               </p>
               <div className="space-y-2 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => onChangeSubTab('portfolio')}
+                  className="w-full py-2 px-3 border border-stone-300 bg-white hover:border-neutral-950 text-xs font-semibold text-neutral-800 inline-flex items-center justify-between gap-2 cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Briefcase className="w-4 h-4 shrink-0" />
+                    <span>Firm Portfolio &amp; Project Order</span>
+                  </span>
+                  <span className="text-[10px] font-mono uppercase text-neutral-500">
+                    Manage
+                  </span>
+                </button>
+
                 {onOpenClientShare && (
                   <button
                     type="button"
@@ -330,7 +373,7 @@ export function WorkspaceSettingsPanel({
                   >
                     <span className="inline-flex items-center gap-2">
                       <Globe className="w-4 h-4 shrink-0" />
-                      <span>Client Share Settings</span>
+                      <span>This Project Share Settings</span>
                     </span>
                     <span className="text-[10px] font-mono uppercase text-neutral-500">
                       Configure

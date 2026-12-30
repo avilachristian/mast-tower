@@ -23,6 +23,11 @@ import { ToastBanner } from '@/widgets/common/ToastBanner';
 
 const STUCK_SPINNER_HINT_DELAY_MS = 8000;
 
+const FirmPortfolioView = lazyWithRecovery(() =>
+  import('@/widgets/client-showcase/FirmPortfolioView').then((m) => ({
+    default: m.FirmPortfolioView,
+  }))
+);
 const ClientShowcaseView = lazyWithRecovery(() =>
   import('@/widgets/client-showcase/ClientShowcaseView').then((m) => ({
     default: m.ClientShowcaseView,
@@ -193,11 +198,19 @@ export function App() {
           />
         </Suspense>
       ) : route.kind === 'client' ? (
-        <Suspense
-          fallback={<RouteLoadingFallback label="Loading client showcase..." />}
-        >
-          <ClientShowcaseView slug={route.slug} />
-        </Suspense>
+        route.slug ? (
+          <Suspense
+            fallback={<RouteLoadingFallback label="Loading project dossier..." />}
+          >
+            <ClientShowcaseView slug={route.slug} />
+          </Suspense>
+        ) : (
+          <Suspense
+            fallback={<RouteLoadingFallback label="Loading firm portfolio..." />}
+          >
+            <FirmPortfolioView />
+          </Suspense>
+        )
       ) : authStatus === 'unknown' ? (
         <RouteLoadingFallback label="Verifying administrator session..." />
       ) : authStatus === 'unauthenticated' ? (

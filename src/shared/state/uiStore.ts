@@ -32,6 +32,7 @@ export type ProjectStatusSubTab =
 export type SettingsSubTab =
   | 'sync_storage'
   | 'project_details'
+  | 'portfolio'
   | 'accounts'
   | 'general';
 

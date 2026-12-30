@@ -101,6 +101,20 @@ export function resolveClientShowcaseSettings(
     record.state.projectType === 'safety_officer' ||
     record.state.projectType === 'site_survey';
   const isLidar = record.state.projectType === 'lidar';
+  const rawOrder = raw?.portfolioOrder;
+  const portfolioOrder =
+    typeof rawOrder === 'number' && Number.isFinite(rawOrder) && rawOrder >= 0
+      ? Math.floor(rawOrder)
+      : undefined;
+  const rawCover = raw?.coverPhotoUrl?.trim();
+  const coverPhotoUrl =
+    rawCover &&
+    (/^(https?:\/\/|\/api\/images\/|\/api\/media\/|\/images\/|data:image\/(png|jpeg|jpg|webp);base64,)/i.test(
+      rawCover
+    ))
+      ? rawCover
+      : undefined;
+  const portfolioSummary = raw?.portfolioSummary?.trim().slice(0, 320) || undefined;
   return {
     enabled: isInternalStandalone ? false : Boolean(raw?.enabled),
     featured: isInternalStandalone ? false : Boolean(raw?.featured),
@@ -118,6 +132,9 @@ export function resolveClientShowcaseSettings(
     showPhotos: raw?.showPhotos ?? true,
     showReports: raw?.showReports ?? true,
     show3DModel: isLidar ? false : raw?.show3DModel ?? true,
+    ...(portfolioOrder !== undefined ? { portfolioOrder } : {}),
+    ...(coverPhotoUrl ? { coverPhotoUrl } : {}),
+    ...(portfolioSummary ? { portfolioSummary } : {}),
   };
 }
 

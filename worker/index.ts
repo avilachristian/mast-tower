@@ -8,8 +8,15 @@ import {
   resolveClientShowcaseSettings,
   slugifyProjectSlug,
 } from '../src/entities/project/clientProjection';
+import {
+  buildPublicPortfolioResponse,
+  isPortfolioEligibleProjectType,
+  sanitizeFirmPortfolioSettings,
+} from '../src/entities/project/portfolio';
 import type {
+  ClientShowcasePhaseMode,
   ClientShowcaseSettings,
+  FirmPortfolioSettings,
   MastProjectState,
   SavedProjectRecord,
 } from '../src/entities/project/types';
@@ -178,7 +185,7 @@ async function purgeCacheKeys(
 function projectPathsForInvalidation(
   identifiers: Iterable<string | null | undefined>
 ): string[] {
-  const paths = ['/api/client/projects'];
+  const paths = ['/api/client/projects', '/api/client/portfolio'];
   for (const raw of identifiers) {
     const clean = raw?.trim();
     if (!clean) continue;
@@ -662,6 +669,135 @@ export function createWorkerApp(options?: WorkerAppOptions) {
 
     const body = JSON.stringify({ projects });
     const res = new Response(body, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/json; charset=UTF-8',
+        'Cache-Control': PUBLIC_CLIENT_CACHE_CONTROL,
+        ETag: etag,
+      },
+    });
+
+    if (edgeCache) {
+      runInBackground(c, edgeCache.put(cacheReq, res.clone()));
+    }
+
+    return res;
+  });
+
+  async function ensurePortfolioSettingsTable(env: Env): Promise<void> {
+    await env.DB.prepare(
+      `CREATE TABLE IF NOT EXISTS portfolio_settings (
+        id TEXT PRIMARY KEY DEFAULT 'default',
+        settings_json TEXT NOT NULL DEFAULT '{}',
+        updated_at TEXT NOT NULL
+      )`
+    )
+      .run()
+      .catch(() => undefined);
+  }
+
+  async function readFirmPortfolioSettings(
+    env: Env
+  ): Promise<FirmPortfolioSettings | null> {
+    try {
+      const row = await env.DB.prepare(
+        "SELECT settings_json, updated_at FROM portfolio_settings WHERE id = 'default'"
+      ).first<{ settings_json: string; updated_at: string }>();
+      if (!row) return null;
+      const parsed = parseJsonSafe<Partial<FirmPortfolioSettings>>(
+        row.settings_json,
+        {}
+      );
+      return sanitizeFirmPortfolioSettings({
+        ...parsed,
+        updatedAt: parsed.updatedAt || row.updated_at || '',
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  app.get('/api/client/portfolio', async (c) => {
+    const cacheReq = buildCanonicalCacheRequest(
+      c.req.url,
+      '/api/client/portfolio'
+    );
+    const ifNoneMatch = c.req.header('If-None-Match');
+
+    if (edgeCache) {
+      const cached = await safeEdgeCacheMatch(edgeCache, cacheReq);
+      if (cached) {
+        const cachedEtag = cached.headers.get('ETag');
+        if (cachedEtag && matchesIfNoneMatch(ifNoneMatch, cachedEtag)) {
+          return new Response(null, {
+            status: 304,
+            headers: {
+              ETag: cachedEtag,
+              'Cache-Control': PUBLIC_CLIENT_CACHE_CONTROL,
+            },
+          });
+        }
+        return new Response(cached.body, {
+          status: cached.status,
+          headers: cached.headers,
+        });
+      }
+    }
+
+    const [savedFirm, result] = await Promise.all([
+      readFirmPortfolioSettings(c.env),
+      c.env.DB.prepare(
+        `SELECT id, slug, name, project_type, client_visible, client_featured, version,
+                created_at, updated_at, client_dto_json,
+                CASE WHEN client_dto_json IS NULL OR COALESCE(json_extract(client_dto_json, '$.dtoVersion'), 1) < ${CLIENT_SHOWCASE_DTO_VERSION} THEN client_settings_json ELSE NULL END AS client_settings_json,
+                CASE WHEN client_dto_json IS NULL OR COALESCE(json_extract(client_dto_json, '$.dtoVersion'), 1) < ${CLIENT_SHOWCASE_DTO_VERSION} THEN state_json ELSE NULL END AS state_json
+         FROM projects
+         WHERE client_visible = 1
+           AND project_type NOT IN ('safety_officer', 'site_survey')
+         ORDER BY client_featured DESC, updated_at DESC`
+      ).all<ProjectRow>(),
+    ]);
+
+    const rows = result.results ?? [];
+    const backfillStmts: ReturnType<Env['DB']['prepare']>[] = [];
+    const dtos = rows.map((row) => {
+      const { dto, needsBackfill } = extractClientDtoFromRow(row);
+      if (needsBackfill) {
+        backfillStmts.push(
+          c.env.DB.prepare(
+            'UPDATE projects SET client_dto_json = ? WHERE id = ? AND version = ?'
+          ).bind(JSON.stringify(dto), row.id, row.version)
+        );
+      }
+      return dto;
+    });
+
+    if (backfillStmts.length > 0) {
+      for (const batch of chunkArray(backfillStmts, 25)) {
+        runInBackground(c, c.env.DB.batch(batch));
+      }
+    }
+
+    const portfolio = buildPublicPortfolioResponse(dtos, savedFirm);
+    const etagSeed = [
+      savedFirm?.updatedAt ?? 'none',
+      ...rows.map((r) => `${r.id}:${r.version}:${r.updated_at}`),
+    ].join('|');
+    const etag = await computeWeakOrStrongEtag(
+      `portfolio:v${CLIENT_SHOWCASE_DTO_VERSION}:${etagSeed}`
+    );
+
+    if (matchesIfNoneMatch(ifNoneMatch, etag)) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          ETag: etag,
+          'Cache-Control': PUBLIC_CLIENT_CACHE_CONTROL,
+        },
+      });
+    }
+
+    const res = new Response(JSON.stringify(portfolio), {
       status: 200,
       headers: {
         'Content-Type': 'application/json; charset=UTF-8',
@@ -1207,9 +1343,11 @@ export function createWorkerApp(options?: WorkerAppOptions) {
     const isStrictlyInternalCategory =
       mediaMeta?.category === 'safety_report' ||
       mediaMeta?.category === 'site_survey';
+    const isPortfolioBrandAsset = mediaMeta?.category === 'portfolio';
     const isPubliclyCacheable =
-      Boolean(mediaMeta?.is_public_project_media) &&
-      !isStrictlyInternalCategory;
+      isPortfolioBrandAsset ||
+      (Boolean(mediaMeta?.is_public_project_media) &&
+        !isStrictlyInternalCategory);
 
     if (!isPubliclyCacheable) {
       const sessionUser = await getSessionUserFromRequest(c);
@@ -2560,6 +2698,198 @@ export function createWorkerApp(options?: WorkerAppOptions) {
     });
   });
 
+  app.get('/api/admin/portfolio-settings', async (c) => {
+    const saved = await readFirmPortfolioSettings(c.env);
+    return c.json(
+      { settings: sanitizeFirmPortfolioSettings(saved) },
+      200,
+      { 'Cache-Control': 'no-store' }
+    );
+  });
+
+  app.put('/api/admin/portfolio-settings', async (c) => {
+    const body = await c.req
+      .json<{
+        firm?: Partial<FirmPortfolioSettings>;
+        projectUpdates?: Array<{
+          id: string;
+          enabled?: boolean;
+          featured?: boolean;
+          portfolioOrder?: number;
+          portfolioSummary?: string;
+          coverPhotoUrl?: string;
+          phaseMode?: ClientShowcasePhaseMode;
+        }>;
+      }>()
+      .catch(() => null);
+
+    if (!body || typeof body !== 'object') {
+      return c.json({ error: 'Invalid portfolio settings payload.' }, 400);
+    }
+
+    await ensurePortfolioSettingsTable(c.env);
+    const now = new Date().toISOString();
+    const existingFirm = await readFirmPortfolioSettings(c.env);
+    const nextFirm = sanitizeFirmPortfolioSettings({
+      ...(existingFirm ?? {}),
+      ...(body.firm ?? {}),
+      updatedAt: now,
+    });
+
+    await c.env.DB.prepare(
+      `INSERT INTO portfolio_settings (id, settings_json, updated_at)
+       VALUES ('default', ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         settings_json = excluded.settings_json,
+         updated_at = excluded.updated_at`
+    )
+      .bind(JSON.stringify(nextFirm), now)
+      .run();
+
+    const updatedProjects: SavedProjectRecord[] = [];
+    const invalidationIds: Array<string | null | undefined> = [];
+    const updates = Array.isArray(body.projectUpdates)
+      ? body.projectUpdates.slice(0, 100)
+      : [];
+
+    let featuredWinnerId: string | null = null;
+    for (const item of updates) {
+      if (item?.featured && typeof item.id === 'string') {
+        featuredWinnerId = item.id;
+      }
+    }
+
+    for (const item of updates) {
+      if (!item || typeof item.id !== 'string' || !item.id.trim()) continue;
+      const existing = await c.env.DB.prepare(
+        'SELECT * FROM projects WHERE id = ?'
+      )
+        .bind(item.id)
+        .first<ProjectRow>();
+      if (!existing) continue;
+
+      const prevRecord = rowToSavedProjectRecord(existing);
+      if (!isPortfolioEligibleProjectType(prevRecord.state.projectType)) {
+        continue;
+      }
+
+      const isFeatured =
+        featuredWinnerId !== null
+          ? existing.id === featuredWinnerId &&
+            Boolean(item.enabled ?? prevRecord.clientSettings?.enabled)
+          : item.featured !== undefined
+            ? Boolean(item.featured)
+            : Boolean(prevRecord.clientSettings?.featured);
+
+      const merged = resolveClientShowcaseSettings({
+        id: existing.id,
+        state: prevRecord.state,
+        clientSettings: {
+          ...(prevRecord.clientSettings ?? {
+            enabled: false,
+            featured: false,
+            phaseMode: 'both',
+            showPhotos: true,
+            showReports: true,
+            show3DModel: true,
+          }),
+          ...(item.enabled !== undefined ? { enabled: Boolean(item.enabled) } : {}),
+          featured: isFeatured,
+          ...(item.portfolioOrder !== undefined
+            ? { portfolioOrder: item.portfolioOrder }
+            : {}),
+          ...(item.portfolioSummary !== undefined
+            ? { portfolioSummary: item.portfolioSummary }
+            : {}),
+          ...(item.coverPhotoUrl !== undefined
+            ? { coverPhotoUrl: item.coverPhotoUrl }
+            : {}),
+          ...(item.phaseMode !== undefined ? { phaseMode: item.phaseMode } : {}),
+        },
+      });
+
+      const uniqueSlug = await ensureUniqueSlug(
+        c.env,
+        merged.slug || prevRecord.state.projectName,
+        existing.id
+      );
+      const finalSettings: ClientShowcaseSettings = {
+        ...merged,
+        slug: uniqueSlug,
+      };
+      const nextVersion = existing.version + 1;
+      const clientDtoJson = buildPrecomputedClientDtoJson({
+        id: existing.id,
+        createdAt: existing.created_at,
+        updatedAt: now,
+        version: nextVersion,
+        clientSettings: finalSettings,
+        state: prevRecord.state,
+      });
+
+      await auditedWrite(
+        c.env,
+        c.env.DB.prepare(
+          `UPDATE projects
+           SET slug = ?, client_visible = ?, client_featured = ?, client_settings_json = ?,
+               client_dto_json = ?, version = ?, updated_at = ?
+           WHERE id = ?`
+        ).bind(
+          uniqueSlug,
+          finalSettings.enabled ? 1 : 0,
+          finalSettings.featured ? 1 : 0,
+          JSON.stringify(finalSettings),
+          clientDtoJson,
+          nextVersion,
+          now,
+          existing.id
+        ),
+        c.get('adminUser')!,
+        existing.id,
+        { ...prevRecord.state, clientSettings: prevRecord.clientSettings },
+        { ...prevRecord.state, clientSettings: finalSettings },
+        existing.version,
+        nextVersion
+      );
+
+      invalidationIds.push(existing.id, existing.slug, uniqueSlug);
+      updatedProjects.push({
+        ...prevRecord,
+        updatedAt: now,
+        version: nextVersion,
+        syncStatus: 'synced',
+        clientSettings: finalSettings,
+      });
+    }
+
+    if (featuredWinnerId) {
+      const cleared = await clearOtherFeaturedProjects(
+        c.env,
+        featuredWinnerId,
+        c.get('adminUser')!
+      );
+      for (const r of cleared) {
+        invalidationIds.push(r.id, r.slug);
+      }
+    }
+
+    runInBackground(
+      c,
+      allVisibleProjectInvalidationPaths(c.env, invalidationIds).then((paths) =>
+        purgeCacheKeys(edgeCache, c.req.url, paths)
+      )
+    );
+
+    return c.json(
+      {
+        settings: nextFirm,
+        updatedProjects,
+      },
+      200,
+      { 'Cache-Control': 'no-store' }
+    );
+  });
+
   app.delete('/api/admin/projects/:id', async (c) => {
     const id = c.req.param('id');
     const existing = await c.env.DB.prepare(
@@ -2672,7 +3002,8 @@ export function createWorkerApp(options?: WorkerAppOptions) {
         categoryRaw === 'site_survey' ||
         categoryRaw === 'logo' ||
         categoryRaw === 'signature' ||
-        categoryRaw === 'manpower'
+        categoryRaw === 'manpower' ||
+        categoryRaw === 'portfolio'
           ? categoryRaw
           : 'daily_log';
 

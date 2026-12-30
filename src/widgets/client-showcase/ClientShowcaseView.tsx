@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react';
 import {
+  ArrowLeft,
   ChevronLeft,
   ChevronRight,
   Compass,
@@ -679,10 +680,21 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
       {(loading || error || !activeDto) && (
         <div className="flex-1 flex flex-col">
           <header className="border-b border-stone-300 bg-[#F2F0EA] px-6 sm:px-10 py-4 flex items-center justify-between gap-4">
-            <div className="text-xs font-mono uppercase tracking-widest text-neutral-700">
-              Client Project Showcase // Dossier Portal
+            <div className="flex items-center gap-4 min-w-0">
+              <button
+                type="button"
+                onClick={() => navigateTo('/')}
+                className="inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-neutral-700 hover:text-neutral-950 transition-colors cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>All Portfolio Projects</span>
+              </button>
+              <span className="hidden sm:inline text-stone-400" aria-hidden="true">·</span>
+              <div className="hidden sm:block text-xs font-mono uppercase tracking-widest text-neutral-500 truncate">
+                Project Dossier
+              </div>
             </div>
-            <div className="flex items-center gap-4 text-xs font-mono">
+            <div className="flex items-center gap-4 text-xs font-mono shrink-0">
               <button
                 type="button"
                 onClick={() => void loadProjects(true)}
@@ -722,11 +734,19 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
                   Unable to Load Project Showcase
                 </h1>
                 <p className="text-sm text-neutral-600 max-w-md mx-auto">{error}</p>
-                <div className="flex items-center justify-center gap-3 pt-2">
+                <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('/')}
+                    className="px-4 py-2 bg-neutral-950 hover:bg-neutral-800 text-white text-xs font-mono uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Back to Firm Portfolio</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => void loadProjects(true)}
-                    className="px-4 py-2 bg-neutral-950 hover:bg-neutral-800 text-white text-xs font-mono uppercase tracking-wider cursor-pointer"
+                    className="px-4 py-2 border border-stone-400 hover:border-neutral-950 text-neutral-800 text-xs font-mono uppercase tracking-wider cursor-pointer"
                   >
                     Try Again
                   </button>
@@ -749,20 +769,28 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
                     Index Empty
                   </div>
                   <h1 className="text-xl font-bold tracking-tight text-neutral-950">
-                    No Client Projects Published Yet
+                    Project Dossier Not Found
                   </h1>
                   <p className="text-sm text-neutral-600">
-                    Project dossiers will appear here once an administrator enables public Client Showcase visibility for a site.
+                    This site dossier may be private or no longer published. Return to the firm portfolio to browse active public projects.
                   </p>
                 </div>
-                <div className="pt-2">
+                <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('/')}
+                    className="px-4 py-2 bg-neutral-950 hover:bg-neutral-800 text-white text-xs font-mono uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>All Portfolio Projects</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => navigateTo('/admin')}
-                    className="px-4 py-2 bg-neutral-950 hover:bg-neutral-800 text-white text-xs font-mono uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+                    className="px-4 py-2 border border-stone-400 hover:border-neutral-950 text-neutral-800 text-xs font-mono uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Lock className="w-3.5 h-3.5" />
-                    <span>Open Admin Workspace</span>
+                    <span>Admin Workspace</span>
                   </button>
                 </div>
               </div>
@@ -776,7 +804,16 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
         <>
         {/* Sticky Mobile & Tablet Summary Bar (<1024px) */}
         <div className="lg:hidden sticky top-0 z-30 bg-[#F2F0EA]/95 backdrop-blur-xs border-b border-stone-300 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0 flex items-center gap-2.5">
+          <div className="min-w-0 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigateTo('/')}
+              className="shrink-0 inline-flex items-center gap-1 pr-2 mr-0.5 border-r border-stone-300 text-[10px] font-mono uppercase tracking-wider text-neutral-700 hover:text-neutral-950 cursor-pointer"
+              title="Back to All Portfolio Projects"
+            >
+              <ArrowLeft className="w-3 h-3" />
+              <span>Portfolio</span>
+            </button>
             <span className="font-bold text-xs text-neutral-950 truncate">
               {activeDto.projectName}
             </span>
@@ -797,6 +834,17 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
           {/* Sticky Left Architectural Dossier Rail */}
           <aside className="lg:col-span-3 bg-[#F2F0EA] border-b lg:border-b-0 lg:border-r border-stone-300 lg:sticky lg:top-0 lg:h-dvh lg:overflow-y-auto p-4 sm:p-6 lg:p-8 flex flex-col justify-between gap-5 lg:gap-8">
             <div className="space-y-6">
+              <div className="pb-3 border-b border-stone-300">
+                <button
+                  type="button"
+                  onClick={() => navigateTo('/')}
+                  className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-neutral-700 hover:text-neutral-950 transition-colors cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                  <span>All Portfolio Projects</span>
+                </button>
+              </div>
+
               <div className="flex items-center justify-between gap-2 text-[11px] font-mono uppercase tracking-widest text-neutral-500">
                 <span className="truncate">
                   Index · {activeDto.referenceNo || 'SITE'}

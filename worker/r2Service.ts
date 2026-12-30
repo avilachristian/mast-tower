@@ -31,7 +31,8 @@ export type MediaCategory =
   | 'site_survey'
   | 'logo'
   | 'signature'
-  | 'manpower';
+  | 'manpower'
+  | 'portfolio';
 
 const MIME_TO_EXT: Record<string, string> = {
   'image/jpeg': 'jpg',

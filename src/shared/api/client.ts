@@ -8,10 +8,13 @@ import type {
 } from './access';
 import type {
   ClientProjectShowcaseDto,
+  ClientShowcasePhaseMode,
   ClientShowcaseSettings,
+  FirmPortfolioSettings,
   MastProjectState,
   ProjectFileCategory,
   ProjectFileItem,
+  PublicPortfolioResponseDto,
   PublicProjectSummary,
   PublicWorkerIdVerificationDto,
   SavedProjectRecord,
@@ -208,6 +211,11 @@ export async function requestJson<T>(
 
 export const apiClient = {
   // Public Client Showcase (uses 'no-cache' so browser honors ETag / 304 conditional revalidation)
+  fetchClientPortfolio: () =>
+    requestJson<PublicPortfolioResponseDto>('/api/client/portfolio', {
+      cache: 'no-cache',
+    }),
+
   fetchClientProjects: () =>
     requestJson<{ projects: ClientProjectShowcaseDto[] }>(
       '/api/client/projects',
@@ -307,6 +315,31 @@ export const apiClient = {
         body: JSON.stringify(patch),
       }
     ),
+
+  getAdminPortfolioSettings: () =>
+    requestJson<{ settings: FirmPortfolioSettings }>(
+      '/api/admin/portfolio-settings'
+    ),
+
+  saveAdminPortfolioSettings: (payload: {
+    firm?: Partial<FirmPortfolioSettings>;
+    projectUpdates?: Array<{
+      id: string;
+      enabled?: boolean;
+      featured?: boolean;
+      portfolioOrder?: number;
+      portfolioSummary?: string;
+      coverPhotoUrl?: string;
+      phaseMode?: ClientShowcasePhaseMode;
+    }>;
+  }) =>
+    requestJson<{
+      settings: FirmPortfolioSettings;
+      updatedProjects: SavedProjectRecord[];
+    }>('/api/admin/portfolio-settings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
 
   deleteAdminProject: (id: string) =>
     requestJson<{
@@ -411,7 +444,8 @@ export const apiClient = {
       | 'site_survey'
       | 'logo'
       | 'signature'
-      | 'manpower';
+      | 'manpower'
+      | 'portfolio';
   }) => {
     const formData = new FormData();
     formData.append('file', params.blob, params.filename);

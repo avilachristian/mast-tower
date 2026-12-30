@@ -1631,6 +1631,78 @@ export interface ClientShowcaseSettings {
   showReports: boolean;
   /** Defaults to true when omitted for backward compatibility. */
   show3DModel?: boolean;
+  /** Optional explicit display rank in the multi-project firm portfolio (lower appears first). */
+  portfolioOrder?: number;
+  /** Optional custom cover photo URL for the portfolio card; auto-selects latest field photo when omitted. */
+  coverPhotoUrl?: string;
+  /** Optional concise 1-2 sentence portfolio card excerpt. */
+  portfolioSummary?: string;
+}
+
+export interface FirmPortfolioSettings {
+  firmName: string;
+  headline: string;
+  tagline: string;
+  locationLabel?: string;
+  logoUrl?: string;
+  heroImageUrl?: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  websiteUrl?: string;
+  projectOrder: string[];
+  updatedAt: string;
+}
+
+export type PortfolioProjectStatus = 'completed' | 'in_progress';
+export type PortfolioDisciplineCategory = 'mast' | 'lidar';
+
+export interface PortfolioProjectCardDto {
+  id: string;
+  slug: string;
+  projectName: string;
+  location: string;
+  clientName: string;
+  contractor: string;
+  referenceNo: string;
+  projectType: ProjectType;
+  phaseMode: ClientShowcasePhaseMode;
+  discipline: PortfolioDisciplineCategory;
+  towerHeightM: number;
+  featured: boolean;
+  portfolioOrder: number;
+  updatedAt: string;
+  lastUpdated: string;
+  completionPct: number;
+  status: PortfolioProjectStatus;
+  foundationPct?: number;
+  verticalMastPct?: number;
+  lidarPct?: number;
+  coverPhotoUrl?: string;
+  summary: string;
+  highlightCount: number;
+  photoCount: number;
+  showPhotos: boolean;
+  showReports: boolean;
+  show3DModel: boolean;
+}
+
+export interface PortfolioAggregateStats {
+  totalProjects: number;
+  completedProjects: number;
+  inProgressProjects: number;
+  mastProjectCount: number;
+  lidarStationCount: number;
+  totalTowerHeightM: number;
+  averageCompletionPct: number;
+  totalDailyLogs: number;
+  totalFieldPhotos: number;
+}
+
+export interface PublicPortfolioResponseDto {
+  firm: FirmPortfolioSettings;
+  stats: PortfolioAggregateStats;
+  projects: PortfolioProjectCardDto[];
+  spotlightId: string | null;
 }
 
 export type ProjectSyncStatus = 'synced' | 'pending' | 'conflict' | 'local_only';

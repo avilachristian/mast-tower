@@ -1,0 +1,467 @@
+.access-page {
+  color: #172b3a;
+  background: #f4f7f8;
+  min-height: 100dvh;
+  padding: clamp(16px, 3vw, 40px);
+  font-size: 14px;
+}
+.access-page > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.access-page h1 {
+  font-size: 26px;
+  font-weight: 750;
+  letter-spacing: -0.7px;
+}
+.access-page h2 {
+  font-size: 18px;
+  font-weight: 700;
+  margin-bottom: 16px;
+}
+.access-page h3 {
+  font-weight: 650;
+  margin: 16px 0 8px;
+}
+.access-eyebrow {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  color: #337778;
+}
+.access-card {
+  background: white;
+  border: 1px solid #d7e1e6;
+  border-radius: 14px;
+  padding: 20px;
+  margin: 18px 0;
+  box-shadow: 0 3px 12px #17313d04;
+}
+.access-page button,
+.access-owner-tools button {
+  border: 1px solid #b6cbd1;
+  border-radius: 7px;
+  background: #fff;
+  padding: 8px 13px;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.access-page button:hover {
+  background: #eef6f6;
+}
+.access-page button[type='submit'],
+.access-tabs button[aria-pressed='true'] {
+  color: white;
+  background: #17666b;
+  border-color: #17666b;
+}
+.access-page button:disabled,
+.access-page fieldset:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.access-page form,
+.access-toolbar {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+.access-page label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.access-page label:has(input[type='checkbox']) {
+  flex-direction: row;
+  align-items: center;
+}
+.access-page input:not([type='checkbox']),
+.access-page select {
+  border: 1px solid #b9cbd1;
+  border-radius: 6px;
+  background: white;
+  padding: 8px 10px;
+  min-width: 120px;
+  max-width: 100%;
+  font-weight: 400;
+}
+.access-page input[type='number'] {
+  width: 130px;
+}
+.access-page input:focus,
+.access-page select:focus {
+  outline: 2px solid #349b9c;
+  outline-offset: 2px;
+}
+.access-page fieldset {
+  border: 0;
+  min-width: 0;
+}
+.access-page table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 12px;
+  text-align: left;
+}
+.access-page th {
+  font-weight: 650;
+  color: #586d7b;
+  background: #f4f8fa;
+}
+.access-page th,
+.access-page td {
+  border-bottom: 1px solid #e4ebef;
+  padding: 10px 12px;
+  vertical-align: top;
+}
+.access-page td button {
+  margin: 2px;
+  white-space: nowrap;
+}
+.access-page pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-width: 440px;
+  font-size: 11px;
+}
+.access-scroll {
+  overflow: auto;
+}
+.access-tabs {
+  display: flex;
+  gap: 8px;
+}
+.staff-header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.staff-workspace-style {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid #b9cbd1;
+  border-radius: 7px;
+  background: #f4f8fa;
+}
+.access-page .staff-workspace-style button {
+  border: 0;
+  border-radius: 5px;
+  padding: 6px 9px;
+  background: transparent;
+  color: #586d7b;
+}
+.access-page .staff-workspace-style button[aria-pressed='true'] {
+  background: #17666b;
+  color: #fff;
+}
+.access-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 16px 0;
+}
+.access-error {
+  border: 1px solid #ecb5b5;
+  background: #fff1f1;
+  padding: 14px;
+  border-radius: 8px;
+  color: #9c2929;
+  margin: 14px 0;
+}
+.access-notice {
+  border: 1px solid #e3cf99;
+  background: #fff9e9;
+  padding: 14px;
+  border-radius: 8px;
+  margin: 14px 0;
+}
+.access-owner-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-end;
+  padding: 0;
+  background: transparent;
+}
+.access-owner-tools button {
+  white-space: nowrap;
+}
+.access-owner-tools--sidebar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+.access-owner-tools--sidebar button {
+  width: 100%;
+  padding: 6px 4px;
+  font-size: 10px;
+}
+.access-overlay {
+  position: fixed;
+  inset: 0;
+  background: #10253599;
+  z-index: 100;
+  display: flex;
+  align-items: start;
+  justify-content: center;
+  padding: 3vh 12px;
+  overflow: auto;
+}
+.access-dialog {
+  width: min(1400px, 100%);
+  border-radius: 16px;
+  min-height: 0;
+  max-height: 94vh;
+  overflow: auto;
+  background: #f4f7f8;
+  border: 1px solid #d7e1e6;
+  box-shadow: 0 24px 70px #0a24335c;
+}
+.access-accounts-dialog {padding:28px 36px 30px;}
+.access-accounts-dialog > header {margin-bottom:12px;}
+.access-accounts-dialog h1 {font-size:28px;}
+.access-accounts-dialog h2 {font-size:17px;margin:8px 0 10px;}
+.access-accounts-dialog h3 {font-size:13px;margin:8px 0 6px;}
+.access-accounts-dialog .access-account-table {margin-bottom:4px;}
+.access-accounts-dialog table {font-size:12px;}
+.access-accounts-dialog th,.access-accounts-dialog td {padding:7px 10px;}
+.access-accounts-dialog .access-account-form {display:block;margin:0;}
+.access-accounts-dialog .access-account-form fieldset {display:block;padding:0;margin:0;}
+.access-account-credentials {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:10px 0 12px;}
+.access-account-credentials input,.access-accounts-dialog .access-account-form > fieldset > label input:not([type=checkbox]) {width:100%;}
+.access-account-options {display:grid;grid-template-columns:1fr 1fr;gap:24px;margin:2px 0 12px;}
+.access-account-checks {display:flex;align-items:center;flex-wrap:wrap;gap:6px 18px;}
+.access-account-checks label {flex-direction:row;align-items:center;}
+.access-accounts-dialog .access-account-form fieldset > label:has(input[type=checkbox]) {display:inline-flex;margin:0 18px 0 0;}
+.access-accounts-dialog .access-account-form .access-toolbar {margin:10px 0 0;}
+.access-accounts-dialog .access-account-form input:not([type=checkbox]) {height:36px;}
+.access-accounts-dialog > form:not(.access-account-form) {display:flex;align-items:end;gap:12px;margin-top:12px;}
+.access-accounts-dialog > form:not(.access-account-form) label {flex:1;}
+.access-accounts-dialog > form:not(.access-account-form) input {width:100%;}
+@media (min-width: 900px) and (min-height: 650px) {
+  .access-accounts-dialog {overflow:visible;}
+}
+@media (max-width: 700px) {
+  .access-accounts-dialog {padding:18px 16px 20px;}
+  .access-account-credentials,.access-account-options {grid-template-columns:1fr;gap:8px;}
+}
+html[data-admin-style='swiss'] .access-owner-tools--sidebar button {
+  border-color: #a8a29e;
+  border-radius: 0;
+  background: #f7f6f2;
+  color: #262626;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+html[data-admin-style='swiss'] .access-owner-tools--sidebar button:hover {
+  border-color: #0a0a0a;
+  background: #f2f0ea;
+}
+html[data-admin-style='swiss'] .staff-workspace {
+  background: #f7f6f2;
+  color: #0a0a0a;
+}
+html[data-admin-style='swiss'] .staff-workspace .access-eyebrow {
+  color: #57534e;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+html[data-admin-style='swiss'] .staff-workspace .access-card {
+  border-color: #d6d3cd;
+  border-radius: 0;
+  background: #f7f6f2;
+  box-shadow: none;
+}
+html[data-admin-style='swiss'] .staff-workspace .access-card h2,
+html[data-admin-style='swiss'] .staff-workspace h1,
+html[data-admin-style='swiss'] .staff-workspace h3 {
+  color: #0a0a0a;
+}
+html[data-admin-style='swiss'] .staff-workspace h3,
+html[data-admin-style='swiss'] .staff-workspace label,
+html[data-admin-style='swiss'] .staff-workspace th {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+html[data-admin-style='swiss'] .staff-workspace label {
+  color: #262626;
+}
+html[data-admin-style='swiss'] .staff-workspace th {
+  background: #f2f0ea;
+  color: #57534e;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+html[data-admin-style='swiss'] .staff-workspace th,
+html[data-admin-style='swiss'] .staff-workspace td {
+  border-color: #d6d3cd;
+}
+html[data-admin-style='swiss'] .staff-workspace input:not([type='checkbox']),
+html[data-admin-style='swiss'] .staff-workspace select {
+  border-color: #a8a29e;
+  border-radius: 0;
+  background: #fff;
+  color: #0a0a0a;
+}
+html[data-admin-style='swiss'] .staff-workspace input:focus,
+html[data-admin-style='swiss'] .staff-workspace select:focus {
+  outline-color: #0a0a0a;
+}
+html[data-admin-style='swiss'] .staff-workspace button {
+  border-color: #a8a29e;
+  border-radius: 0;
+  background: #f7f6f2;
+  color: #171717;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  text-transform: uppercase;
+}
+html[data-admin-style='swiss'] .staff-workspace button:hover {
+  border-color: #0a0a0a;
+  background: #f2f0ea;
+}
+html[data-admin-style='swiss'] .staff-workspace button[type='submit'],
+html[data-admin-style='swiss'] .staff-workspace .access-tabs button[aria-pressed='true'] {
+  border-color: #0a0a0a;
+  background: #0a0a0a;
+  color: #fff;
+}
+html[data-admin-style='swiss'] .staff-workspace .staff-workspace-style {
+  gap: 0;
+  padding: 2px;
+  border-color: #a8a29e;
+  border-radius: 0;
+  background: #f2f0ea;
+}
+html[data-admin-style='swiss'] .staff-workspace .staff-workspace-style button {
+  border: 0;
+  border-radius: 0;
+  padding: 6px 9px;
+  background: transparent;
+  color: #57534e;
+}
+html[data-admin-style='swiss'] .staff-workspace .staff-workspace-style button[aria-pressed='true'] {
+  background: #0a0a0a;
+  color: #fff;
+}
+html[data-admin-style='swiss'] .access-owner-tools--toolbar button {
+  border-color: #d6d3cd;
+  border-radius: 0;
+  background: #f7f6f2;
+  color: #262626;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+html[data-admin-style='swiss'] .access-owner-tools--toolbar button:hover {
+  border-color: #0a0a0a;
+  background: #f2f0ea;
+}
+html[data-admin-style='swiss'] .access-overlay {
+  background: rgb(10 10 10 / 56%);
+}
+html[data-admin-style='swiss'] .access-dialog {
+  border-color: #a8a29e;
+  border-radius: 0;
+  background: #f7f6f2;
+  color: #0a0a0a;
+  box-shadow: none;
+}
+html[data-admin-style='swiss'] .access-dialog h1,
+html[data-admin-style='swiss'] .access-dialog h2 {
+  color: #0a0a0a;
+  letter-spacing: -0.025em;
+}
+html[data-admin-style='swiss'] .access-dialog h3,
+html[data-admin-style='swiss'] .access-dialog label,
+html[data-admin-style='swiss'] .access-dialog th {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+html[data-admin-style='swiss'] .access-dialog th {
+  background: #f2f0ea;
+  color: #57534e;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+html[data-admin-style='swiss'] .access-dialog th,
+html[data-admin-style='swiss'] .access-dialog td {
+  border-color: #d6d3cd;
+}
+html[data-admin-style='swiss'] .access-dialog button {
+  border-color: #a8a29e;
+  border-radius: 0;
+  background: #f7f6f2;
+  color: #171717;
+}
+html[data-admin-style='swiss'] .access-dialog button:hover {
+  border-color: #0a0a0a;
+  background: #f2f0ea;
+}
+html[data-admin-style='swiss'] .access-dialog button[type='submit'] {
+  border-color: #0a0a0a;
+  background: #0a0a0a;
+  color: #fff;
+}
+html[data-admin-style='swiss'] .access-dialog input:not([type='checkbox']),
+html[data-admin-style='swiss'] .access-dialog select {
+  border-color: #a8a29e;
+  border-radius: 0;
+  background: #fff;
+  color: #0a0a0a;
+}
+html[data-admin-style='swiss'] .access-dialog input:focus,
+html[data-admin-style='swiss'] .access-dialog select:focus {
+  outline-color: #0a0a0a;
+}
+.access-dialog form fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+}
+@media print {
+  .access-page {
+    background: white;
+    padding: 0;
+  }
+  .access-page > header button,
+  .access-toolbar,
+  .access-tabs,
+  .access-page form,
+  .access-page button,
+  .access-page h3,
+  .access-owner-tools {
+    display: none !important;
+  }
+  .access-card {
+    box-shadow: none;
+    border: 0;
+    padding: 6px;
+    margin: 10px 0;
+  }
+  .access-scroll {
+    overflow: visible;
+  }
+  .access-page th,
+  .access-page td {
+    padding: 6px;
+    font-size: 9px;
+  }
+  .access-page fieldset:disabled {
+    opacity: 1;
+  }
+}
