@@ -1,4 +1,7 @@
-import type { MastProjectState } from '../src/entities/project/types';
+import type {
+  ClientShowcaseSettings,
+  MastProjectState,
+} from '../src/entities/project/types';
 import {
   canAcceptUpload,
   evaluateR2Quota,
@@ -217,6 +220,20 @@ export function extractMediaKeysFromProjectState(
   collectUrl(state.reportDetails?.approvedSignatureUrl);
   collectUrl(state.reportDetails?.safetyOfficerSignatureUrl);
 
+  return keys;
+}
+
+export function extractMediaKeysFromClientSettings(
+  settings: ClientShowcaseSettings | undefined | null
+): Set<string> {
+  const keys = new Set<string>();
+  if (!settings) return keys;
+  const coverKey = extractObjectKeyFromMediaUrl(settings.coverPhotoUrl);
+  if (coverKey) keys.add(coverKey);
+  for (const item of settings.showcaseGallery ?? []) {
+    const k = extractObjectKeyFromMediaUrl(item?.url);
+    if (k) keys.add(k);
+  }
   return keys;
 }
 

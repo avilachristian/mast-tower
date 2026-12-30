@@ -1,12 +1,16 @@
-import { ImagePlus, Printer, RotateCcw, Trash2 } from 'lucide-react';
+import { ExternalLink, ImagePlus, Printer, RotateCcw, Trash2 } from 'lucide-react';
+import { resolveClientShowcaseSettings } from '@/entities/project/clientProjection';
 import { DEFAULT_SAFETY_OFFICER_NAME } from '@/entities/project/materialConstants';
+import { isPortfolioEligibleProjectType } from '@/entities/project/portfolio';
 import type { MastProjectState, ReportDetailsSpec } from '@/entities/project/types';
 import { createDefaultReportLogos, resolveReportLogos } from '@/shared/assets/defaultLogos';
 import { todayLocalIso } from '@/shared/lib/dateUtils';
 import { uploadOrStageProjectImage } from '@/shared/lib/imageUpload';
+import { navigateTo } from '@/shared/lib/router';
 import { useProjectStore } from '@/shared/state/projectStore';
 import { ReportLetterhead } from '@/widgets/report/ReportLetterhead';
 import { SignatureUploadControl } from '@/widgets/report/SignatureUploadControl';
+import { ProjectPresentationEditor } from '@/widgets/settings/ProjectPresentationEditor';
 
 type LogoPosition = 'left' | 'center' | 'right';
 
@@ -35,6 +39,21 @@ export function ProjectReportDetailsPanel({
     mode === 'safety' || (mode === undefined && project.projectType === 'safety_officer');
   const isSiteSurveyMode =
     mode === 'site_survey' || (mode === undefined && project.projectType === 'site_survey');
+  const targetProjectId = projectId || useProjectStore((s) => s.activeProjectId);
+  const projectRecord = useProjectStore((s) =>
+    s.projects.find((p) => p.id === targetProjectId)
+  );
+  const updateProjectClientSettings = useProjectStore(
+    (s) => s.updateProjectClientSettings
+  );
+  const showPresentationEditor =
+    !isSafetyMode &&
+    !isSiteSurveyMode &&
+    Boolean(projectRecord) &&
+    isPortfolioEligibleProjectType(project.projectType);
+  const resolvedClientSettings = projectRecord
+    ? resolveClientShowcaseSettings(projectRecord)
+    : null;
   const details: ReportDetailsSpec = project.reportDetails ?? {};
   const resolvedLogos = resolveReportLogos(details.logos);
   const previewDetails: ReportDetailsSpec = isSafetyMode
@@ -792,6 +811,52 @@ export function ProjectReportDetailsPanel({
                 />
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Public Client Presentation & Curated R2 Showcase Gallery */}
+        {showPresentationEditor && projectRecord && resolvedClientSettings && (
+          <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 shadow-2xs space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Public Presentation &amp; Curated R2 Showcase Gallery
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Customize the narrative, technical specifications, hero cover, and Cloudflare R2 gallery displayed on this project&apos;s public presentation page. Changes sync automatically.
+                </p>
+              </div>
+              {resolvedClientSettings.enabled && resolvedClientSettings.slug && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigateTo(
+                      `/p/${encodeURIComponent(resolvedClientSettings.slug || projectRecord.id)}`
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg text-slate-800 hover:bg-slate-900 hover:text-white transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Preview Presentation</span>
+                </button>
+              )}
+            </div>
+
+            <ProjectPresentationEditor
+              projectId={projectRecord.id}
+              projectName={
+                details.projectName?.trim() ||
+                project.projectName?.trim() ||
+                'Untitled Project'
+              }
+              coverPhotoUrl={resolvedClientSettings.coverPhotoUrl ?? ''}
+              portfolioSummary={resolvedClientSettings.portfolioSummary ?? ''}
+              showcaseGallery={resolvedClientSettings.showcaseGallery ?? []}
+              presentation={resolvedClientSettings.presentation ?? {}}
+              onChange={(patch) =>
+                updateProjectClientSettings(projectRecord.id, patch)
+              }
+            />
           </div>
         )}
       </div>

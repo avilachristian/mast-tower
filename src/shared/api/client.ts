@@ -14,10 +14,13 @@ import type {
   MastProjectState,
   ProjectFileCategory,
   ProjectFileItem,
+  ProjectPresentationInfo,
   PublicPortfolioResponseDto,
   PublicProjectSummary,
   PublicWorkerIdVerificationDto,
+  R2MediaObjectItem,
   SavedProjectRecord,
+  ShowcaseGalleryPhoto,
 } from '@/entities/project/types';
 import type { R2StorageStatus } from '@/shared/storage/r2Quota';
 
@@ -316,6 +319,21 @@ export const apiClient = {
       }
     ),
 
+  listAdminMedia: (params?: {
+    projectId?: string;
+    category?: string;
+    limit?: number;
+  }) => {
+    const query = new URLSearchParams();
+    if (params?.projectId) query.set('projectId', params.projectId);
+    if (params?.category) query.set('category', params.category);
+    if (params?.limit) query.set('limit', String(params.limit));
+    const qs = query.toString();
+    return requestJson<{ items: R2MediaObjectItem[] }>(
+      `/api/admin/media${qs ? `?${qs}` : ''}`
+    );
+  },
+
   getAdminPortfolioSettings: () =>
     requestJson<{ settings: FirmPortfolioSettings }>(
       '/api/admin/portfolio-settings'
@@ -331,6 +349,8 @@ export const apiClient = {
       portfolioSummary?: string;
       coverPhotoUrl?: string;
       phaseMode?: ClientShowcasePhaseMode;
+      showcaseGallery?: ShowcaseGalleryPhoto[];
+      presentation?: ProjectPresentationInfo;
     }>;
   }) =>
     requestJson<{

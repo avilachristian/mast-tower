@@ -271,6 +271,10 @@ export function resolveProjectCoverPhoto(
 ): string | undefined {
   const custom = sanitizeSafePublicMediaUrl(dto.settings.coverPhotoUrl);
   if (custom) return custom;
+  for (const item of dto.settings.showcaseGallery ?? []) {
+    const safe = sanitizeSafePublicMediaUrl(item.url);
+    if (safe) return safe;
+  }
   if (!dto.settings.showPhotos) return undefined;
   for (const h of dto.highlights ?? []) {
     for (const photo of h.photos ?? []) {
@@ -293,12 +297,17 @@ export function buildPortfolioProjectCard(
   const status: PortfolioProjectStatus =
     phase.completionPct >= 99.9 ? 'completed' : 'in_progress';
 
-  const photoCount = dto.settings.showPhotos
+  const curatedGalleryCount = (dto.settings.showcaseGallery ?? []).filter((g) =>
+    Boolean(sanitizeSafePublicMediaUrl(g.url))
+  ).length;
+  const fallbackPhotoCount = dto.settings.showPhotos
     ? (dto.highlights ?? []).reduce(
         (sum, h) => sum + (h.photos?.length ?? 0),
         0
       )
     : 0;
+  const photoCount =
+    curatedGalleryCount > 0 ? curatedGalleryCount : fallbackPhotoCount;
 
   const fallbackSummary =
     discipline === 'lidar'
@@ -306,6 +315,8 @@ export function buildPortfolioProjectCard(
       : dto.settings.phaseMode === 'foundation'
         ? `${dto.towerHeightM}m guyed lattice meteorological mast civil foundation works across ${dto.foundations.length} engineered pads.`
         : `${dto.towerHeightM}m guyed lattice meteorological mast civil foundation works and vertical tower erection.`;
+
+  const coverUrl = resolveProjectCoverPhoto(dto);
 
   return {
     id: dto.id,
@@ -332,11 +343,11 @@ export function buildPortfolioProjectCard(
       ? { verticalMastPct: phase.verticalMastPct }
       : {}),
     ...(phase.lidarPct !== undefined ? { lidarPct: phase.lidarPct } : {}),
-    ...(resolveProjectCoverPhoto(dto)
-      ? { coverPhotoUrl: resolveProjectCoverPhoto(dto) }
-      : {}),
+    ...(coverUrl ? { coverPhotoUrl: coverUrl } : {}),
     summary:
       dto.settings.portfolioSummary?.trim() ||
+      dto.settings.presentation?.subtitle?.trim() ||
+      dto.settings.presentation?.overview?.trim() ||
       dto.settings.welcomeNote?.trim() ||
       fallbackSummary,
     highlightCount: dto.highlights?.length ?? 0,

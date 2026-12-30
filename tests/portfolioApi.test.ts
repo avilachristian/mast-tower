@@ -144,7 +144,38 @@ describe('Multi-Project Firm Portfolio Worker API', () => {
     const publicImageRes = await call(uploaded.url, 'GET');
     expect(publicImageRes.status).toBe(200);
 
-    // Save firm portfolio settings & order LiDAR first, Mast second (and try sneaking safety project in)
+    // Upload an engineering daily_log photo and an internal safety_report photo to verify R2 media browser scoping
+    const dailyForm = new FormData();
+    dailyForm.append('file', new File([PNG_1X1_BYTES], 'mast-erection.png', { type: 'image/png' }));
+    dailyForm.append('projectId', 'proj-mast-1');
+    dailyForm.append('category', 'daily_log');
+    const dailyUploadRes = await call('/api/admin/images/upload', 'POST', dailyForm, cookie);
+    expect(dailyUploadRes.status).toBe(201);
+    const dailyUploaded = (await dailyUploadRes.json()) as { url: string };
+
+    const safetyForm = new FormData();
+    safetyForm.append('file', new File([PNG_1X1_BYTES], 'osh-private.png', { type: 'image/png' }));
+    safetyForm.append('projectId', 'proj-safety-1');
+    safetyForm.append('category', 'safety_report');
+    const safetyUploadRes = await call('/api/admin/images/upload', 'POST', safetyForm, cookie);
+    expect(safetyUploadRes.status).toBe(201);
+    const safetyUploaded = (await safetyUploadRes.json()) as { url: string };
+
+    // Admin R2 media browser lists public-safe engineering & portfolio images, excluding safety_report / safety_officer
+    const unauthMediaRes = await call('/api/admin/media', 'GET');
+    expect(unauthMediaRes.status).toBe(401);
+
+    const mediaRes = await call('/api/admin/media', 'GET', undefined, cookie);
+    expect(mediaRes.status).toBe(200);
+    const mediaPayload = (await mediaRes.json()) as {
+      items: Array<{ url: string; category: string; projectId: string | null }>;
+    };
+    const returnedUrls = mediaPayload.items.map((item) => item.url);
+    expect(returnedUrls).toContain(uploaded.url);
+    expect(returnedUrls).toContain(dailyUploaded.url);
+    expect(returnedUrls).not.toContain(safetyUploaded.url);
+
+    // Save firm portfolio settings, curated R2 showcaseGallery, and presentation fields
     const saveRes = await call(
       '/api/admin/portfolio-settings',
       'PUT',
@@ -171,6 +202,23 @@ describe('Multi-Project Firm Portfolio Worker API', () => {
             featured: true,
             portfolioOrder: 1,
             portfolioSummary: '120m guyed lattice meteorological mast.',
+            coverPhotoUrl: dailyUploaded.url,
+            showcaseGallery: [
+              {
+                id: 'sg-1',
+                url: dailyUploaded.url,
+                caption: 'Completed 120m mast assembly along ridge',
+              },
+            ],
+            presentation: {
+              subtitle: '120m Guyed Lattice Meteorological Mast',
+              overview: 'Turnkey civil foundations and vertical erection.',
+              scopeOfWork: '13 reinforced concrete pads and 16-layer guyed mast.',
+              projectTimeline: 'Q4 2026 · 62 Field Days',
+              siteConditions: '1,420m ASL Highland Ridge',
+              highlights: ['Zero LTI across civil and rigging scopes'],
+              keySpecs: [{ label: 'Concrete Grade', value: '28 MPa Ready-Mix' }],
+            },
           },
           {
             id: 'proj-safety-1',
@@ -183,6 +231,36 @@ describe('Multi-Project Firm Portfolio Worker API', () => {
       cookie
     );
     expect(saveRes.status).toBe(200);
+
+    // Curated R2 daily_log image chosen for published project is now publicly servable, while safety photo remains blocked
+    const curatedImgRes = await call(dailyUploaded.url, 'GET');
+    expect(curatedImgRes.status).toBe(200);
+    const blockedSafetyImgRes = await call(safetyUploaded.url, 'GET');
+    expect(blockedSafetyImgRes.status).toBe(401);
+
+    // Public project showcase DTO returns curated gallery and presentation details
+    const pubProjRes = await call('/api/client/projects/proj-mast-1', 'GET');
+    expect(pubProjRes.status).toBe(200);
+    const pubProj = (await pubProjRes.json()) as {
+      project: {
+        settings: {
+          showcaseGallery?: Array<{ url: string; caption?: string }>;
+          presentation?: {
+            subtitle?: string;
+            scopeOfWork?: string;
+            keySpecs?: Array<{ label: string; value: string }>;
+          };
+        };
+      };
+    };
+    expect(pubProj.project.settings.showcaseGallery).toHaveLength(1);
+    expect(pubProj.project.settings.showcaseGallery?.[0].url).toBe(dailyUploaded.url);
+    expect(pubProj.project.settings.presentation?.subtitle).toBe(
+      '120m Guyed Lattice Meteorological Mast'
+    );
+    expect(pubProj.project.settings.presentation?.keySpecs).toEqual([
+      { label: 'Concrete Grade', value: '28 MPa Ready-Mix' },
+    ]);
 
     // Public portfolio endpoint returns firm settings, ordered eligible projects, and aggregate stats
     const pubRes = await call('/api/client/portfolio', 'GET');

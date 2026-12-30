@@ -177,9 +177,10 @@ function formatDossierCapabilities(card: PortfolioProjectCardDto): string {
   const caps = [card.discipline === 'lidar' ? '2D Station Plan' : '2D Plans'];
   if (card.discipline === 'mast' && card.show3DModel) caps.push('3D Model');
   if (card.showPhotos && card.photoCount > 0) {
-    caps.push(`${card.photoCount} Photos`);
+    caps.push(
+      `${card.photoCount} ${card.photoCount === 1 ? 'Photo' : 'Photos'}`
+    );
   }
-  if (card.showReports) caps.push('PDF Reports');
   return caps.join(' · ');
 }
 
@@ -870,7 +871,7 @@ export function FirmPortfolioView() {
                           {formatDossierCapabilities(spotlightProject)}
                         </span>
                         <span className="text-xs font-semibold text-neutral-950 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
-                          <span>Open Dossier</span>
+                          <span>Open Presentation</span>
                           <ArrowRight className="w-3.5 h-3.5 transition-transform duration-150 group-hover:translate-x-0.5" />
                         </span>
                       </div>
@@ -982,7 +983,7 @@ export function FirmPortfolioView() {
                               {formatDossierCapabilities(card)}
                             </span>
                             <span className="text-xs font-semibold text-neutral-950 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0">
-                              <span>Open Dossier</span>
+                              <span>Open Presentation</span>
                               <ArrowRight className="w-3.5 h-3.5 transition-transform duration-150 group-hover:translate-x-0.5" />
                             </span>
                           </div>

@@ -1621,6 +1621,48 @@ export type ClientShowcasePhaseMode =
   | 'vertical_mast'
   | 'lidar';
 
+export interface ShowcaseGalleryPhoto {
+  id: string;
+  url: string;
+  caption?: string;
+}
+
+export interface ProjectPresentationSpec {
+  label: string;
+  value: string;
+}
+
+export interface ProjectPresentationInfo {
+  /** Short editorial subtitle shown under the project title on the presentation page. */
+  subtitle?: string;
+  /** Narrative project overview for client & portfolio visitors. */
+  overview?: string;
+  /** Concise scope of works description. */
+  scopeOfWork?: string;
+  /** Project duration or milestone schedule (e.g. "Q3 – Q4 2026 · 68 Days"). */
+  projectTimeline?: string;
+  /** Elevation, terrain, or site conditions note (e.g. "1,420m ASL · Highland Ridge"). */
+  siteConditions?: string;
+  /** Key project deliverables or engineering milestones (bullet list). */
+  highlights?: string[];
+  /** Custom technical specifications (label/value pairs). */
+  keySpecs?: ProjectPresentationSpec[];
+  /** Optional engineering notes or execution commentary. */
+  engineeringNotes?: string;
+}
+
+export interface R2MediaObjectItem {
+  objectKey: string;
+  url: string;
+  projectId: string | null;
+  projectName?: string | null;
+  category: string;
+  contentType: string;
+  sizeBytes: number;
+  originalName: string | null;
+  createdAt: string;
+}
+
 export interface ClientShowcaseSettings {
   enabled: boolean;
   featured: boolean;
@@ -1637,6 +1679,10 @@ export interface ClientShowcaseSettings {
   coverPhotoUrl?: string;
   /** Optional concise 1-2 sentence portfolio card excerpt. */
   portfolioSummary?: string;
+  /** Curated R2 cloud images chosen by admin for the project presentation gallery. */
+  showcaseGallery?: ShowcaseGalleryPhoto[];
+  /** Editorial presentation details configured for the project showcase page. */
+  presentation?: ProjectPresentationInfo;
 }
 
 export interface FirmPortfolioSettings {

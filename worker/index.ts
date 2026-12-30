@@ -18,7 +18,10 @@ import type {
   ClientShowcaseSettings,
   FirmPortfolioSettings,
   MastProjectState,
+  ProjectPresentationInfo,
+  R2MediaObjectItem,
   SavedProjectRecord,
+  ShowcaseGalleryPhoto,
 } from '../src/entities/project/types';
 import {
   authenticateAdminCredentials,
@@ -35,6 +38,7 @@ import {
 import {
   chunkArray,
   cleanupOrphanedMediaKeys,
+  extractMediaKeysFromClientSettings,
   extractMediaKeysFromProjectState,
   getR2StorageStatus,
   MEDIA_URL_PREFIX,
@@ -394,6 +398,17 @@ async function clearOtherFeaturedProjects(
   }
 
   return list.map((r) => ({ id: r.id, slug: r.slug }));
+}
+
+function extractAllProjectMediaKeys(
+  state: MastProjectState | undefined | null,
+  clientSettings?: ClientShowcaseSettings | null
+): Set<string> {
+  const keys = extractMediaKeysFromProjectState(state);
+  for (const k of extractMediaKeysFromClientSettings(clientSettings)) {
+    keys.add(k);
+  }
+  return keys;
 }
 
 async function linkProjectMediaKeys(
@@ -2505,8 +2520,11 @@ export function createWorkerApp(options?: WorkerAppOptions) {
       ? await clearOtherFeaturedProjects(c.env, id, c.get('adminUser')!)
       : [];
 
-    const prevKeys = extractMediaKeysFromProjectState(prevRecord.state);
-    const nextKeys = extractMediaKeysFromProjectState(body.state);
+    const prevKeys = extractAllProjectMediaKeys(
+      prevRecord.state,
+      prevRecord.clientSettings
+    );
+    const nextKeys = extractAllProjectMediaKeys(body.state, finalSettings);
     await linkProjectMediaKeys(c.env, id, nextKeys);
 
     const removedKeys: string[] = [];
@@ -2665,7 +2683,11 @@ export function createWorkerApp(options?: WorkerAppOptions) {
       ? await clearOtherFeaturedProjects(c.env, id, c.get('adminUser')!)
       : [];
 
-    const mediaKeys = extractMediaKeysFromProjectState(prevRecord.state);
+    const mediaKeys = extractAllProjectMediaKeys(
+      prevRecord.state,
+      finalSettings
+    );
+    await linkProjectMediaKeys(c.env, id, mediaKeys);
     runInBackground(
       c,
       allVisibleProjectInvalidationPaths(c.env, [
@@ -2698,6 +2720,79 @@ export function createWorkerApp(options?: WorkerAppOptions) {
     });
   });
 
+  app.get('/api/admin/media', async (c) => {
+    const projectIdFilter = c.req.query('projectId')?.trim() || '';
+    const categoryFilter = c.req.query('category')?.trim() || '';
+    const rawLimit = Number.parseInt(c.req.query('limit') || '160', 10);
+    const limit = Number.isFinite(rawLimit)
+      ? Math.min(200, Math.max(1, rawLimit))
+      : 160;
+
+    const allowedPublicCategories = [
+      'daily_log',
+      'inspection',
+      'weekly_report',
+      'portfolio',
+      'logo',
+    ];
+
+    const clauses: string[] = [
+      `m.category IN (${allowedPublicCategories.map(() => '?').join(', ')})`,
+      `(p.project_type IS NULL OR p.project_type NOT IN ('safety_officer', 'site_survey'))`,
+    ];
+    const bindings: Array<string | number> = [...allowedPublicCategories];
+
+    if (projectIdFilter) {
+      clauses.push('m.project_id = ?');
+      bindings.push(projectIdFilter);
+    }
+    if (
+      categoryFilter &&
+      allowedPublicCategories.includes(categoryFilter)
+    ) {
+      clauses.push('m.category = ?');
+      bindings.push(categoryFilter);
+    }
+
+    const sql = `
+      SELECT m.object_key, m.project_id, m.category, m.content_type,
+             m.size_bytes, m.original_name, m.created_at, p.name AS project_name
+      FROM media_objects m
+      LEFT JOIN projects p ON p.id = m.project_id
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY m.created_at DESC
+      LIMIT ?
+    `;
+    bindings.push(limit);
+
+    const rows = await c.env.DB.prepare(sql)
+      .bind(...bindings)
+      .all<{
+        object_key: string;
+        project_id: string | null;
+        category: string;
+        content_type: string;
+        size_bytes: number;
+        original_name: string | null;
+        created_at: string;
+        project_name: string | null;
+      }>();
+
+    const items: R2MediaObjectItem[] = (rows.results ?? []).map((r) => ({
+      objectKey: r.object_key,
+      url: `${MEDIA_URL_PREFIX}${r.object_key}`,
+      projectId: r.project_id,
+      projectName: r.project_name ?? null,
+      category: r.category,
+      contentType: r.content_type,
+      sizeBytes: r.size_bytes,
+      originalName: r.original_name,
+      createdAt: r.created_at,
+    }));
+
+    return c.json({ items }, 200, { 'Cache-Control': 'no-store' });
+  });
+
   app.get('/api/admin/portfolio-settings', async (c) => {
     const saved = await readFirmPortfolioSettings(c.env);
     return c.json(
@@ -2719,6 +2814,8 @@ export function createWorkerApp(options?: WorkerAppOptions) {
           portfolioSummary?: string;
           coverPhotoUrl?: string;
           phaseMode?: ClientShowcasePhaseMode;
+          showcaseGallery?: ShowcaseGalleryPhoto[];
+          presentation?: ProjectPresentationInfo;
         }>;
       }>()
       .catch(() => null);
@@ -2805,6 +2902,12 @@ export function createWorkerApp(options?: WorkerAppOptions) {
             ? { coverPhotoUrl: item.coverPhotoUrl }
             : {}),
           ...(item.phaseMode !== undefined ? { phaseMode: item.phaseMode } : {}),
+          ...(item.showcaseGallery !== undefined
+            ? { showcaseGallery: item.showcaseGallery }
+            : {}),
+          ...(item.presentation !== undefined
+            ? { presentation: item.presentation }
+            : {}),
         },
       });
 
@@ -2850,6 +2953,12 @@ export function createWorkerApp(options?: WorkerAppOptions) {
         { ...prevRecord.state, clientSettings: finalSettings },
         existing.version,
         nextVersion
+      );
+
+      await linkProjectMediaKeys(
+        c.env,
+        existing.id,
+        extractAllProjectMediaKeys(prevRecord.state, finalSettings)
       );
 
       invalidationIds.push(existing.id, existing.slug, uniqueSlug);

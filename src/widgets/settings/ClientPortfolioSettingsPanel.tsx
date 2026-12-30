@@ -3,9 +3,9 @@ import {
   ArrowDown,
   ArrowUp,
   Briefcase,
-  Check,
   ChevronDown,
   ChevronUp,
+  Cloud,
   ExternalLink,
   Eye,
   EyeOff,
@@ -27,7 +27,9 @@ import {
 import type {
   ClientShowcasePhaseMode,
   FirmPortfolioSettings,
+  ProjectPresentationInfo,
   SavedProjectRecord,
+  ShowcaseGalleryPhoto,
 } from '@/entities/project/types';
 import { apiClient } from '@/shared/api/client';
 import {
@@ -38,6 +40,8 @@ import {
 import { navigateTo } from '@/shared/lib/router';
 import { useFeedbackStore } from '@/shared/state/feedbackStore';
 import { useProjectStore } from '@/shared/state/projectStore';
+import { ProjectPresentationEditor } from './ProjectPresentationEditor';
+import { R2MediaPickerModal } from './R2MediaPickerModal';
 
 interface EditablePortfolioProject {
   id: string;
@@ -54,8 +58,9 @@ interface EditablePortfolioProject {
   portfolioSummary: string;
   coverPhotoUrl: string;
   phaseMode: ClientShowcasePhaseMode;
+  showcaseGallery: ShowcaseGalleryPhoto[];
+  presentation: ProjectPresentationInfo;
   autoCoverUrl: string | null;
-  candidatePhotos: Array<{ url: string; label: string }>;
 }
 
 function collectCandidateSitePhotos(
@@ -124,8 +129,9 @@ function buildEditableProjects(
       portfolioSummary: settings.portfolioSummary ?? '',
       coverPhotoUrl: settings.coverPhotoUrl ?? '',
       phaseMode: settings.phaseMode,
+      showcaseGallery: settings.showcaseGallery ?? [],
+      presentation: settings.presentation ?? {},
       autoCoverUrl,
-      candidatePhotos,
     });
   }
 
@@ -172,10 +178,10 @@ export function ClientPortfolioSettingsPanel({
   const [saving, setSaving] = useState(false);
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [heroR2PickerOpen, setHeroR2PickerOpen] = useState(false);
 
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const heroInputRef = useRef<HTMLInputElement | null>(null);
-  const coverInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const loadPortfolioConfig = useCallback(async () => {
     setLoading(true);
@@ -331,6 +337,8 @@ export function ClientPortfolioSettingsPanel({
         portfolioSummary: item.portfolioSummary.trim(),
         coverPhotoUrl: item.coverPhotoUrl.trim(),
         phaseMode: item.phaseMode,
+        showcaseGallery: item.showcaseGallery,
+        presentation: item.presentation,
       }));
 
       const res = await apiClient.saveAdminPortfolioSettings({
@@ -419,7 +427,7 @@ export function ClientPortfolioSettingsPanel({
               Firm Branding &amp; Selected Works
             </h3>
             <p className="text-xs text-neutral-600 mt-0.5">
-              Curate the public firm portfolio at <span className="font-mono">/</span>. Published projects open into full interactive 2D, 3D, gallery, and report dossiers.
+              Curate the public firm portfolio at <span className="font-mono">/</span>. Published projects open into clean editorial presentations with interactive 2D/3D diagrams and curated R2 galleries.
             </p>
           </div>
         </div>
@@ -744,25 +752,36 @@ export function ClientPortfolioSettingsPanel({
                   }
                 }}
               />
-              <button
-                type="button"
-                disabled={Boolean(uploadingKey) || isOffline}
-                onClick={() => heroInputRef.current?.click()}
-                className="w-full py-1.5 px-3 border border-stone-300 bg-white hover:border-neutral-950 text-[11px] font-mono uppercase tracking-wider text-neutral-800 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                {uploadingKey === 'hero' ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Upload className="w-3.5 h-3.5" />
-                )}
-                <span>
-                  {uploadingKey === 'hero'
-                    ? 'Uploading Hero Photo...'
-                    : firm.heroImageUrl
-                      ? 'Replace Hero Photo'
-                      : 'Upload Custom Hero Photo'}
-                </span>
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={Boolean(uploadingKey) || isOffline}
+                  onClick={() => setHeroR2PickerOpen(true)}
+                  className="w-full py-1.5 px-3 bg-neutral-950 hover:bg-neutral-800 text-[11px] font-mono uppercase tracking-wider text-white inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Cloud className="w-3.5 h-3.5" />
+                  <span>Pick from R2</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(uploadingKey) || isOffline}
+                  onClick={() => heroInputRef.current?.click()}
+                  className="w-full py-1.5 px-3 border border-stone-300 bg-white hover:border-neutral-950 text-[11px] font-mono uppercase tracking-wider text-neutral-800 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {uploadingKey === 'hero' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {uploadingKey === 'hero'
+                      ? 'Uploading...'
+                      : firm.heroImageUrl
+                        ? 'Upload New'
+                        : 'Upload Photo'}
+                  </span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -799,9 +818,11 @@ export function ClientPortfolioSettingsPanel({
           <div className="divide-y divide-stone-200 border border-stone-200">
             {projects.map((item, idx) => {
               const isExpanded = expandedProjectId === item.id;
-              const effectiveCover = item.coverPhotoUrl || item.autoCoverUrl;
+              const effectiveCover =
+                item.coverPhotoUrl ||
+                item.showcaseGallery[0]?.url ||
+                item.autoCoverUrl;
               const isLidar = item.projectType === 'lidar';
-              const isUploadingCover = uploadingKey === `cover:${item.id}`;
 
               return (
                 <div
@@ -932,168 +953,57 @@ export function ClientPortfolioSettingsPanel({
                     </div>
                   </div>
 
-                  {/* Expanded Card Customization */}
+                  {/* Expanded Presentation & R2 Gallery Editor */}
                   {isExpanded && (
-                    <div className="mt-4 pt-4 border-t border-stone-200 grid grid-cols-1 lg:grid-cols-12 gap-4">
-                      <div className="lg:col-span-7 space-y-3">
-                        <div className="space-y-1">
-                          <label
-                            htmlFor={`pf-summary-${item.id}`}
-                            className="block text-[10px] font-mono uppercase tracking-wider text-neutral-600 font-semibold"
-                          >
-                            Portfolio Card Summary Excerpt
-                          </label>
-                          <textarea
-                            id={`pf-summary-${item.id}`}
-                            rows={2}
-                            maxLength={280}
-                            value={item.portfolioSummary}
-                            onChange={(e) =>
-                              updateProjectItem(item.id, {
-                                portfolioSummary: e.target.value,
-                              })
-                            }
-                            placeholder="Optional 1–2 sentence scope summary displayed on the portfolio card."
-                            className="w-full px-3 py-2 border border-stone-300 bg-[#F7F6F2] text-xs text-neutral-950 focus:outline-none focus:border-neutral-950 focus:bg-white resize-y"
-                          />
-                        </div>
-
-                        {!isLidar && (
-                          <div className="space-y-1">
+                    <div className="mt-4 pt-4 border-t border-stone-200 space-y-4">
+                      {!isLidar && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#F7F6F2] border border-stone-200 px-3.5 py-2.5">
+                          <div>
                             <label
                               htmlFor={`pf-phase-${item.id}`}
                               className="block text-[10px] font-mono uppercase tracking-wider text-neutral-600 font-semibold"
                             >
-                              Public Dossier Scope
+                              Interactive Diagram Scope
                             </label>
-                            <select
-                              id={`pf-phase-${item.id}`}
-                              value={item.phaseMode}
-                              onChange={(e) =>
-                                updateProjectItem(item.id, {
-                                  phaseMode: e.target
-                                    .value as ClientShowcasePhaseMode,
-                                })
-                              }
-                              className="w-full sm:w-64 px-2.5 py-1.5 border border-stone-300 bg-[#F7F6F2] text-xs text-neutral-950 focus:outline-none focus:border-neutral-950"
-                            >
-                              <option value="both">
-                                Both Phases (Foundation + Mast)
-                              </option>
-                              <option value="foundation">
-                                Foundation Civil Works Only
-                              </option>
-                              <option value="vertical_mast">
-                                Vertical Mast Erection Only
-                              </option>
-                            </select>
+                            <p className="text-[11px] text-neutral-500">
+                              Choose which interactive 2D/3D engineering phases appear on this project&apos;s presentation page.
+                            </p>
                           </div>
-                        )}
-                      </div>
-
-                      {/* Cover Photo Picker */}
-                      <div className="lg:col-span-5 space-y-2.5 border border-stone-200 bg-[#F7F6F2] p-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] font-mono uppercase tracking-wider text-neutral-600 font-semibold">
-                            Card Cover Photo
-                          </span>
-                          {item.coverPhotoUrl && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateProjectItem(item.id, {
-                                  coverPhotoUrl: '',
-                                })
-                              }
-                              className="text-[10px] font-mono uppercase tracking-wider text-rose-700 hover:underline cursor-pointer"
-                            >
-                              Use Auto Cover
-                            </button>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          <input
-                            ref={(el) => {
-                              coverInputRefs.current[item.id] = el;
-                            }}
-                            type="file"
-                            accept="image/png,image/jpeg,image/webp"
-                            className="hidden"
-                            onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              e.target.value = '';
-                              if (file) {
-                                void handleUploadPortfolioAsset(file, {
-                                  kind: 'project_cover',
-                                  projectId: item.id,
-                                });
-                              }
-                            }}
-                          />
-                          <button
-                            type="button"
-                            disabled={Boolean(uploadingKey) || isOffline}
-                            onClick={() =>
-                              coverInputRefs.current[item.id]?.click()
+                          <select
+                            id={`pf-phase-${item.id}`}
+                            value={item.phaseMode}
+                            onChange={(e) =>
+                              updateProjectItem(item.id, {
+                                phaseMode: e.target
+                                  .value as ClientShowcasePhaseMode,
+                              })
                             }
-                            className="flex-1 py-1.5 px-2.5 border border-stone-300 bg-white hover:border-neutral-950 text-[11px] font-mono uppercase tracking-wider text-neutral-800 inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            className="w-full sm:w-64 px-2.5 py-1.5 border border-stone-300 bg-white text-xs text-neutral-950 focus:outline-none focus:border-neutral-950"
                           >
-                            {isUploadingCover ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <Upload className="w-3.5 h-3.5" />
-                            )}
-                            <span>
-                              {isUploadingCover
-                                ? 'Uploading...'
-                                : 'Upload Custom Cover'}
-                            </span>
-                          </button>
+                            <option value="both">
+                              Both Phases (Foundation + Mast)
+                            </option>
+                            <option value="foundation">
+                              Foundation Civil Works Only
+                            </option>
+                            <option value="vertical_mast">
+                              Vertical Mast Erection Only
+                            </option>
+                          </select>
                         </div>
+                      )}
 
-                        {item.candidatePhotos.length > 0 && (
-                          <div className="space-y-1.5">
-                            <div className="text-[10px] font-mono text-neutral-500">
-                              Or choose from site daily-log photos:
-                            </div>
-                            <div className="grid grid-cols-4 gap-1.5">
-                              {item.candidatePhotos.map((photo) => {
-                                const selected =
-                                  item.coverPhotoUrl === photo.url;
-                                return (
-                                  <button
-                                    key={photo.url}
-                                    type="button"
-                                    title={photo.label}
-                                    onClick={() =>
-                                      updateProjectItem(item.id, {
-                                        coverPhotoUrl: photo.url,
-                                      })
-                                    }
-                                    className={`relative aspect-[4/3] border overflow-hidden cursor-pointer ${
-                                      selected
-                                        ? 'border-neutral-950 ring-2 ring-neutral-950'
-                                        : 'border-stone-300 hover:border-neutral-700'
-                                    }`}
-                                  >
-                                    <img
-                                      src={photo.url}
-                                      alt={photo.label}
-                                      className="w-full h-full object-cover"
-                                    />
-                                    {selected && (
-                                      <span className="absolute top-1 right-1 w-4 h-4 bg-neutral-950 text-white flex items-center justify-center">
-                                        <Check className="w-2.5 h-2.5" />
-                                      </span>
-                                    )}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        )}
-                      </div>
+                      <ProjectPresentationEditor
+                        projectId={item.id}
+                        projectName={item.projectName}
+                        coverPhotoUrl={item.coverPhotoUrl}
+                        autoCoverUrl={item.autoCoverUrl}
+                        portfolioSummary={item.portfolioSummary}
+                        showcaseGallery={item.showcaseGallery}
+                        presentation={item.presentation}
+                        isOffline={isOffline}
+                        onChange={(patch) => updateProjectItem(item.id, patch)}
+                      />
                     </div>
                   )}
                 </div>
@@ -1102,6 +1012,21 @@ export function ClientPortfolioSettingsPanel({
           </div>
         )}
       </section>
+
+      <R2MediaPickerModal
+        open={heroR2PickerOpen}
+        mode="single"
+        title="Choose Firm Portfolio Hero Photograph"
+        subtitle="Select any uploaded image from Cloudflare R2 cloud storage for the main portfolio hero banner."
+        initialSelectedUrls={firm.heroImageUrl ? [firm.heroImageUrl] : []}
+        isOffline={isOffline}
+        onClose={() => setHeroR2PickerOpen(false)}
+        onSelect={(selected) => {
+          if (selected[0]?.url) {
+            updateFirmField('heroImageUrl', selected[0].url);
+          }
+        }}
+      />
     </div>
   );
 }

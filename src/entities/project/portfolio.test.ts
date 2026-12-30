@@ -6,7 +6,8 @@ import {
   isPortfolioEligibleProjectType,
   sanitizeFirmPortfolioSettings,
 } from './portfolio.ts';
-import type { ClientProjectShowcaseDto } from './types.ts';
+import { resolveClientShowcaseSettings } from './clientProjection.ts';
+import type { ClientProjectShowcaseDto, SavedProjectRecord } from './types.ts';
 
 function makeDto(
   overrides: Partial<ClientProjectShowcaseDto> & { id: string }
@@ -201,5 +202,80 @@ describe('Firm Portfolio pure logic', () => {
       filterPortfolioProjects(res.projects, { discipline: 'all', status: 'all', query: 'camiguin' }).length,
       1
     );
+  });
+
+  it('sanitizes showcaseGallery and presentation fields in resolveClientShowcaseSettings', () => {
+    const record = {
+      id: 'proj-pres-1',
+      createdAt: '2026-12-20T00:00:00Z',
+      updatedAt: '2026-12-20T00:00:00Z',
+      state: {
+        projectName: 'Mt. Apo 120m Mast',
+        projectType: 'foundation',
+      },
+      clientSettings: {
+        enabled: true,
+        featured: false,
+        phaseMode: 'both',
+        showPhotos: true,
+        showReports: false,
+        showcaseGallery: [
+          { id: 'g1', url: '/api/images/proj-pres-1/portfolio/a.jpg', caption: '  Tower assembly  ' },
+          { id: 'g2', url: '/api/images/proj-pres-1/portfolio/a.jpg', caption: 'Duplicate URL' },
+          { id: 'g3', url: 'javascript:alert(1)', caption: 'Unsafe URL' },
+          { id: 'g4', url: '/api/images/proj-pres-1/daily_log/b.jpg', caption: '' },
+        ],
+        presentation: {
+          subtitle: '  120m Guyed Meteorological Mast  ',
+          overview: '  Full civil and vertical erection delivery. ',
+          scopeOfWork: '  Foundations and guy tensioning. ',
+          projectTimeline: ' Q4 2026 ',
+          siteConditions: '  1,600m ASL Ridge ',
+          engineeringNotes: '  ',
+          highlights: ['  Zero LTI  ', '', '  13 Pads Completed '],
+          keySpecs: [
+            { label: ' Concrete Grade ', value: ' 28 MPa ' },
+            { label: 'Incomplete', value: '   ' },
+          ],
+        },
+      },
+    } as unknown as SavedProjectRecord;
+
+    const resolved = resolveClientShowcaseSettings(record);
+    assert.equal(resolved.showcaseGallery?.length, 2);
+    assert.equal(resolved.showcaseGallery?.[0].caption, 'Tower assembly');
+    assert.equal(resolved.showcaseGallery?.[1].url, '/api/images/proj-pres-1/daily_log/b.jpg');
+    assert.equal(resolved.presentation?.subtitle, '120m Guyed Meteorological Mast');
+    assert.equal(resolved.presentation?.engineeringNotes, undefined);
+    assert.deepEqual(resolved.presentation?.highlights, ['Zero LTI', '13 Pads Completed']);
+    assert.deepEqual(resolved.presentation?.keySpecs, [
+      { label: 'Concrete Grade', value: '28 MPa' },
+    ]);
+  });
+
+  it('prefers coverPhotoUrl then first showcaseGallery photo and counts curated gallery items', () => {
+    const curatedProject = makeDto({
+      id: 'curated-1',
+      projectName: 'Leyte Ridge Mast',
+      settings: {
+        enabled: true,
+        featured: false,
+        phaseMode: 'both',
+        showPhotos: true,
+        showReports: false,
+        showcaseGallery: [
+          { id: 'sg-1', url: '/api/images/curated-1/portfolio/first.jpg', caption: 'Lead view' },
+          { id: 'sg-2', url: '/api/images/curated-1/daily_log/second.jpg', caption: 'Anchors' },
+        ],
+        presentation: {
+          subtitle: 'High-altitude lattice mast installation',
+        },
+      },
+    });
+
+    const res = buildPublicPortfolioResponse([curatedProject]);
+    assert.equal(res.projects[0].coverPhotoUrl, '/api/images/curated-1/portfolio/first.jpg');
+    assert.equal(res.projects[0].photoCount, 2);
+    assert.equal(res.projects[0].summary, 'High-altitude lattice mast installation');
   });
 });

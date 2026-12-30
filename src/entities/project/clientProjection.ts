@@ -10,8 +10,10 @@ import type {
   FoundationResolvedDims,
   FoundationType,
   MastProjectState,
+  ProjectPresentationInfo,
   ReportDetailsSpec,
   SavedProjectRecord,
+  ShowcaseGalleryPhoto,
   VerticalMastState,
   LidarStationState,
 } from './types';
@@ -106,15 +108,99 @@ export function resolveClientShowcaseSettings(
     typeof rawOrder === 'number' && Number.isFinite(rawOrder) && rawOrder >= 0
       ? Math.floor(rawOrder)
       : undefined;
-  const rawCover = raw?.coverPhotoUrl?.trim();
-  const coverPhotoUrl =
-    rawCover &&
-    (/^(https?:\/\/|\/api\/images\/|\/api\/media\/|\/images\/|data:image\/(png|jpeg|jpg|webp);base64,)/i.test(
-      rawCover
-    ))
-      ? rawCover
+  const isSafeMediaUrl = (value: unknown): string | undefined => {
+    if (typeof value !== 'string') return undefined;
+    const trimmed = value.trim();
+    if (!trimmed || trimmed.length > 2_500_000) return undefined;
+    return /^(https?:\/\/|\/api\/images\/|\/api\/media\/|\/images\/|data:image\/(png|jpeg|jpg|webp);base64,)/i.test(
+      trimmed
+    )
+      ? trimmed
       : undefined;
+  };
+  const coverPhotoUrl = isSafeMediaUrl(raw?.coverPhotoUrl);
   const portfolioSummary = raw?.portfolioSummary?.trim().slice(0, 320) || undefined;
+
+  let showcaseGallery: ShowcaseGalleryPhoto[] | undefined;
+  if (Array.isArray(raw?.showcaseGallery)) {
+    const seenUrls = new Set<string>();
+    const cleanGallery: ShowcaseGalleryPhoto[] = [];
+    for (let i = 0; i < raw.showcaseGallery.length && cleanGallery.length < 24; i += 1) {
+      const entry = raw.showcaseGallery[i];
+      const safeUrl = isSafeMediaUrl(entry?.url);
+      if (!safeUrl || seenUrls.has(safeUrl)) continue;
+      seenUrls.add(safeUrl);
+      const caption =
+        typeof entry?.caption === 'string'
+          ? entry.caption.trim().slice(0, 220) || undefined
+          : undefined;
+      const id =
+        typeof entry?.id === 'string' && entry.id.trim()
+          ? entry.id.trim().slice(0, 80)
+          : `gallery-${i + 1}`;
+      cleanGallery.push({
+        id,
+        url: safeUrl,
+        ...(caption ? { caption } : {}),
+      });
+    }
+    if (cleanGallery.length > 0) {
+      showcaseGallery = cleanGallery;
+    }
+  }
+
+  let presentation: ProjectPresentationInfo | undefined;
+  if (raw?.presentation && typeof raw.presentation === 'object') {
+    const p = raw.presentation;
+    const cleanStr = (v: unknown, max: number) =>
+      typeof v === 'string' ? v.trim().slice(0, max) || undefined : undefined;
+    const subtitle = cleanStr(p.subtitle, 180);
+    const overview = cleanStr(p.overview, 1800);
+    const scopeOfWork = cleanStr(p.scopeOfWork, 900);
+    const projectTimeline = cleanStr(p.projectTimeline, 140);
+    const siteConditions = cleanStr(p.siteConditions, 240);
+    const engineeringNotes = cleanStr(p.engineeringNotes, 1200);
+    const highlights = Array.isArray(p.highlights)
+      ? p.highlights
+          .map((item) => (typeof item === 'string' ? item.trim().slice(0, 240) : ''))
+          .filter(Boolean)
+          .slice(0, 10)
+      : [];
+    const keySpecs = Array.isArray(p.keySpecs)
+      ? p.keySpecs
+          .map((spec) => ({
+            label:
+              typeof spec?.label === 'string' ? spec.label.trim().slice(0, 80) : '',
+            value:
+              typeof spec?.value === 'string' ? spec.value.trim().slice(0, 160) : '',
+          }))
+          .filter((spec) => spec.label && spec.value)
+          .slice(0, 12)
+      : [];
+
+    if (
+      subtitle ||
+      overview ||
+      scopeOfWork ||
+      projectTimeline ||
+      siteConditions ||
+      engineeringNotes ||
+      highlights.length > 0 ||
+      keySpecs.length > 0
+    ) {
+      presentation = {
+        ...(subtitle ? { subtitle } : {}),
+        ...(overview ? { overview } : {}),
+        ...(scopeOfWork ? { scopeOfWork } : {}),
+        ...(projectTimeline ? { projectTimeline } : {}),
+        ...(siteConditions ? { siteConditions } : {}),
+        ...(engineeringNotes ? { engineeringNotes } : {}),
+        ...(highlights.length > 0 ? { highlights } : {}),
+        ...(keySpecs.length > 0 ? { keySpecs } : {}),
+      };
+    }
+  }
+
   return {
     enabled: isInternalStandalone ? false : Boolean(raw?.enabled),
     featured: isInternalStandalone ? false : Boolean(raw?.featured),
@@ -135,6 +221,8 @@ export function resolveClientShowcaseSettings(
     ...(portfolioOrder !== undefined ? { portfolioOrder } : {}),
     ...(coverPhotoUrl ? { coverPhotoUrl } : {}),
     ...(portfolioSummary ? { portfolioSummary } : {}),
+    ...(showcaseGallery ? { showcaseGallery } : {}),
+    ...(presentation ? { presentation } : {}),
   };
 }
 
