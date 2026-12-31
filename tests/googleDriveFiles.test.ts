@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  computeSelectionRangeIds,
   extractImageTakenDateIso,
   formatFileSizeBytes,
   groupProjectFilesByTakenDate,
@@ -10,6 +11,7 @@ import {
   PROJECT_FILE_CATEGORY_META,
   PROJECT_FILE_CATEGORY_ORDER,
   resolveInAppPreviewKind,
+  sortProjectFiles,
 } from '@/entities/project/projectFiles';
 import {
   parseDateFromFilename,
@@ -18,7 +20,10 @@ import {
 import { searchProject } from '@/shared/search/globalProjectSearch';
 import { useProjectStore } from '@/shared/state/projectStore';
 import { FilePreviewModal } from '@/widgets/files/FilePreviewModal';
-import { ProjectFilesView } from '@/widgets/files/ProjectFilesView';
+import {
+  ProjectFileCard,
+  ProjectFilesView,
+} from '@/widgets/files/ProjectFilesView';
 import {
   createSignedOAuthState,
   decryptDriveRefreshToken,
@@ -770,5 +775,100 @@ describe('Google Drive Project Files integration & UI', () => {
     expect(moveJson.driveFolderId).toBe('folder-2026-12-25');
     expect(movedPatches[0]?.url).toContain('addParents=folder-2026-12-25');
     expect(movedPatches[0]?.url).toContain('removeParents=folder-2026-12-24');
+  });
+
+  it('supports multi-selection range computation, sorting, bulk store update/delete, and FilePreviewModal navigation', () => {
+    const ordered = ['f1', 'f2', 'f3', 'f4', 'f5'];
+    expect(computeSelectionRangeIds(ordered, 'f2', 'f4')).toEqual(['f2', 'f3', 'f4']);
+    expect(computeSelectionRangeIds(ordered, 'f4', 'f2')).toEqual(['f2', 'f3', 'f4']);
+    expect(computeSelectionRangeIds(ordered, null, 'f3')).toEqual(['f3']);
+
+    const idA = useProjectStore.getState().addProjectFile({
+      name: 'Zeta Plan.pdf',
+      category: 'plans',
+      source: 'google_drive_upload',
+      driveFileId: 'driveZeta12345',
+      webViewLink: 'https://drive.google.com/file/d/driveZeta12345/view',
+      mimeType: 'application/pdf',
+      sizeBytes: 500,
+    });
+    const idB = useProjectStore.getState().addProjectFile({
+      name: 'Alpha Photo.jpg',
+      category: 'site_images',
+      source: 'google_drive_upload',
+      driveFileId: 'driveAlpha12345',
+      webViewLink: 'https://drive.google.com/file/d/driveAlpha12345/view',
+      mimeType: 'image/jpeg',
+      sizeBytes: 2500,
+      takenAt: '2026-12-24',
+    });
+    const idC = useProjectStore.getState().addProjectFile({
+      name: 'Beta Report.pdf',
+      category: 'reports',
+      source: 'google_drive_link',
+      webViewLink: 'https://drive.google.com/file/d/driveBeta12345/view',
+      sizeBytes: 1200,
+    });
+
+    const current = useProjectStore.getState().project.projectFiles!;
+    expect(sortProjectFiles(current, 'name_asc').map((f) => f.id)).toEqual([
+      idB,
+      idC,
+      idA,
+    ]);
+    expect(sortProjectFiles(current, 'size_desc').map((f) => f.id)).toEqual([
+      idB,
+      idC,
+      idA,
+    ]);
+
+    // Bulk modify
+    useProjectStore.getState().bulkUpdateProjectFiles([
+      { id: idA, patch: { category: 'references', notes: 'Batch updated' } },
+      { id: idB, patch: { takenAt: '2026-12-25', notes: 'Batch updated' } },
+    ]);
+    const updated = useProjectStore.getState().project.projectFiles!;
+    expect(updated.find((f) => f.id === idA)?.category).toBe('references');
+    expect(updated.find((f) => f.id === idB)?.takenAt).toBe('2026-12-25');
+    expect(updated.find((f) => f.id === idA)?.notes).toBe('Batch updated');
+
+    // Preview modal navigation + copy/download controls
+    const previewHtml = renderToStaticMarkup(
+      createElement(FilePreviewModal, {
+        file: updated[0],
+        files: updated,
+        onSelectFile: () => {},
+        onClose: () => {},
+      })
+    );
+    expect(previewHtml).toContain('1 / 3');
+    expect(previewHtml).toContain('Previous file');
+    expect(previewHtml).toContain('Next file');
+    expect(previewHtml).toContain('Copy Link');
+
+    // View renders sort & drag-drop controls; Card renders multi-select checkbox state
+    const viewHtml = renderToStaticMarkup(createElement(ProjectFilesView));
+    expect(viewHtml).toContain('Sort files');
+    expect(viewHtml).toContain('drag &amp; drop');
+
+    const selectedCardHtml = renderToStaticMarkup(
+      createElement(ProjectFileCard, {
+        item: updated[0],
+        isSelected: true,
+        anySelected: true,
+        onToggleSelect: () => {},
+        onPreview: () => {},
+        onEdit: () => {},
+        onDelete: () => {},
+      })
+    );
+    expect(selectedCardHtml).toContain(`Select ${updated[0].name}`);
+    expect(selectedCardHtml).toContain('aria-pressed="true"');
+
+    // Bulk delete
+    useProjectStore.getState().bulkDeleteProjectFiles([idA, idB]);
+    expect(
+      useProjectStore.getState().project.projectFiles?.map((f) => f.id)
+    ).toEqual([idC]);
   });
 });

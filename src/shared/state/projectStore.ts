@@ -987,7 +987,11 @@ interface ProjectStore {
     id: string,
     patch: Partial<Omit<ProjectFileItem, 'id'>>
   ) => void;
+  bulkUpdateProjectFiles: (
+    updates: Array<{ id: string; patch: Partial<Omit<ProjectFileItem, 'id'>> }>
+  ) => void;
   deleteProjectFile: (id: string) => void;
+  bulkDeleteProjectFiles: (ids: string[]) => void;
   setGoogleDriveFolderId: (folderId: string | undefined) => void;
   addCustomActivityLocation: (label: string) => void;
   removeCustomActivityLocation: (label: string) => void;
@@ -3060,10 +3064,42 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         return commitActiveProject(s, next);
       }),
 
+    bulkUpdateProjectFiles: (updates) =>
+      set((s) => {
+        if (updates.length === 0) return s;
+        const patchById = new Map(updates.map((u) => [u.id, u.patch]));
+        const existing = s.project.projectFiles ?? [];
+        const projectFiles = existing.map((f) => {
+          const patch = patchById.get(f.id);
+          return patch ? { ...f, ...patch } : f;
+        });
+        const next: MastProjectState = {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          projectFiles,
+        };
+        return commitActiveProject(s, next);
+      }),
+
     deleteProjectFile: (id) =>
       set((s) => {
         const existing = s.project.projectFiles ?? [];
         const projectFiles = existing.filter((f) => f.id !== id);
+        const next: MastProjectState = {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          projectFiles,
+        };
+        return commitActiveProject(s, next);
+      }),
+
+    bulkDeleteProjectFiles: (ids) =>
+      set((s) => {
+        if (ids.length === 0) return s;
+        const idSet = new Set(ids);
+        const existing = s.project.projectFiles ?? [];
+        const projectFiles = existing.filter((f) => !idSet.has(f.id));
+        if (projectFiles.length === existing.length) return s;
         const next: MastProjectState = {
           ...s.project,
           lastUpdated: todayLocalIso(),

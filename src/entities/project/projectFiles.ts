@@ -276,3 +276,45 @@ export function groupProjectFilesByTakenDate(
       files: groupedFiles,
     }));
 }
+
+export type ProjectFileSortMode = 'newest' | 'name_asc' | 'size_desc' | 'category';
+
+export function sortProjectFiles(
+  files: ProjectFileItem[],
+  sortBy: ProjectFileSortMode
+): ProjectFileItem[] {
+  if (sortBy === 'newest') return files;
+  const copy = [...files];
+  if (sortBy === 'name_asc') {
+    copy.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  } else if (sortBy === 'size_desc') {
+    copy.sort((a, b) => (b.sizeBytes ?? 0) - (a.sizeBytes ?? 0));
+  } else if (sortBy === 'category') {
+    copy.sort((a, b) => {
+      const catCmp = a.category.localeCompare(b.category);
+      return catCmp !== 0
+        ? catCmp
+        : a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+    });
+  }
+  return copy;
+}
+
+/**
+ * Computes the inclusive range of IDs between `anchorId` and `targetId` within `orderedIds`
+ * for Shift+Click multi-selection.
+ */
+export function computeSelectionRangeIds(
+  orderedIds: string[],
+  anchorId: string | null,
+  targetId: string
+): string[] {
+  const targetIdx = orderedIds.indexOf(targetId);
+  if (targetIdx === -1) return [];
+  if (!anchorId) return [targetId];
+  const anchorIdx = orderedIds.indexOf(anchorId);
+  if (anchorIdx === -1) return [targetId];
+  const start = Math.min(anchorIdx, targetIdx);
+  const end = Math.max(anchorIdx, targetIdx);
+  return orderedIds.slice(start, end + 1);
+}

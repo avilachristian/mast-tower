@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowUpDown,
   Calendar,
   Camera,
+  Check,
   Cloud,
   ExternalLink,
   Eye,
@@ -21,6 +23,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  computeSelectionRangeIds,
   DOCUMENT_FILE_CATEGORY_ORDER,
   extractImageTakenDateIso,
   formatFileSizeBytes,
@@ -33,6 +36,8 @@ import {
   PROJECT_FILE_CATEGORY_ORDER,
   resolveInAppPreviewKind,
   resolveProjectFileStreamUrl,
+  sortProjectFiles,
+  type ProjectFileSortMode,
 } from '@/entities/project/projectFiles';
 import type { ProjectFileCategory, ProjectFileItem } from '@/entities/project/types';
 import { apiClient, ApiError, type GoogleDriveStatusDto } from '@/shared/api/client';
@@ -83,11 +88,14 @@ function FileIconForMime({
   return <FileIcon className={`${sizeClass} text-neutral-700 shrink-0`} />;
 }
 
-function ProjectFileCard({
+export function ProjectFileCard({
   item,
   authRole,
   activeProjectId,
   showCategoryBadge = true,
+  isSelected = false,
+  anySelected = false,
+  onToggleSelect,
   onPreview,
   onEdit,
   onDelete,
@@ -96,6 +104,9 @@ function ProjectFileCard({
   authRole?: string | null;
   activeProjectId?: string | null;
   showCategoryBadge?: boolean;
+  isSelected?: boolean;
+  anySelected?: boolean;
+  onToggleSelect?: (id: string, shiftKey: boolean) => void;
   onPreview: (item: ProjectFileItem) => void;
   onEdit: (item: ProjectFileItem) => void;
   onDelete: (item: ProjectFileItem) => void;
@@ -110,45 +121,82 @@ function ProjectFileCard({
   const showThumb = Boolean(streamUrl) && !thumbFailed;
 
   return (
-    <div className="group border border-stone-300 bg-white flex flex-col overflow-hidden hover:border-neutral-950 transition">
+    <div
+      className={`group border bg-white flex flex-col overflow-hidden transition ${
+        isSelected
+          ? 'border-neutral-950 ring-1 ring-neutral-950 bg-[#F7F6F2]'
+          : 'border-stone-300 hover:border-neutral-950'
+      }`}
+    >
       {/* Thumbnail / Type Preview Area */}
-      <button
-        type="button"
-        onClick={() => onPreview(item)}
-        className="relative aspect-[4/3] w-full bg-[#F2F0EA] border-b border-stone-200 overflow-hidden flex items-center justify-center cursor-pointer text-left"
-      >
-        {showThumb ? (
-          <img
-            src={streamUrl}
-            alt={item.name}
-            loading="lazy"
-            onError={() => setThumbFailed(true)}
-            className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
-          />
-        ) : (
-          <div className="flex flex-col items-center justify-center gap-1.5 p-4 text-center">
-            <FileIconForMime item={item} sizeClass="w-8 h-8" />
-            <span className="text-[10px] font-mono uppercase tracking-wider text-neutral-500">
-              {item.driveFolderId && !item.driveFileId
-                ? 'Drive Folder'
-                : item.mimeType?.split('/').pop()?.toUpperCase() || 'File'}
-            </span>
-          </div>
+      <div className="relative aspect-[4/3] w-full bg-[#F2F0EA] border-b border-stone-200 overflow-hidden">
+        <button
+          type="button"
+          onClick={(e) => {
+            if ((e.shiftKey || e.ctrlKey || e.metaKey || anySelected) && onToggleSelect) {
+              e.preventDefault();
+              onToggleSelect(item.id, e.shiftKey);
+              return;
+            }
+            onPreview(item);
+          }}
+          className="w-full h-full flex items-center justify-center cursor-pointer text-left"
+        >
+          {showThumb ? (
+            <img
+              src={streamUrl}
+              alt={item.name}
+              loading="lazy"
+              onError={() => setThumbFailed(true)}
+              className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+            />
+          ) : (
+            <div className="flex flex-col items-center justify-center gap-1.5 p-4 text-center">
+              <FileIconForMime item={item} sizeClass="w-8 h-8" />
+              <span className="text-[10px] font-mono uppercase tracking-wider text-neutral-500">
+                {item.driveFolderId && !item.driveFileId
+                  ? 'Drive Folder'
+                  : item.mimeType?.split('/').pop()?.toUpperCase() || 'File'}
+              </span>
+            </div>
+          )}
+        </button>
+
+        {onToggleSelect && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleSelect(item.id, e.shiftKey);
+            }}
+            aria-label={`Select ${item.name}`}
+            aria-pressed={isSelected}
+            title="Select (Shift+Click for range)"
+            className={`absolute top-2 right-2 w-6 h-6 border flex items-center justify-center cursor-pointer transition ${
+              isSelected
+                ? 'bg-neutral-950 border-neutral-950 text-white opacity-100'
+                : anySelected
+                  ? 'bg-white/95 border-stone-400 text-transparent hover:border-neutral-950 opacity-100'
+                  : 'bg-white/90 border-stone-400 text-transparent opacity-0 group-hover:opacity-100 focus:opacity-100 hover:border-neutral-950'
+            }`}
+          >
+            <Check className="w-3.5 h-3.5" />
+          </button>
         )}
 
         {showCategoryBadge && (
           <span
-            className={`absolute top-2 left-2 px-1.5 py-0.5 border text-[9.5px] font-mono font-bold uppercase shadow-2xs ${catMeta.badgeClass}`}
+            className={`absolute top-2 left-2 px-1.5 py-0.5 border text-[9.5px] font-mono font-bold uppercase shadow-2xs pointer-events-none ${catMeta.badgeClass}`}
           >
             {catMeta.shortLabel}
           </span>
         )}
         {sizeLabel && (
-          <span className="absolute bottom-2 right-2 px-1.5 py-0.5 bg-neutral-950/75 text-white text-[9.5px] font-mono tabular-nums">
+          <span className="absolute bottom-2 right-2 px-1.5 py-0.5 bg-neutral-950/75 text-white text-[9.5px] font-mono tabular-nums pointer-events-none">
             {sizeLabel}
           </span>
         )}
-      </button>
+      </div>
 
       {/* Card Body */}
       <div className="p-3 flex-1 flex flex-col justify-between gap-2 min-w-0">
@@ -225,7 +273,9 @@ export function ProjectFilesView() {
   const project = useProjectStore((s) => s.project);
   const addProjectFile = useProjectStore((s) => s.addProjectFile);
   const updateProjectFile = useProjectStore((s) => s.updateProjectFile);
+  const bulkUpdateProjectFiles = useProjectStore((s) => s.bulkUpdateProjectFiles);
   const deleteProjectFile = useProjectStore((s) => s.deleteProjectFile);
+  const bulkDeleteProjectFiles = useProjectStore((s) => s.bulkDeleteProjectFiles);
   const setActiveAppTab = useUiStore((s) => s.setActiveAppTab);
   const setSettingsSubTab = useUiStore((s) => s.setSettingsSubTab);
   const pushToast = useFeedbackStore((s) => s.pushToast);
@@ -233,17 +283,37 @@ export function ProjectFilesView() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const siteImageInputRef = useRef<HTMLInputElement>(null);
+  const dragDepthRef = useRef(0);
 
   const [driveStatus, setDriveStatus] = useState<GoogleDriveStatusDto | null>(null);
   const [statusLoading, setStatusLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{
+    current: number;
+    total: number;
+    fileName: string;
+  } | null>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
 
   const [activeSection, setActiveSection] = useState<'documents' | 'site_images'>('documents');
   const [viewMode, setViewMode] = useState<'list' | 'card'>('list');
 
   const [uploadCategory, setUploadCategory] = useState<ProjectFileCategory>('plans');
   const [categoryFilter, setCategoryFilter] = useState<'all' | ProjectFileCategory>('all');
+  const [siteImageDateFilter, setSiteImageDateFilter] = useState<'all' | string>('all');
+  const [sortBy, setSortBy] = useState<ProjectFileSortMode>('newest');
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Multi-selection & bulk action state
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [anchorSelectionId, setAnchorSelectionId] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  const [bulkCategory, setBulkCategory] = useState<'keep' | ProjectFileCategory>('keep');
+  const [bulkTakenAtMode, setBulkTakenAtMode] = useState<'keep' | 'set'>('keep');
+  const [bulkTakenAt, setBulkTakenAt] = useState<string>('');
+  const [bulkNotesMode, setBulkNotesMode] = useState<'keep' | 'replace' | 'append'>('keep');
+  const [bulkNotes, setBulkNotes] = useState('');
 
   // Site images upload state
   const todayIso = useMemo(
@@ -340,25 +410,121 @@ export function ProjectFilesView() {
 
   const filteredDocumentFiles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return documentFiles.filter((f) => {
+    const filtered = documentFiles.filter((f) => {
       if (categoryFilter !== 'all' && f.category !== categoryFilter) {
         return false;
       }
       return matchesSearch(f, q);
     });
-  }, [documentFiles, categoryFilter, searchQuery]);
+    return sortProjectFiles(filtered, sortBy);
+  }, [documentFiles, categoryFilter, searchQuery, sortBy]);
+
+  const allSiteImageDateGroups = useMemo(
+    () => groupProjectFilesByTakenDate(siteImageFiles),
+    [siteImageFiles]
+  );
 
   const groupedSiteImages = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const matching = siteImageFiles.filter((f) => matchesSearch(f, q));
-    return groupProjectFilesByTakenDate(matching);
-  }, [siteImageFiles, searchQuery]);
+    const grouped = groupProjectFilesByTakenDate(matching)
+      .filter((g) => siteImageDateFilter === 'all' || g.date === siteImageDateFilter)
+      .map((g) => ({
+        ...g,
+        files: sortProjectFiles(g.files, sortBy),
+      }));
+    return grouped;
+  }, [siteImageFiles, searchQuery, siteImageDateFilter, sortBy]);
+
+  const visibleOrderedItems = useMemo(() => {
+    if (activeSection === 'site_images') {
+      return groupedSiteImages.flatMap((g) => g.files);
+    }
+    return filteredDocumentFiles;
+  }, [activeSection, groupedSiteImages, filteredDocumentFiles]);
+
+  const visibleOrderedIds = useMemo(
+    () => visibleOrderedItems.map((f) => f.id),
+    [visibleOrderedItems]
+  );
+
+  const selectedItems = useMemo(
+    () => files.filter((f) => selectedIds.has(f.id)),
+    [files, selectedIds]
+  );
+
+  const selectedTotalBytes = useMemo(
+    () => selectedItems.reduce((sum, f) => sum + (f.sizeBytes ?? 0), 0),
+    [selectedItems]
+  );
+
+  const allVisibleSelected =
+    visibleOrderedIds.length > 0 &&
+    visibleOrderedIds.every((id) => selectedIds.has(id));
+
+  // Prune stale IDs if files are removed externally
+  useEffect(() => {
+    const valid = new Set(files.map((f) => f.id));
+    setSelectedIds((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (valid.has(id)) {
+          next.add(id);
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [files]);
+
+  // Reset Site Images date filter if the selected date no longer has any images
+  useEffect(() => {
+    if (
+      siteImageDateFilter !== 'all' &&
+      !allSiteImageDateGroups.some((g) => g.date === siteImageDateFilter)
+    ) {
+      setSiteImageDateFilter('all');
+    }
+  }, [siteImageDateFilter, allSiteImageDateGroups]);
+
+  // Clear selection with Escape when no modal is open
+  useEffect(() => {
+    if (
+      selectedIds.size === 0 ||
+      linkModalOpen ||
+      editingFile ||
+      bulkEditOpen ||
+      cameraModalOpen ||
+      previewFile
+    ) {
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSelectedIds(new Set());
+        setAnchorSelectionId(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    selectedIds.size,
+    linkModalOpen,
+    editingFile,
+    bulkEditOpen,
+    cameraModalOpen,
+    previewFile,
+  ]);
 
   const maxUploadBytes = driveStatus?.maxUploadBytes ?? MAX_GOOGLE_DRIVE_UPLOAD_BYTES;
   const isDriveConnected = !isSuperAdmin || Boolean(driveStatus?.connected);
 
   const switchSection = (next: 'documents' | 'site_images') => {
     setActiveSection(next);
+    setSelectedIds(new Set());
+    setAnchorSelectionId(null);
     if (next === 'site_images') {
       setViewMode('card');
       setUploadCategory('site_images');
@@ -368,6 +534,65 @@ export function ProjectFilesView() {
         setUploadCategory('plans');
       }
     }
+  };
+
+  const toggleItemSelection = (id: string, shiftKey = false) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (shiftKey && anchorSelectionId && anchorSelectionId !== id) {
+        const range = computeSelectionRangeIds(visibleOrderedIds, anchorSelectionId, id);
+        const shouldSelect = !prev.has(id);
+        for (const rid of range) {
+          if (shouldSelect) {
+            next.add(rid);
+          } else {
+            next.delete(rid);
+          }
+        }
+        return next;
+      }
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+    setAnchorSelectionId(id);
+  };
+
+  const toggleSelectAllVisible = () => {
+    if (visibleOrderedIds.length === 0) return;
+    if (allVisibleSelected) {
+      setSelectedIds(new Set());
+      setAnchorSelectionId(null);
+    } else {
+      setSelectedIds(new Set(visibleOrderedIds));
+      setAnchorSelectionId(visibleOrderedIds[0] ?? null);
+    }
+  };
+
+  const toggleSelectGroup = (groupFiles: ProjectFileItem[]) => {
+    const groupIds = groupFiles.map((f) => f.id);
+    if (groupIds.length === 0) return;
+    const allGroupSelected = groupIds.every((id) => selectedIds.has(id));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of groupIds) {
+        if (allGroupSelected) {
+          next.delete(id);
+        } else {
+          next.add(id);
+        }
+      }
+      return next;
+    });
+    setAnchorSelectionId(groupIds[0] ?? null);
+  };
+
+  const clearSelection = () => {
+    setSelectedIds(new Set());
+    setAnchorSelectionId(null);
   };
 
   const ensureDriveReadyForUpload = (): boolean => {
@@ -396,7 +621,13 @@ export function ProjectFilesView() {
     const dateFolderCounts = new Map<string, number>();
 
     try {
-      for (const file of selected) {
+      for (let idx = 0; idx < selected.length; idx++) {
+        const file = selected[idx];
+        setUploadProgress({
+          current: idx + 1,
+          total: selected.length,
+          fileName: file.name,
+        });
         if (file.size > maxUploadBytes) {
           pushToast({
             tone: 'warning',
@@ -471,6 +702,7 @@ export function ProjectFilesView() {
         }
       }
     } finally {
+      setUploadProgress(null);
       setUploading(false);
     }
   };
@@ -660,214 +892,517 @@ export function ProjectFilesView() {
     deleteProjectFile(item.id);
   };
 
-  const renderListRows = (items: ProjectFileItem[], isSiteImageList = false) => (
-    <>
-      {/* Mobile Cards */}
-      <div className="md:hidden space-y-2.5">
-        {items.map((item) => {
-          const catMeta =
-            PROJECT_FILE_CATEGORY_META[item.category] ??
-            PROJECT_FILE_CATEGORY_META.other;
-          const sizeLabel = formatFileSizeBytes(item.sizeBytes);
-          return (
-            <div
-              key={item.id}
-              className="border border-stone-300 bg-white p-3.5 space-y-2.5"
-            >
-              <div className="flex items-start gap-2 min-w-0">
-                <div className="mt-0.5">
-                  <FileIconForMime item={item} />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-neutral-950 break-words">
-                    {item.name}
+  const handleOpenBulkEdit = () => {
+    if (selectedItems.length === 0) return;
+    setBulkCategory('keep');
+    setBulkTakenAtMode('keep');
+    setBulkTakenAt(siteImageDateTaken || todayIso);
+    setBulkNotesMode('keep');
+    setBulkNotes('');
+    setBulkEditOpen(true);
+  };
+
+  const handleSaveBulkEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (selectedItems.length === 0 || bulkBusy) return;
+
+    const normalizedDate =
+      bulkTakenAtMode === 'set' ? normalizeIsoDate(bulkTakenAt) : null;
+    if (bulkTakenAtMode === 'set' && !normalizedDate) {
+      pushToast({
+        tone: 'warning',
+        message: 'Select a valid YYYY-MM-DD Date Taken.',
+      });
+      return;
+    }
+
+    setBulkBusy(true);
+    let driveMovedCount = 0;
+    let driveMoveFailedCount = 0;
+    const updates: Array<{ id: string; patch: Partial<Omit<ProjectFileItem, 'id'>> }> =
+      [];
+
+    try {
+      for (const item of selectedItems) {
+        const nextCategory =
+          bulkCategory === 'keep' ? item.category : bulkCategory;
+        const prevTakenAt =
+          item.takenAt ??
+          (item.category === 'site_images' ? item.uploadedAt : undefined);
+        const nextTakenAt =
+          bulkTakenAtMode === 'set' ? normalizedDate ?? undefined : item.takenAt;
+
+        let nextNotes = item.notes;
+        if (bulkNotesMode === 'replace') {
+          nextNotes = bulkNotes.trim() || undefined;
+        } else if (bulkNotesMode === 'append' && bulkNotes.trim()) {
+          nextNotes = item.notes?.trim()
+            ? `${item.notes.trim()} · ${bulkNotes.trim()}`
+            : bulkNotes.trim();
+        }
+
+        let nextFolderId = item.driveFolderId;
+        const shouldMoveInDrive =
+          item.source === 'google_drive_upload' &&
+          Boolean(item.driveFileId) &&
+          isDriveConnected &&
+          (nextCategory !== item.category ||
+            (nextCategory === 'site_images' &&
+              bulkTakenAtMode === 'set' &&
+              nextTakenAt !== prevTakenAt));
+
+        if (shouldMoveInDrive && item.driveFileId) {
+          try {
+            const moveRes =
+              authRole === 'staff' && activeProjectId
+                ? await apiClient.moveScopedProjectFileInDrive({
+                    projectId: activeProjectId,
+                    driveFileId: item.driveFileId,
+                    category: nextCategory,
+                    takenAt: nextTakenAt,
+                  })
+                : await apiClient.moveProjectFileInDrive({
+                    driveFileId: item.driveFileId,
+                    projectName: projectDisplayName,
+                    projectFolderId: project.googleDriveFolderId,
+                    category: nextCategory,
+                    takenAt: nextTakenAt,
+                  });
+            nextFolderId = moveRes.driveFolderId;
+            driveMovedCount += 1;
+          } catch {
+            driveMoveFailedCount += 1;
+          }
+        }
+
+        updates.push({
+          id: item.id,
+          patch: {
+            category: nextCategory,
+            ...(bulkTakenAtMode === 'set' ? { takenAt: nextTakenAt } : {}),
+            notes: nextNotes,
+            driveFolderId: nextFolderId,
+          },
+        });
+      }
+
+      bulkUpdateProjectFiles(updates);
+      setBulkEditOpen(false);
+      clearSelection();
+
+      if (driveMoveFailedCount > 0) {
+        pushToast({
+          tone: 'warning',
+          message: `Updated ${updates.length} files locally (${driveMovedCount} moved in Drive, ${driveMoveFailedCount} could not move in Drive).`,
+        });
+      } else {
+        pushToast({
+          tone: 'success',
+          message:
+            driveMovedCount > 0
+              ? `Updated ${updates.length} files and organized ${driveMovedCount} in Google Drive.`
+              : `Updated ${updates.length} files.`,
+        });
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedItems.length === 0 || bulkBusy) return;
+    const driveUploadCount = selectedItems.filter(
+      (f) => f.source === 'google_drive_upload' && Boolean(f.driveFileId) && isDriveConnected
+    ).length;
+
+    const ok = await requestConfirm({
+      tone: 'danger',
+      title: `Remove ${selectedItems.length} Selected ${
+        selectedItems.length === 1 ? 'File' : 'Files'
+      }?`,
+      message: `Remove ${selectedItems.length} selected ${
+        selectedItems.length === 1 ? 'item' : 'items'
+      } (${formatFileSizeBytes(selectedTotalBytes) || 'linked items'}) from this project?`,
+      detail:
+        driveUploadCount > 0
+          ? `${driveUploadCount} uploaded ${
+              driveUploadCount === 1 ? 'file' : 'files'
+            } will also be moved to Trash in Google Drive.`
+          : 'Linked records will be removed from the project (original Google Drive files are untouched).',
+      confirmLabel: `Remove ${selectedItems.length}`,
+    });
+    if (!ok) return;
+
+    setBulkBusy(true);
+    let driveTrashErrors = 0;
+    try {
+      for (const item of selectedItems) {
+        const canTrashInDrive =
+          item.source === 'google_drive_upload' &&
+          Boolean(item.driveFileId) &&
+          isDriveConnected;
+        if (canTrashInDrive && item.driveFileId) {
+          try {
+            if (authRole === 'staff' && activeProjectId) {
+              await apiClient.deleteScopedProjectFileFromDrive(
+                activeProjectId,
+                item.driveFileId
+              );
+            } else {
+              await apiClient.deleteProjectFileFromDrive(item.driveFileId);
+            }
+          } catch {
+            driveTrashErrors += 1;
+          }
+        }
+      }
+
+      const idsToRemove = selectedItems.map((f) => f.id);
+      bulkDeleteProjectFiles(idsToRemove);
+      clearSelection();
+
+      if (driveTrashErrors > 0) {
+        pushToast({
+          tone: 'warning',
+          message: `Removed ${idsToRemove.length} files from project (${driveTrashErrors} could not be moved to Google Drive trash).`,
+        });
+      } else {
+        pushToast({
+          tone: 'success',
+          message: `Removed ${idsToRemove.length} ${
+            idsToRemove.length === 1 ? 'file' : 'files'
+          }.`,
+        });
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer?.types?.includes('Files')) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDragOver(true);
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer?.types?.includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer?.types?.includes('Files')) return;
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDragOver(false);
+    }
+  };
+
+  const handleDropFiles = async (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer?.types?.includes('Files')) return;
+    e.preventDefault();
+    dragDepthRef.current = 0;
+    setIsDragOver(false);
+    if (uploading || !ensureDriveReadyForUpload()) return;
+    const dropped = Array.from(e.dataTransfer.files ?? []);
+    if (dropped.length === 0) return;
+
+    const targetCat: ProjectFileCategory =
+      activeSection === 'site_images' ? 'site_images' : uploadCategory;
+    await uploadBatchToDrive(
+      dropped,
+      targetCat,
+      siteImageDateTaken,
+      usePhotoFileDate
+    );
+  };
+
+  const renderListRows = (items: ProjectFileItem[], isSiteImageList = false) => {
+    const groupAllSelected =
+      items.length > 0 && items.every((item) => selectedIds.has(item.id));
+    return (
+      <>
+        {/* Mobile Cards */}
+        <div className="md:hidden space-y-2.5">
+          {items.map((item) => {
+            const catMeta =
+              PROJECT_FILE_CATEGORY_META[item.category] ??
+              PROJECT_FILE_CATEGORY_META.other;
+            const sizeLabel = formatFileSizeBytes(item.sizeBytes);
+            const isSelected = selectedIds.has(item.id);
+            return (
+              <div
+                key={item.id}
+                className={`border bg-white p-3.5 space-y-2.5 ${
+                  isSelected
+                    ? 'border-neutral-950 ring-1 ring-neutral-950 bg-[#F7F6F2]'
+                    : 'border-stone-300'
+                }`}
+              >
+                <div className="flex items-start gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={(e) => toggleItemSelection(item.id, e.shiftKey)}
+                    aria-label={`Select ${item.name}`}
+                    aria-pressed={isSelected}
+                    className={`mt-0.5 w-5 h-5 shrink-0 border flex items-center justify-center cursor-pointer ${
+                      isSelected
+                        ? 'bg-neutral-950 border-neutral-950 text-white'
+                        : 'bg-white border-stone-400 text-transparent'
+                    }`}
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                  </button>
+                  <div className="mt-0.5">
+                    <FileIconForMime item={item} />
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                    <span
-                      className={`px-1.5 py-0.2 border text-[10px] font-mono font-bold uppercase ${catMeta.badgeClass}`}
-                    >
-                      {catMeta.shortLabel}
-                    </span>
-                    {sizeLabel && (
-                      <span className="text-[10px] font-mono text-neutral-600 tabular-nums">
-                        {sizeLabel}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-bold text-neutral-950 break-words">
+                      {item.name}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                      <span
+                        className={`px-1.5 py-0.2 border text-[10px] font-mono font-bold uppercase ${catMeta.badgeClass}`}
+                      >
+                        {catMeta.shortLabel}
                       </span>
-                    )}
-                    <span className="text-[10px] font-mono text-neutral-500">
-                      {isSiteImageList && item.takenAt
-                        ? `Taken ${item.takenAt}`
-                        : item.uploadedAt}
-                    </span>
+                      {sizeLabel && (
+                        <span className="text-[10px] font-mono text-neutral-600 tabular-nums">
+                          {sizeLabel}
+                        </span>
+                      )}
+                      <span className="text-[10px] font-mono text-neutral-500">
+                        {isSiteImageList && item.takenAt
+                          ? `Taken ${item.takenAt}`
+                          : item.uploadedAt}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {item.notes && (
+                  <p className="text-[11px] text-neutral-600 bg-[#F7F6F2] border border-stone-200 px-2.5 py-1.5">
+                    {item.notes}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-stone-100">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewFile(item)}
+                      className="inline-flex items-center gap-1 min-h-9 px-2.5 bg-neutral-950 text-white text-[11px] font-mono uppercase cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>Open in App</span>
+                    </button>
+                    <a
+                      href={item.webViewLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 min-h-9 px-2.5 border border-stone-300 bg-white text-neutral-800 text-[11px] font-semibold"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Drive</span>
+                    </a>
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(item)}
+                      aria-label={`Edit ${item.name}`}
+                      className="h-9 w-9 inline-flex items-center justify-center border border-stone-300 text-neutral-600 cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteFile(item)}
+                      aria-label={`Remove ${item.name}`}
+                      className="h-9 w-9 inline-flex items-center justify-center border border-rose-200 text-rose-600 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
               </div>
+            );
+          })}
+        </div>
 
-              {item.notes && (
-                <p className="text-[11px] text-neutral-600 bg-[#F7F6F2] border border-stone-200 px-2.5 py-1.5">
-                  {item.notes}
-                </p>
-              )}
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-stone-100">
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setPreviewFile(item)}
-                    className="inline-flex items-center gap-1 min-h-9 px-2.5 bg-neutral-950 text-white text-[11px] font-mono uppercase cursor-pointer"
+        {/* Desktop Table */}
+        <div className="hidden md:block border border-stone-300 bg-white overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead className="bg-[#F2F0EA] border-b border-stone-300 text-[10.5px] font-mono uppercase tracking-wider text-neutral-600">
+              <tr>
+                <th className="pl-3 pr-1 py-2.5 w-9">
+                  <input
+                    type="checkbox"
+                    checked={groupAllSelected}
+                    onChange={() => toggleSelectGroup(items)}
+                    aria-label="Select all items in list"
+                    className="w-4 h-4 accent-neutral-950 cursor-pointer align-middle"
+                  />
+                </th>
+                <th className="px-2.5 py-2.5 font-bold">File / Resource</th>
+                <th className="px-2.5 py-2.5 font-bold w-40">Category</th>
+                <th className="px-2.5 py-2.5 font-bold w-24 text-right">Size</th>
+                <th className="px-2.5 py-2.5 font-bold w-32">
+                  {isSiteImageList ? 'Date Taken' : 'Uploaded'}
+                </th>
+                <th className="px-3 py-2.5 font-bold text-right w-56">View &amp; Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-stone-200">
+              {items.map((item) => {
+                const catMeta =
+                  PROJECT_FILE_CATEGORY_META[item.category] ??
+                  PROJECT_FILE_CATEGORY_META.other;
+                const sizeLabel = formatFileSizeBytes(item.sizeBytes);
+                const isSelected = selectedIds.has(item.id);
+                return (
+                  <tr
+                    key={item.id}
+                    className={`align-middle ${
+                      isSelected ? 'bg-[#F2F0EA]/90' : 'hover:bg-[#F7F6F2]/70'
+                    }`}
                   >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>Open in App</span>
-                  </button>
-                  <a
-                    href={item.webViewLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 min-h-9 px-2.5 border border-stone-300 bg-white text-neutral-800 text-[11px] font-semibold"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Drive</span>
-                  </a>
-                </div>
-
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenEdit(item)}
-                    aria-label={`Edit ${item.name}`}
-                    className="h-9 w-9 inline-flex items-center justify-center border border-stone-300 text-neutral-600 cursor-pointer"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteFile(item)}
-                    aria-label={`Remove ${item.name}`}
-                    className="h-9 w-9 inline-flex items-center justify-center border border-rose-200 text-rose-600 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Desktop Table */}
-      <div className="hidden md:block border border-stone-300 bg-white overflow-x-auto">
-        <table className="w-full text-left text-xs border-collapse">
-          <thead className="bg-[#F2F0EA] border-b border-stone-300 text-[10.5px] font-mono uppercase tracking-wider text-neutral-600">
-            <tr>
-              <th className="px-3 py-2.5 font-bold">File / Resource</th>
-              <th className="px-2.5 py-2.5 font-bold w-40">Category</th>
-              <th className="px-2.5 py-2.5 font-bold w-24 text-right">Size</th>
-              <th className="px-2.5 py-2.5 font-bold w-32">
-                {isSiteImageList ? 'Date Taken' : 'Uploaded'}
-              </th>
-              <th className="px-3 py-2.5 font-bold text-right w-56">View &amp; Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-stone-200">
-            {items.map((item) => {
-              const catMeta =
-                PROJECT_FILE_CATEGORY_META[item.category] ??
-                PROJECT_FILE_CATEGORY_META.other;
-              const sizeLabel = formatFileSizeBytes(item.sizeBytes);
-              return (
-                <tr key={item.id} className="hover:bg-[#F7F6F2]/70 align-middle">
-                  <td className="px-3 py-2.5">
-                    <div className="flex items-start gap-2.5">
-                      <div className="mt-0.5">
-                        <FileIconForMime item={item} />
+                    <td className="pl-3 pr-1 py-2.5">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={(e) =>
+                          toggleItemSelection(
+                            item.id,
+                            (e.nativeEvent as MouseEvent).shiftKey
+                          )
+                        }
+                        aria-label={`Select ${item.name}`}
+                        className="w-4 h-4 accent-neutral-950 cursor-pointer align-middle"
+                      />
+                    </td>
+                    <td className="px-2.5 py-2.5">
+                      <div className="flex items-start gap-2.5">
+                        <div className="mt-0.5">
+                          <FileIconForMime item={item} />
+                        </div>
+                        <div className="min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewFile(item)}
+                            className="font-bold text-neutral-950 hover:underline text-left cursor-pointer"
+                          >
+                            {item.name}
+                          </button>
+                          {item.notes && (
+                            <div className="text-[11px] text-neutral-500 mt-0.5">
+                              {item.notes}
+                            </div>
+                          )}
+                        </div>
                       </div>
-                      <div className="min-w-0">
+                    </td>
+                    <td className="px-2.5 py-2.5 whitespace-nowrap">
+                      <span
+                        className={`inline-block px-2 py-0.5 border text-[10px] font-mono font-bold uppercase ${catMeta.badgeClass}`}
+                      >
+                        {catMeta.label}
+                      </span>
+                    </td>
+                    <td className="px-2.5 py-2.5 text-right font-mono text-[11px] text-neutral-700 whitespace-nowrap tabular-nums">
+                      {sizeLabel ||
+                        (item.driveFolderId && !item.driveFileId ? 'Folder' : 'Linked')}
+                    </td>
+                    <td className="px-2.5 py-2.5 text-[11px] text-neutral-600 whitespace-nowrap">
+                      <div className="font-mono tabular-nums">
+                        {isSiteImageList && item.takenAt
+                          ? item.takenAt
+                          : item.uploadedAt}
+                      </div>
+                      {item.uploadedBy && (
+                        <div className="text-[10px] text-neutral-500 truncate max-w-[120px]">
+                          {item.uploadedBy}
+                        </div>
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => setPreviewFile(item)}
-                          className="font-bold text-neutral-950 hover:underline text-left cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-neutral-950 hover:bg-neutral-800 text-white text-[11px] font-mono uppercase cursor-pointer"
                         >
-                          {item.name}
+                          <Eye className="w-3 h-3" />
+                          <span>Open</span>
                         </button>
-                        {item.notes && (
-                          <div className="text-[11px] text-neutral-500 mt-0.5">
-                            {item.notes}
-                          </div>
-                        )}
+                        <a
+                          href={item.webViewLink}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Open directly in Google Drive"
+                          className="inline-flex items-center gap-1 px-2 py-1 border border-stone-300 bg-white hover:border-neutral-950 text-neutral-800 text-[11px] font-semibold"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span>Drive</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(item)}
+                          aria-label={`Edit ${item.name}`}
+                          className="p-1.5 text-neutral-500 hover:text-neutral-950 hover:bg-stone-100 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteFile(item)}
+                          aria-label={`Remove ${item.name}`}
+                          className="p-1.5 text-neutral-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
-                    </div>
-                  </td>
-                  <td className="px-2.5 py-2.5 whitespace-nowrap">
-                    <span
-                      className={`inline-block px-2 py-0.5 border text-[10px] font-mono font-bold uppercase ${catMeta.badgeClass}`}
-                    >
-                      {catMeta.label}
-                    </span>
-                  </td>
-                  <td className="px-2.5 py-2.5 text-right font-mono text-[11px] text-neutral-700 whitespace-nowrap tabular-nums">
-                    {sizeLabel ||
-                      (item.driveFolderId && !item.driveFileId ? 'Folder' : 'Linked')}
-                  </td>
-                  <td className="px-2.5 py-2.5 text-[11px] text-neutral-600 whitespace-nowrap">
-                    <div className="font-mono tabular-nums">
-                      {isSiteImageList && item.takenAt
-                        ? item.takenAt
-                        : item.uploadedAt}
-                    </div>
-                    {item.uploadedBy && (
-                      <div className="text-[10px] text-neutral-500 truncate max-w-[120px]">
-                        {item.uploadedBy}
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                    <div className="inline-flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setPreviewFile(item)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 bg-neutral-950 hover:bg-neutral-800 text-white text-[11px] font-mono uppercase cursor-pointer"
-                      >
-                        <Eye className="w-3 h-3" />
-                        <span>Open</span>
-                      </button>
-                      <a
-                        href={item.webViewLink}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title="Open directly in Google Drive"
-                        className="inline-flex items-center gap-1 px-2 py-1 border border-stone-300 bg-white hover:border-neutral-950 text-neutral-800 text-[11px] font-semibold"
-                      >
-                        <ExternalLink className="w-3 h-3" />
-                        <span>Drive</span>
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEdit(item)}
-                        aria-label={`Edit ${item.name}`}
-                        className="p-1.5 text-neutral-500 hover:text-neutral-950 hover:bg-stone-100 cursor-pointer"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteFile(item)}
-                        aria-label={`Remove ${item.name}`}
-                        className="p-1.5 text-neutral-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </>
-  );
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </>
+    );
+  };
 
   return (
-    <div className="max-w-6xl mx-auto p-3 sm:p-5 space-y-4">
+    <div
+      onDragEnter={handleDragEnter}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={(e) => void handleDropFiles(e)}
+      className="relative max-w-6xl mx-auto p-3 sm:p-5 space-y-4"
+    >
+      {isDragOver && (
+        <div className="fixed inset-0 z-40 pointer-events-none bg-neutral-950/35 flex items-center justify-center p-4">
+          <div className="border-2 border-dashed border-neutral-950 bg-white px-8 py-6 text-center shadow-2xl space-y-1.5">
+            <Upload className="w-8 h-8 text-neutral-950 mx-auto" />
+            <div className="text-sm font-bold text-neutral-950">
+              Drop files to upload to Google Drive
+            </div>
+            <div className="text-xs text-neutral-600">
+              Target:{' '}
+              <span className="font-mono font-semibold">
+                {activeSection === 'site_images'
+                  ? 'Site Images (auto-segregated by Date Taken)'
+                  : PROJECT_FILE_CATEGORY_META[uploadCategory].label}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
       <input
         ref={fileInputRef}
         type="file"
@@ -980,7 +1515,13 @@ export function ProjectFilesView() {
                 ) : (
                   <Upload className="w-3.5 h-3.5 shrink-0" />
                 )}
-                <span>{uploading ? 'Uploading...' : 'Upload to Drive'}</span>
+                <span>
+                  {uploading
+                    ? uploadProgress
+                      ? `Uploading ${uploadProgress.current}/${uploadProgress.total}`
+                      : 'Uploading...'
+                    : 'Upload to Drive'}
+                </span>
               </button>
             </div>
           </div>
@@ -1033,39 +1574,71 @@ export function ProjectFilesView() {
             </button>
           </div>
 
-          <div
-            role="group"
-            aria-label="Files view mode"
-            className="inline-flex border border-stone-300 bg-[#F2F0EA] p-0.5"
-          >
-            <button
-              type="button"
-              onClick={() => setViewMode('card')}
-              aria-pressed={viewMode === 'card'}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-mono uppercase cursor-pointer transition ${
-                viewMode === 'card'
-                  ? 'bg-neutral-950 text-white font-bold'
-                  : 'text-neutral-700 hover:text-neutral-950'
-              }`}
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1 border border-stone-300 bg-[#F2F0EA] px-2 py-1 text-[11px] font-mono text-neutral-700">
+              <ArrowUpDown className="w-3 h-3 text-neutral-500" />
+              <select
+                aria-label="Sort files"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as ProjectFileSortMode)}
+                className="bg-transparent focus:outline-none cursor-pointer font-semibold text-neutral-900"
+              >
+                <option value="newest">Newest First</option>
+                <option value="name_asc">Name A–Z</option>
+                <option value="size_desc">Largest First</option>
+                <option value="category">Category</option>
+              </select>
+            </label>
+
+            <div
+              role="group"
+              aria-label="Files view mode"
+              className="inline-flex border border-stone-300 bg-[#F2F0EA] p-0.5"
             >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span>Card View</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('list')}
-              aria-pressed={viewMode === 'list'}
-              className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-mono uppercase cursor-pointer transition ${
-                viewMode === 'list'
-                  ? 'bg-neutral-950 text-white font-bold'
-                  : 'text-neutral-700 hover:text-neutral-950'
-              }`}
-            >
-              <ListIcon className="w-3.5 h-3.5" />
-              <span>List View</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('card')}
+                aria-pressed={viewMode === 'card'}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-mono uppercase cursor-pointer transition ${
+                  viewMode === 'card'
+                    ? 'bg-neutral-950 text-white font-bold'
+                    : 'text-neutral-700 hover:text-neutral-950'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>Card View</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                aria-pressed={viewMode === 'list'}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-mono uppercase cursor-pointer transition ${
+                  viewMode === 'list'
+                    ? 'bg-neutral-950 text-white font-bold'
+                    : 'text-neutral-700 hover:text-neutral-950'
+                }`}
+              >
+                <ListIcon className="w-3.5 h-3.5" />
+                <span>List View</span>
+              </button>
+            </div>
           </div>
         </div>
+
+        {uploadProgress && (
+          <div className="border border-teal-300 bg-teal-50/70 px-3 py-2 text-xs text-teal-950 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              <span className="truncate">
+                Uploading <strong>{uploadProgress.current}</strong> of{' '}
+                <strong>{uploadProgress.total}</strong>: {uploadProgress.fileName}
+              </span>
+            </div>
+            <span className="font-mono text-[10.5px] tabular-nums shrink-0">
+              {Math.round((uploadProgress.current / uploadProgress.total) * 100)}%
+            </span>
+          </div>
+        )}
 
         {!statusLoading && !isDriveConnected && (
           <div className="border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950 flex flex-wrap items-center justify-between gap-2">
@@ -1152,6 +1725,36 @@ export function ProjectFilesView() {
               />
             </div>
           </div>
+
+          {allSiteImageDateGroups.length > 1 && (
+            <div className="flex flex-nowrap overflow-x-auto gap-1 pt-1 border-t border-stone-300/70">
+              <button
+                type="button"
+                onClick={() => setSiteImageDateFilter('all')}
+                className={`shrink-0 px-2.5 py-1 text-[10.5px] font-mono uppercase cursor-pointer transition ${
+                  siteImageDateFilter === 'all'
+                    ? 'bg-neutral-950 text-white font-bold'
+                    : 'border border-stone-300 bg-white text-neutral-700 hover:border-neutral-950'
+                }`}
+              >
+                All Dates ({siteImageFiles.length})
+              </button>
+              {allSiteImageDateGroups.map((g) => (
+                <button
+                  key={g.date}
+                  type="button"
+                  onClick={() => setSiteImageDateFilter(g.date)}
+                  className={`shrink-0 px-2.5 py-1 text-[10.5px] font-mono cursor-pointer transition ${
+                    siteImageDateFilter === g.date
+                      ? 'bg-neutral-950 text-white font-bold'
+                      : 'border border-stone-300 bg-white text-neutral-700 hover:border-neutral-950'
+                  }`}
+                >
+                  {g.date} ({g.files.length})
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       ) : (
         /* Category Filter Strip + Search for Project Documents */
@@ -1219,6 +1822,83 @@ export function ProjectFilesView() {
         </div>
       )}
 
+      {/* Sticky Bulk Multi-Selection Toolbar */}
+      {(selectedItems.length > 0 || visibleOrderedIds.length > 0) && (
+        <div
+          className={`border px-3 py-2 flex flex-wrap items-center justify-between gap-2 ${
+            selectedItems.length > 0
+              ? 'sticky top-2 z-30 border-neutral-950 bg-neutral-950 text-white shadow-lg'
+              : 'border-stone-300 bg-white text-neutral-700'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <button
+              type="button"
+              onClick={toggleSelectAllVisible}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 border text-[11px] font-mono uppercase cursor-pointer ${
+                selectedItems.length > 0
+                  ? 'border-stone-600 bg-neutral-900 text-white hover:bg-neutral-800'
+                  : 'border-stone-300 bg-[#F2F0EA] text-neutral-800 hover:border-neutral-950'
+              }`}
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>
+                {allVisibleSelected
+                  ? `Deselect All (${visibleOrderedIds.length})`
+                  : `Select All (${visibleOrderedIds.length})`}
+              </span>
+            </button>
+
+            {selectedItems.length > 0 ? (
+              <span className="font-mono text-[11px] text-stone-200 tabular-nums">
+                <strong>{selectedItems.length}</strong> selected
+                {selectedTotalBytes > 0 && ` · ${formatFileSizeBytes(selectedTotalBytes)}`}
+              </span>
+            ) : (
+              <span className="text-[11px] text-neutral-500">
+                Tip: Check items or <span className="font-mono">Shift+Click</span> to select a range, or drag &amp; drop files here to upload.
+              </span>
+            )}
+          </div>
+
+          {selectedItems.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={handleOpenBulkEdit}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-white hover:bg-stone-100 text-neutral-950 text-[11px] font-mono font-bold uppercase cursor-pointer disabled:opacity-60"
+              >
+                <Pencil className="w-3 h-3" />
+                <span>Modify Selected</span>
+              </button>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => void handleBulkDelete()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-mono font-bold uppercase cursor-pointer disabled:opacity-60"
+              >
+                {bulkBusy ? (
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3 h-3" />
+                )}
+                <span>Delete Selected</span>
+              </button>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={clearSelection}
+                className="inline-flex items-center gap-1 px-2 py-1 border border-stone-600 text-stone-200 hover:text-white text-[11px] font-mono uppercase cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+                <span>Clear</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Main Content Area */}
       {activeSection === 'site_images' ? (
         groupedSiteImages.length === 0 ? (
@@ -1230,7 +1910,7 @@ export function ProjectFilesView() {
                 : 'No site images match your search'}
             </div>
             <p className="text-xs text-neutral-500 max-w-md mx-auto">
-              Upload multiple site photos at once or capture directly with your camera. Photos are automatically segregated into <span className="font-mono">Site Images / YYYY-MM-DD</span> folders in Google Drive using each photo&apos;s capture date.
+              Upload or drag &amp; drop multiple site photos at once, or capture directly with your camera. Photos are automatically segregated into <span className="font-mono">Site Images / YYYY-MM-DD</span> folders in Google Drive using each photo&apos;s capture date.
             </p>
           </div>
         ) : (
@@ -1239,10 +1919,27 @@ export function ProjectFilesView() {
               const groupDriveFolderId = group.files.find(
                 (f) => f.source === 'google_drive_upload' && f.driveFolderId
               )?.driveFolderId;
+              const groupAllSelected =
+                group.files.length > 0 &&
+                group.files.every((f) => selectedIds.has(f.id));
               return (
                 <section key={group.date} className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2 px-3 py-2 border border-stone-300 bg-[#F2F0EA]">
                     <div className="flex items-center gap-2 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => toggleSelectGroup(group.files)}
+                        aria-label={`Select all photos for ${group.date}`}
+                        aria-pressed={groupAllSelected}
+                        title="Select or deselect this date group"
+                        className={`w-5 h-5 shrink-0 border flex items-center justify-center cursor-pointer ${
+                          groupAllSelected
+                            ? 'bg-neutral-950 border-neutral-950 text-white'
+                            : 'bg-white border-stone-400 text-transparent hover:border-neutral-950'
+                        }`}
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </button>
                       <Calendar className="w-4 h-4 text-teal-800 shrink-0" />
                       <h3 className="text-xs sm:text-sm font-bold text-neutral-950 truncate">
                         {formatReadableTakenDate(group.date)}
@@ -1281,6 +1978,9 @@ export function ProjectFilesView() {
                           authRole={authRole}
                           activeProjectId={activeProjectId}
                           showCategoryBadge={false}
+                          isSelected={selectedIds.has(item.id)}
+                          anySelected={selectedIds.size > 0}
+                          onToggleSelect={toggleItemSelection}
                           onPreview={setPreviewFile}
                           onEdit={handleOpenEdit}
                           onDelete={(target) => void handleDeleteFile(target)}
@@ -1305,7 +2005,7 @@ export function ProjectFilesView() {
           </div>
           <p className="text-xs text-neutral-500 max-w-md mx-auto">
             {documentFiles.length === 0
-              ? `Upload PDF plans, reports, and references directly to Google Drive (up to ${formatFileSizeBytes(maxUploadBytes)} per file), or paste any existing Google Drive file or folder link.`
+              ? `Upload or drag & drop PDF plans, reports, and references directly to Google Drive (up to ${formatFileSizeBytes(maxUploadBytes)} per file), or paste any existing Google Drive file or folder link.`
               : 'Try switching category filters or clearing your search query.'}
           </p>
         </div>
@@ -1317,6 +2017,9 @@ export function ProjectFilesView() {
               item={item}
               authRole={authRole}
               activeProjectId={activeProjectId}
+              isSelected={selectedIds.has(item.id)}
+              anySelected={selectedIds.size > 0}
+              onToggleSelect={toggleItemSelection}
               onPreview={setPreviewFile}
               onEdit={handleOpenEdit}
               onDelete={(target) => void handleDeleteFile(target)}
@@ -1569,6 +2272,142 @@ export function ProjectFilesView() {
           document.body
         )}
 
+      {/* Bulk Modify Selected Files Modal */}
+      {bulkEditOpen &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Bulk Modify Selected Files"
+            className="fixed inset-0 z-50 bg-neutral-950/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => !bulkBusy && setBulkEditOpen(false)}
+          >
+            <div
+              className="bg-white w-full sm:max-w-md border border-stone-300 shadow-2xl overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-4 py-3 border-b border-stone-300 bg-[#F2F0EA] flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-neutral-950">
+                  Modify {selectedItems.length} Selected{' '}
+                  {selectedItems.length === 1 ? 'File' : 'Files'}
+                </h3>
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => setBulkEditOpen(false)}
+                  aria-label="Close modal"
+                  className="p-1 border border-stone-300 bg-white text-neutral-600 cursor-pointer disabled:opacity-60"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <form onSubmit={handleSaveBulkEdit} className="p-4 space-y-3 text-xs">
+                <div>
+                  <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-600 mb-1">
+                    Category
+                  </label>
+                  <select
+                    value={bulkCategory}
+                    onChange={(e) =>
+                      setBulkCategory(e.target.value as 'keep' | ProjectFileCategory)
+                    }
+                    className="w-full min-h-10 border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-900 focus:border-neutral-950 focus:outline-none"
+                  >
+                    <option value="keep">Keep existing categories</option>
+                    {PROJECT_FILE_CATEGORY_ORDER.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {PROJECT_FILE_CATEGORY_META[cat].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {(bulkCategory === 'site_images' ||
+                  (bulkCategory === 'keep' &&
+                    selectedItems.some((f) => f.category === 'site_images'))) && (
+                  <div className="space-y-1.5">
+                    <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-600">
+                      Date Taken (relocates uploaded Drive photos)
+                    </label>
+                    <div className="flex gap-2">
+                      <select
+                        value={bulkTakenAtMode}
+                        onChange={(e) =>
+                          setBulkTakenAtMode(e.target.value as 'keep' | 'set')
+                        }
+                        className="min-h-10 border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-900 focus:border-neutral-950 focus:outline-none"
+                      >
+                        <option value="keep">Keep existing dates</option>
+                        <option value="set">Set Date Taken</option>
+                      </select>
+                      {bulkTakenAtMode === 'set' && (
+                        <input
+                          type="date"
+                          required
+                          value={bulkTakenAt}
+                          onChange={(e) => setBulkTakenAt(e.target.value)}
+                          className="flex-1 min-h-10 border border-stone-300 px-3 py-1.5 text-xs font-mono text-neutral-900 focus:border-neutral-950 focus:outline-none"
+                        />
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <label className="block text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-600">
+                    Notes
+                  </label>
+                  <select
+                    value={bulkNotesMode}
+                    onChange={(e) =>
+                      setBulkNotesMode(
+                        e.target.value as 'keep' | 'replace' | 'append'
+                      )
+                    }
+                    className="w-full min-h-10 border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-neutral-900 focus:border-neutral-950 focus:outline-none"
+                  >
+                    <option value="keep">Keep existing notes</option>
+                    <option value="append">Append note to all selected</option>
+                    <option value="replace">Replace notes on all selected</option>
+                  </select>
+                  {bulkNotesMode !== 'keep' && (
+                    <input
+                      type="text"
+                      value={bulkNotes}
+                      onChange={(e) => setBulkNotes(e.target.value)}
+                      placeholder={
+                        bulkNotesMode === 'append'
+                          ? 'Text to append (leave blank for none)'
+                          : 'New notes (leave blank to clear notes)'
+                      }
+                      className="w-full min-h-10 border border-stone-300 px-3 py-1.5 text-xs text-neutral-800 focus:border-neutral-950 focus:outline-none"
+                    />
+                  )}
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-stone-200">
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={() => setBulkEditOpen(false)}
+                    className="px-4 py-2 border border-stone-300 bg-white text-xs font-semibold text-neutral-700 cursor-pointer disabled:opacity-60"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={bulkBusy}
+                    className="px-4 py-2 bg-neutral-950 text-white text-xs font-mono uppercase tracking-wider cursor-pointer disabled:opacity-60"
+                  >
+                    {bulkBusy ? 'Applying...' : 'Apply Changes'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>,
+          document.body
+        )}
+
       <CameraCaptureModal
         open={cameraModalOpen}
         title="Capture Site Photo"
@@ -1580,7 +2419,12 @@ export function ProjectFilesView() {
         onCapture={handleCameraSiteCapture}
       />
 
-      <FilePreviewModal file={previewFile} onClose={() => setPreviewFile(null)} />
+      <FilePreviewModal
+        file={previewFile}
+        files={visibleOrderedItems}
+        onSelectFile={setPreviewFile}
+        onClose={() => setPreviewFile(null)}
+      />
     </div>
   );
 }
