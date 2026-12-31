@@ -1,5 +1,6 @@
 import {
   MAX_GOOGLE_DRIVE_UPLOAD_BYTES,
+  normalizeIsoDate,
   PROJECT_FILE_CATEGORY_META,
 } from '../src/entities/project/projectFiles';
 import type { ProjectFileCategory } from '../src/entities/project/types';
@@ -599,11 +600,13 @@ export async function ensureProjectCategoryDriveFolder(
     projectFolderId?: string | null;
     projectName: string;
     category: ProjectFileCategory;
+    takenAt?: string | null;
   }
 ): Promise<{
   rootFolderId: string;
   projectFolderId: string;
   categoryFolderId: string;
+  targetFolderId: string;
 }> {
   let rootFolderId =
     integration.root_folder_id?.trim() ||
@@ -656,7 +659,94 @@ export async function ensureProjectCategoryDriveFolder(
     projectFolderId
   );
 
-  return { rootFolderId, projectFolderId, categoryFolderId };
+  let targetFolderId = categoryFolderId;
+  if (params.category === 'site_images') {
+    const dateFolderName = normalizeIsoDate(params.takenAt);
+    if (dateFolderName) {
+      targetFolderId = await findOrCreateDriveFolder(
+        accessToken,
+        dateFolderName,
+        categoryFolderId
+      );
+    }
+  }
+
+  return { rootFolderId, projectFolderId, categoryFolderId, targetFolderId };
+}
+
+export async function moveGoogleDriveFileToFolder(
+  accessToken: string,
+  driveFileId: string,
+  targetFolderId: string
+): Promise<{ moved: boolean; folderId: string }> {
+  const metaRes = await fetch(
+    `${GOOGLE_DRIVE_FILES_ENDPOINT}/${encodeURIComponent(driveFileId)}?fields=id,parents,trashed&supportsAllDrives=true`,
+    { headers: { Authorization: `Bearer ${accessToken}` } }
+  );
+  if (metaRes.status === 404) {
+    throw new GoogleDriveConfigError(
+      'File not found in Google Drive.',
+      404,
+      'GOOGLE_DRIVE_FILE_NOT_FOUND'
+    );
+  }
+  if (!metaRes.ok) {
+    throw new GoogleDriveConfigError(
+      'Unable to inspect file parents in Google Drive.',
+      metaRes.status >= 400 ? metaRes.status : 502,
+      'GOOGLE_DRIVE_MOVE_FAILED'
+    );
+  }
+  const meta = (await metaRes.json()) as {
+    id?: string;
+    parents?: string[];
+    trashed?: boolean;
+  };
+  if (!meta.id || meta.trashed) {
+    throw new GoogleDriveConfigError(
+      'File has been moved to trash in Google Drive.',
+      404,
+      'GOOGLE_DRIVE_FILE_NOT_FOUND'
+    );
+  }
+
+  const existingParents = meta.parents ?? [];
+  const removeParents = existingParents.filter((p) => p !== targetFolderId);
+  if (existingParents.includes(targetFolderId) && removeParents.length === 0) {
+    return { moved: false, folderId: targetFolderId };
+  }
+
+  const params = new URLSearchParams({
+    supportsAllDrives: 'true',
+    fields: 'id,parents',
+  });
+  if (!existingParents.includes(targetFolderId)) {
+    params.set('addParents', targetFolderId);
+  }
+  if (removeParents.length > 0) {
+    params.set('removeParents', removeParents.join(','));
+  }
+
+  const patchRes = await fetch(
+    `${GOOGLE_DRIVE_FILES_ENDPOINT}/${encodeURIComponent(driveFileId)}?${params.toString()}`,
+    {
+      method: 'PATCH',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({}),
+    }
+  );
+  if (!patchRes.ok) {
+    throw new GoogleDriveConfigError(
+      'Unable to move file to the updated Google Drive folder.',
+      patchRes.status >= 400 ? patchRes.status : 502,
+      'GOOGLE_DRIVE_MOVE_FAILED'
+    );
+  }
+
+  return { moved: true, folderId: targetFolderId };
 }
 
 export interface UploadedDriveFileMetadata {

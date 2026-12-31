@@ -1,4 +1,18 @@
+import {
+  extractImageTakenDateIso,
+  formatLocalIsoDate,
+  normalizeIsoDate,
+  type ExtractedTakenDateResult,
+  type TakenDateSource,
+} from './photoTakenDate';
 import type { ProjectFileCategory, ProjectFileItem } from './types';
+
+export {
+  extractImageTakenDateIso,
+  normalizeIsoDate,
+  type ExtractedTakenDateResult,
+  type TakenDateSource,
+};
 
 export const MAX_GOOGLE_DRIVE_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB Cloudflare Free Tier safe proxy cap
 
@@ -216,13 +230,6 @@ export function resolveProjectFileStreamUrl(
   return getAdminDriveFileContentUrl(file.driveFileId);
 }
 
-function formatLocalIsoDate(date: Date): string {
-  const yyyy = date.getFullYear();
-  const mm = String(date.getMonth() + 1).padStart(2, '0');
-  const dd = String(date.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
-}
-
 /**
  * Extracts a YYYY-MM-DD date from a browser File's `lastModified` timestamp,
  * falling back to `fallbackDate` (or today's local ISO date).
@@ -234,11 +241,7 @@ export function inferFileTakenDateIso(file: Pick<File, 'lastModified'>, fallback
       return formatLocalIsoDate(parsed);
     }
   }
-  const cleanFallback = fallbackDate?.trim().slice(0, 10);
-  if (cleanFallback && /^\d{4}-\d{2}-\d{2}$/.test(cleanFallback)) {
-    return cleanFallback;
-  }
-  return formatLocalIsoDate(new Date());
+  return normalizeIsoDate(fallbackDate) ?? formatLocalIsoDate(new Date());
 }
 
 export function getProjectFileTakenDate(file: Pick<ProjectFileItem, 'takenAt' | 'uploadedAt'>): string {

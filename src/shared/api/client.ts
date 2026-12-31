@@ -514,6 +514,7 @@ export const apiClient = {
     projectName: string;
     projectFolderId?: string;
     category: ProjectFileCategory;
+    takenAt?: string;
     notes?: string;
   }) => {
     const formData = new FormData();
@@ -523,6 +524,9 @@ export const apiClient = {
       formData.append('projectFolderId', params.projectFolderId);
     }
     formData.append('category', params.category);
+    if (params.takenAt?.trim()) {
+      formData.append('takenAt', params.takenAt.trim());
+    }
     if (params.notes?.trim()) {
       formData.append('notes', params.notes.trim());
     }
@@ -535,6 +539,30 @@ export const apiClient = {
       }
     );
   },
+
+  moveProjectFileInDrive: (params: {
+    driveFileId: string;
+    projectName: string;
+    projectFolderId?: string;
+    category: ProjectFileCategory;
+    takenAt?: string;
+  }) =>
+    requestJson<{
+      moved: boolean;
+      driveFolderId: string;
+      projectFolderId: string;
+    }>(
+      `/api/admin/files/${encodeURIComponent(params.driveFileId)}/move`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({
+          projectName: params.projectName,
+          projectFolderId: params.projectFolderId,
+          category: params.category,
+          takenAt: params.takenAt,
+        }),
+      }
+    ),
 
   deleteProjectFileFromDrive: (driveFileId: string) =>
     requestJson<{ deleted: boolean }>(
@@ -670,11 +698,15 @@ export const apiClient = {
     projectId: string;
     file: File;
     category: ProjectFileCategory;
+    takenAt?: string;
     notes?: string;
   }) => {
     const formData = new FormData();
     formData.append('file', params.file, params.file.name);
     formData.append('category', params.category);
+    if (params.takenAt?.trim()) {
+      formData.append('takenAt', params.takenAt.trim());
+    }
     if (params.notes?.trim()) {
       formData.append('notes', params.notes.trim());
     }
@@ -687,6 +719,27 @@ export const apiClient = {
       }
     );
   },
+
+  moveScopedProjectFileInDrive: (params: {
+    projectId: string;
+    driveFileId: string;
+    category: ProjectFileCategory;
+    takenAt?: string;
+  }) =>
+    requestJson<{
+      moved: boolean;
+      driveFolderId: string;
+      projectFolderId: string;
+    }>(
+      `/api/admin/staff/projects/${encodeURIComponent(params.projectId)}/files/${encodeURIComponent(params.driveFileId)}/move`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({
+          category: params.category,
+          takenAt: params.takenAt,
+        }),
+      }
+    ),
 
   deleteScopedProjectFileFromDrive: (projectId: string, driveFileId: string) =>
     requestJson<{ deleted: boolean }>(

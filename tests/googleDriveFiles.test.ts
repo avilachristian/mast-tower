@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  extractImageTakenDateIso,
   formatFileSizeBytes,
   groupProjectFilesByTakenDate,
   MAX_GOOGLE_DRIVE_UPLOAD_BYTES,
@@ -10,6 +11,10 @@ import {
   PROJECT_FILE_CATEGORY_ORDER,
   resolveInAppPreviewKind,
 } from '@/entities/project/projectFiles';
+import {
+  parseDateFromFilename,
+  parseImageMetadataTakenDate,
+} from '@/entities/project/photoTakenDate';
 import { searchProject } from '@/shared/search/globalProjectSearch';
 import { useProjectStore } from '@/shared/state/projectStore';
 import { FilePreviewModal } from '@/widgets/files/FilePreviewModal';
@@ -458,5 +463,312 @@ describe('Google Drive Project Files integration & UI', () => {
 
     useProjectStore.getState().deleteProjectFile(fileId);
     expect(useProjectStore.getState().project.projectFiles).toHaveLength(0);
+  });
+
+  it('extracts photo Date Taken from JPEG EXIF, PNG eXIf, WebP EXIF, XMP, and filenames before lastModified/fallback', async () => {
+    const writeTiffWithDateTimeOriginal = (
+      dateStr: string,
+      littleEndian: boolean
+    ): Uint8Array => {
+      // TIFF header (8) + IFD0 (2 + 12 + 4 = 18) + ExifIFD (2 + 12 + 4 = 18) + ASCII (20)
+      const buf = new ArrayBuffer(64);
+      const bytes = new Uint8Array(buf);
+      const view = new DataView(buf);
+
+      bytes[0] = littleEndian ? 0x49 : 0x4d;
+      bytes[1] = littleEndian ? 0x49 : 0x4d;
+      view.setUint16(2, 0x002a, littleEndian);
+      view.setUint32(4, 8, littleEndian); // IFD0 at 8
+
+      // IFD0: 1 entry (0x8769 ExifIFDPointer -> 26)
+      view.setUint16(8, 1, littleEndian);
+      view.setUint16(10, 0x8769, littleEndian);
+      view.setUint16(12, 4, littleEndian); // LONG
+      view.setUint32(14, 1, littleEndian);
+      view.setUint32(18, 26, littleEndian);
+      view.setUint32(22, 0, littleEndian); // next IFD
+
+      // ExifIFD at 26: 1 entry (0x9003 DateTimeOriginal -> 44)
+      view.setUint16(26, 1, littleEndian);
+      view.setUint16(28, 0x9003, littleEndian);
+      view.setUint16(30, 2, littleEndian); // ASCII
+      view.setUint32(32, 20, littleEndian);
+      view.setUint32(36, 44, littleEndian);
+      view.setUint32(40, 0, littleEndian);
+
+      for (let i = 0; i < dateStr.length && i < 19; i++) {
+        bytes[44 + i] = dateStr.charCodeAt(i);
+      }
+      bytes[63] = 0;
+      return bytes;
+    };
+
+    const wrapJpegApp1Exif = (tiff: Uint8Array): Uint8Array => {
+      const segLen = 2 + 6 + tiff.length;
+      const out = new Uint8Array(2 + 2 + segLen + 2);
+      out[0] = 0xff;
+      out[1] = 0xd8; // SOI
+      out[2] = 0xff;
+      out[3] = 0xe1; // APP1
+      out[4] = (segLen >> 8) & 0xff;
+      out[5] = segLen & 0xff;
+      out.set([0x45, 0x78, 0x69, 0x66, 0x00, 0x00], 6); // Exif\0\0
+      out.set(tiff, 12);
+      out[out.length - 2] = 0xff;
+      out[out.length - 1] = 0xd9; // EOI
+      return out;
+    };
+
+    // Little-endian JPEG EXIF overrides today's lastModified and selected fallback
+    const jpegLe = wrapJpegApp1Exif(
+      writeTiffWithDateTimeOriginal('2026:12:19 08:42:10', true)
+    );
+    expect(parseImageMetadataTakenDate(jpegLe.buffer as ArrayBuffer)).toBe('2026-12-19');
+
+    const jpegFile = new File([jpegLe.buffer as ArrayBuffer], 'copied-photo.jpg', {
+      type: 'image/jpeg',
+      lastModified: new Date('2026-12-31T09:00:00Z').getTime(),
+    });
+    expect(await extractImageTakenDateIso(jpegFile, '2026-12-30')).toEqual({
+      takenAt: '2026-12-19',
+      source: 'exif',
+    });
+
+    // Big-endian JPEG EXIF
+    const jpegBe = wrapJpegApp1Exif(
+      writeTiffWithDateTimeOriginal('2026:11:05 16:10:00', false)
+    );
+    expect(parseImageMetadataTakenDate(jpegBe.buffer as ArrayBuffer)).toBe('2026-11-05');
+
+    // PNG eXIf chunk
+    const pngTiff = writeTiffWithDateTimeOriginal('2026:10:14 11:20:00', true);
+    const pngBuf = new Uint8Array(8 + 8 + pngTiff.length + 4);
+    pngBuf.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
+    new DataView(pngBuf.buffer).setUint32(8, pngTiff.length, false);
+    pngBuf.set([0x65, 0x58, 0x49, 0x66], 12); // eXIf
+    pngBuf.set(pngTiff, 16);
+    expect(parseImageMetadataTakenDate(pngBuf.buffer)).toBe('2026-10-14');
+
+    // WebP EXIF chunk
+    const webpTiff = writeTiffWithDateTimeOriginal('2026:09:03 07:05:00', true);
+    const webpBuf = new Uint8Array(12 + 8 + webpTiff.length);
+    webpBuf.set([0x52, 0x49, 0x46, 0x46], 0); // RIFF
+    webpBuf.set([0x57, 0x45, 0x42, 0x50], 8); // WEBP
+    webpBuf.set([0x45, 0x58, 0x49, 0x46], 12); // EXIF
+    new DataView(webpBuf.buffer).setUint32(16, webpTiff.length, true);
+    webpBuf.set(webpTiff, 20);
+    expect(parseImageMetadataTakenDate(webpBuf.buffer)).toBe('2026-09-03');
+
+    // Filename pattern extraction when EXIF is stripped
+    expect(parseDateFromFilename('IMG_20261224_143012.jpg')).toBe('2026-12-24');
+    expect(parseDateFromFilename('IMG-20261225-WA0002.jpg')).toBe('2026-12-25');
+    expect(parseDateFromFilename('WhatsApp Image 2026-12-26 at 10.00.00.jpeg')).toBe(
+      '2026-12-26'
+    );
+    expect(parseDateFromFilename('invalid-2026-02-30.jpg')).toBeNull();
+
+    const strippedFile = new File(
+      [new Uint8Array([0xff, 0xd8, 0xff, 0xd9])],
+      'IMG_20261224_143012.jpg',
+      {
+        type: 'image/jpeg',
+        lastModified: new Date('2026-12-31T09:00:00Z').getTime(),
+      }
+    );
+    expect(await extractImageTakenDateIso(strippedFile, '2026-12-30')).toEqual({
+      takenAt: '2026-12-24',
+      source: 'filename',
+    });
+  });
+
+  it('auto-segregates site_images uploads into YYYY-MM-DD Google Drive subfolders and moves files on date edit', async () => {
+    const db = createTestD1();
+    const env: Env = {
+      DB: db,
+      IMAGES_BUCKET: createMinimalR2(),
+      ADMIN_USERNAME: 'admin',
+      ADMIN_PASSWORD: 'admin-password-123',
+      ADMIN_DISPLAY_NAME: 'Site Engineer',
+      GOOGLE_CLIENT_ID: 'test-client-id',
+      GOOGLE_CLIENT_SECRET: 'test-client-secret',
+    };
+    const app = createWorkerApp({ edgeCache: null });
+
+    const createdFolders: Array<{ name: string; parents?: string[] }> = [];
+    const uploadedParents: string[][] = [];
+    const movedPatches: Array<{ url: string }> = [];
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === 'https://oauth2.googleapis.com/token') {
+        const bodyText = String(init?.body ?? '');
+        return new Response(
+          JSON.stringify(
+            bodyText.includes('grant_type=authorization_code')
+              ? { access_token: 'access-1', refresh_token: 'refresh-1' }
+              : { access_token: 'access-2' }
+          ),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url === 'https://www.googleapis.com/oauth2/v2/userinfo') {
+        return new Response(JSON.stringify({ email: 'eng@gsl.example' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.startsWith('https://www.googleapis.com/drive/v3/files?q=')) {
+        return new Response(JSON.stringify({ files: [] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (
+        url.startsWith(
+          'https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id,name'
+        )
+      ) {
+        const parsed = JSON.parse(String(init?.body ?? '{}')) as {
+          name: string;
+          parents?: string[];
+        };
+        createdFolders.push(parsed);
+        return new Response(
+          JSON.stringify({ id: `folder-${parsed.name}`, name: parsed.name }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.startsWith('https://www.googleapis.com/upload/drive/v3/files')) {
+        const bodyText = await new Response(init?.body as BodyInit).text();
+        const parentsMatch = /"parents":\s*\["([^"]+)"\]/.exec(bodyText);
+        if (parentsMatch) {
+          uploadedParents.push([parentsMatch[1]]);
+        }
+        return new Response(
+          JSON.stringify({
+            id: 'driveSiteImg1234',
+            name: 'Anchor-Pit.jpg',
+            mimeType: 'image/jpeg',
+            size: '12',
+            webViewLink: 'https://drive.google.com/file/d/driveSiteImg1234/view',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (
+        url ===
+        'https://www.googleapis.com/drive/v3/files/driveSiteImg1234?fields=id,parents,trashed&supportsAllDrives=true'
+      ) {
+        return new Response(
+          JSON.stringify({
+            id: 'driveSiteImg1234',
+            parents: ['folder-2026-12-24'],
+            trashed: false,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (
+        url.startsWith('https://www.googleapis.com/drive/v3/files/driveSiteImg1234?') &&
+        init?.method === 'PATCH'
+      ) {
+        movedPatches.push({ url });
+        return new Response(
+          JSON.stringify({ id: 'driveSiteImg1234', parents: ['folder-2026-12-25'] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response(JSON.stringify({ error: `Unhandled: ${url}` }), {
+        status: 404,
+      });
+    }) as typeof fetch;
+
+    const loginRes = await app.request(
+      'https://app.example/api/auth/login',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: 'https://app.example',
+        },
+        body: JSON.stringify({ username: 'admin', password: 'admin-password-123' }),
+      },
+      env
+    );
+    const cookie = loginRes.headers.get('set-cookie')?.split(';')[0] ?? '';
+
+    const authUrlRes = await app.request(
+      'https://app.example/api/admin/google-drive/auth-url?returnPath=%2F',
+      { headers: { Cookie: cookie } },
+      env
+    );
+    const { authUrl } = (await authUrlRes.json()) as { authUrl: string };
+    const stateParam = new URL(authUrl).searchParams.get('state')!;
+    await app.request(
+      `https://app.example/api/admin/google-drive/callback?code=c&state=${encodeURIComponent(stateParam)}`,
+      { headers: { Cookie: cookie } },
+      env
+    );
+
+    const formData = new FormData();
+    formData.append(
+      'file',
+      new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'Anchor-Pit.jpg', {
+        type: 'image/jpeg',
+      })
+    );
+    formData.append('projectName', 'Mast 2 Project');
+    formData.append('category', 'site_images');
+    formData.append('takenAt', '2026-12-24');
+
+    const upRes = await app.request(
+      'https://app.example/api/admin/files/upload',
+      {
+        method: 'POST',
+        headers: { Cookie: cookie, Origin: 'https://app.example' },
+        body: formData,
+      },
+      env
+    );
+    expect(upRes.status).toBe(201);
+    const upJson = (await upRes.json()) as {
+      file: { driveFolderId?: string; takenAt?: string };
+    };
+    expect(upJson.file.takenAt).toBe('2026-12-24');
+    expect(upJson.file.driveFolderId).toBe('folder-2026-12-24');
+    expect(uploadedParents).toEqual([['folder-2026-12-24']]);
+    expect(
+      createdFolders.some(
+        (f) => f.name === '2026-12-24' && f.parents?.[0] === 'folder-Site Images'
+      )
+    ).toBe(true);
+
+    // Relocate file when Date Taken is edited to 2026-12-25
+    const moveRes = await app.request(
+      'https://app.example/api/admin/files/driveSiteImg1234/move',
+      {
+        method: 'PATCH',
+        headers: {
+          Cookie: cookie,
+          Origin: 'https://app.example',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          projectName: 'Mast 2 Project',
+          category: 'site_images',
+          takenAt: '2026-12-25',
+        }),
+      },
+      env
+    );
+    expect(moveRes.status).toBe(200);
+    const moveJson = (await moveRes.json()) as {
+      moved: boolean;
+      driveFolderId: string;
+    };
+    expect(moveJson.moved).toBe(true);
+    expect(moveJson.driveFolderId).toBe('folder-2026-12-25');
+    expect(movedPatches[0]?.url).toContain('addParents=folder-2026-12-25');
+    expect(movedPatches[0]?.url).toContain('removeParents=folder-2026-12-24');
   });
 });

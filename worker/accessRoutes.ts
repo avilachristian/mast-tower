@@ -31,6 +31,7 @@ import {
 } from '../src/shared/api/access';
 import {
   MAX_GOOGLE_DRIVE_UPLOAD_BYTES,
+  normalizeIsoDate,
   PROJECT_FILE_CATEGORY_ORDER,
 } from '../src/entities/project/projectFiles';
 import type {
@@ -44,6 +45,7 @@ import {
   fetchGoogleDriveFileStream,
   getGoogleDriveAccessToken,
   GoogleDriveConfigError,
+  moveGoogleDriveFileToFolder,
   trashGoogleDriveFile,
   uploadFileToGoogleDrive,
 } from './googleDriveService';
@@ -613,15 +615,19 @@ export function accessRoutes(
         ? categoryRaw
         : 'other';
       const notes = String(formData.get('notes') || '').trim() || undefined;
+      const takenAtRaw = String(formData.get('takenAt') || '').trim();
+      const takenAt =
+        category === 'site_images' ? normalizeIsoDate(takenAtRaw) : null;
       const { accessToken, integration } = await getGoogleDriveAccessToken(c.env);
-      const { projectFolderId, categoryFolderId } =
+      const { projectFolderId, targetFolderId } =
         await ensureProjectCategoryDriveFolder(c.env, accessToken, integration, {
           projectFolderId: fullState.googleDriveFolderId || null,
           projectName: fullState.reportDetails?.projectName || fullState.projectName,
           category,
+          takenAt,
         });
       const uploaded = await uploadFileToGoogleDrive(accessToken, {
-        folderId: categoryFolderId,
+        folderId: targetFolderId,
         file: uploadedFile,
         fileName: uploadedFile.name || 'project-file',
         mimeType: uploadedFile.type || 'application/octet-stream',
@@ -632,13 +638,14 @@ export function accessRoutes(
         category,
         source: 'google_drive_upload',
         driveFileId: uploaded.driveFileId,
-        driveFolderId: categoryFolderId,
+        driveFolderId: targetFolderId,
         webViewLink: uploaded.webViewLink,
         previewUrl: uploaded.previewUrl,
         mimeType: uploaded.mimeType,
         sizeBytes: uploaded.sizeBytes,
         uploadedBy: user.displayName || user.username || 'Staff',
         uploadedAt: new Date().toISOString().slice(0, 10),
+        ...(takenAt ? { takenAt } : {}),
         ...(notes ? { notes } : {}),
       };
       return c.json({ file: fileItem, projectFolderId }, 201);
@@ -672,6 +679,58 @@ export function accessRoutes(
       driveFileId,
       c.req.header('Range')
     );
+  });
+  app.patch('/staff/projects/:id/files/:driveFileId/move', async (c) => {
+    const user = c.get('adminUser')!;
+    if (!canAccess(user, 'files')) {
+      throw new CommandError('Project Files access required.', 403);
+    }
+    const row = await assigned(c.env, user, c.req.param('id'));
+    const fullState = JSON.parse(row.state_json) as MastProjectState;
+    const driveFileId = c.req.param('driveFileId').trim();
+    const linked = (fullState.projectFiles ?? []).some(
+      (f) => f.driveFileId === driveFileId
+    );
+    if (!linked) {
+      return c.json({ error: 'File not found in this project.' }, 404);
+    }
+    try {
+      const body = (await c.req.json().catch(() => ({}))) as {
+        category?: ProjectFileCategory;
+        takenAt?: string;
+      };
+      const categoryRaw = String(body.category || 'other') as ProjectFileCategory;
+      const category: ProjectFileCategory = PROJECT_FILE_CATEGORY_ORDER.includes(
+        categoryRaw
+      )
+        ? categoryRaw
+        : 'other';
+      const takenAt =
+        category === 'site_images' ? normalizeIsoDate(body.takenAt) : null;
+      const { accessToken, integration } = await getGoogleDriveAccessToken(c.env);
+      const { projectFolderId, targetFolderId } =
+        await ensureProjectCategoryDriveFolder(c.env, accessToken, integration, {
+          projectFolderId: fullState.googleDriveFolderId || null,
+          projectName: fullState.reportDetails?.projectName || fullState.projectName,
+          category,
+          takenAt,
+        });
+      const result = await moveGoogleDriveFileToFolder(
+        accessToken,
+        driveFileId,
+        targetFolderId
+      );
+      return c.json({
+        moved: result.moved,
+        driveFolderId: targetFolderId,
+        projectFolderId,
+      });
+    } catch (err) {
+      if (err instanceof GoogleDriveConfigError) {
+        return c.json({ error: err.message, code: err.code }, err.status as 400);
+      }
+      return c.json({ error: 'Failed to move file in Google Drive.' }, 500);
+    }
   });
   app.delete('/staff/projects/:id/files/:driveFileId', async (c) => {
     const user = c.get('adminUser')!;

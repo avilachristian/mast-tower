@@ -22,10 +22,12 @@ import {
 } from 'lucide-react';
 import {
   DOCUMENT_FILE_CATEGORY_ORDER,
+  extractImageTakenDateIso,
   formatFileSizeBytes,
   groupProjectFilesByTakenDate,
   inferFileTakenDateIso,
   MAX_GOOGLE_DRIVE_UPLOAD_BYTES,
+  normalizeIsoDate,
   parseGoogleDriveUrl,
   PROJECT_FILE_CATEGORY_META,
   PROJECT_FILE_CATEGORY_ORDER,
@@ -266,6 +268,7 @@ export function ProjectFilesView() {
   const [editCategory, setEditCategory] = useState<ProjectFileCategory>('plans');
   const [editTakenAt, setEditTakenAt] = useState<string>('');
   const [editNotes, setEditNotes] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
 
   // Preview modal state
   const [previewFile, setPreviewFile] = useState<ProjectFileItem | null>(null);
@@ -383,13 +386,14 @@ export function ProjectFilesView() {
     selected: File[],
     targetCategory: ProjectFileCategory,
     explicitTakenAt?: string,
-    preferFileLastModified?: boolean
+    autoDetectPhotoDate?: boolean
   ) => {
     if (selected.length === 0) return;
 
     setUploading(true);
     let currentFolderId = project.googleDriveFolderId;
     let uploadedCount = 0;
+    const dateFolderCounts = new Map<string, number>();
 
     try {
       for (const file of selected) {
@@ -402,33 +406,44 @@ export function ProjectFilesView() {
           continue;
         }
         try {
+          const fallbackTakenAt = normalizeIsoDate(explicitTakenAt) ?? todayIso;
+          const resolvedTakenAt =
+            targetCategory === 'site_images'
+              ? autoDetectPhotoDate
+                ? (await extractImageTakenDateIso(file, fallbackTakenAt)).takenAt
+                : fallbackTakenAt
+              : undefined;
+
           const res =
             authRole === 'staff' && activeProjectId
               ? await apiClient.uploadScopedProjectFileToDrive({
                   projectId: activeProjectId,
                   file,
                   category: targetCategory,
+                  takenAt: resolvedTakenAt,
                 })
               : await apiClient.uploadProjectFileToDrive({
                   file,
                   projectName: projectDisplayName,
                   projectFolderId: currentFolderId,
                   category: targetCategory,
+                  takenAt: resolvedTakenAt,
                 });
           if (res.projectFolderId) {
             currentFolderId = res.projectFolderId;
           }
-          const resolvedTakenAt =
-            targetCategory === 'site_images'
-              ? preferFileLastModified
-                ? inferFileTakenDateIso(file, explicitTakenAt || todayIso)
-                : explicitTakenAt || todayIso
-              : undefined;
 
+          const finalTakenAt = res.file.takenAt || resolvedTakenAt;
           addProjectFile(
-            resolvedTakenAt ? { ...res.file, takenAt: resolvedTakenAt } : res.file,
+            finalTakenAt ? { ...res.file, takenAt: finalTakenAt } : res.file,
             res.projectFolderId
           );
+          if (finalTakenAt) {
+            dateFolderCounts.set(
+              finalTakenAt,
+              (dateFolderCounts.get(finalTakenAt) ?? 0) + 1
+            );
+          }
           uploadedCount += 1;
         } catch (err) {
           const msg =
@@ -439,10 +454,21 @@ export function ProjectFilesView() {
         }
       }
       if (uploadedCount > 0) {
-        pushToast({
-          tone: 'success',
-          message: `Uploaded ${uploadedCount} ${uploadedCount === 1 ? 'file' : 'files'} to Google Drive (${PROJECT_FILE_CATEGORY_META[targetCategory].label}).`,
-        });
+        if (targetCategory === 'site_images' && dateFolderCounts.size > 0) {
+          const dateSummary = Array.from(dateFolderCounts.entries())
+            .sort(([a], [b]) => b.localeCompare(a))
+            .map(([d, count]) => (dateFolderCounts.size > 1 ? `${d}: ${count}` : d))
+            .join(', ');
+          pushToast({
+            tone: 'success',
+            message: `Uploaded ${uploadedCount} site ${uploadedCount === 1 ? 'image' : 'images'} to Google Drive (Site Images / ${dateSummary}).`,
+          });
+        } else {
+          pushToast({
+            tone: 'success',
+            message: `Uploaded ${uploadedCount} ${uploadedCount === 1 ? 'file' : 'files'} to Google Drive (${PROJECT_FILE_CATEGORY_META[targetCategory].label}).`,
+          });
+        }
       }
     } finally {
       setUploading(false);
@@ -482,7 +508,11 @@ export function ProjectFilesView() {
   };
 
   const handleCameraSiteCapture = async (file: File) => {
-    await uploadBatchToDrive([file], 'site_images', siteImageDateTaken, false);
+    // Live camera photos were captured just now; only use the date picker if manual override is active.
+    const captureDate = usePhotoFileDate
+      ? todayIso
+      : normalizeIsoDate(siteImageDateTaken) ?? todayIso;
+    await uploadBatchToDrive([file], 'site_images', captureDate, usePhotoFileDate);
   };
 
   const parsedLinkPreview = useMemo(() => parseGoogleDriveUrl(linkUrl), [linkUrl]);
@@ -531,17 +561,66 @@ export function ProjectFilesView() {
     setEditNotes(item.notes ?? '');
   };
 
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingFile || !editName.trim()) return;
-    updateProjectFile(editingFile.id, {
-      name: editName.trim(),
-      category: editCategory,
-      takenAt: editTakenAt.trim() || undefined,
-      notes: editNotes.trim() || undefined,
-    });
-    setEditingFile(null);
-    pushToast({ tone: 'success', message: 'File details updated.' });
+    if (!editingFile || !editName.trim() || savingEdit) return;
+    const nextCategory = editCategory;
+    const nextTakenAt = normalizeIsoDate(editTakenAt) ?? (editTakenAt.trim() || undefined);
+    const prevTakenAt =
+      editingFile.takenAt ??
+      (editingFile.category === 'site_images' ? editingFile.uploadedAt : undefined);
+
+    let updatedFolderId = editingFile.driveFolderId;
+    const shouldMoveDriveFile =
+      editingFile.source === 'google_drive_upload' &&
+      Boolean(editingFile.driveFileId) &&
+      isDriveConnected &&
+      (nextCategory !== editingFile.category ||
+        (nextCategory === 'site_images' && nextTakenAt !== prevTakenAt));
+
+    setSavingEdit(true);
+    try {
+      if (shouldMoveDriveFile && editingFile.driveFileId) {
+        try {
+          const moveRes =
+            authRole === 'staff' && activeProjectId
+              ? await apiClient.moveScopedProjectFileInDrive({
+                  projectId: activeProjectId,
+                  driveFileId: editingFile.driveFileId,
+                  category: nextCategory,
+                  takenAt: nextTakenAt,
+                })
+              : await apiClient.moveProjectFileInDrive({
+                  driveFileId: editingFile.driveFileId,
+                  projectName: projectDisplayName,
+                  projectFolderId: project.googleDriveFolderId,
+                  category: nextCategory,
+                  takenAt: nextTakenAt,
+                });
+          updatedFolderId = moveRes.driveFolderId;
+        } catch (err) {
+          pushToast({
+            tone: 'warning',
+            message:
+              err instanceof Error
+                ? `Saved details locally, but could not move file in Google Drive: ${err.message}`
+                : 'Saved details locally, but could not move file in Google Drive.',
+          });
+        }
+      }
+
+      updateProjectFile(editingFile.id, {
+        name: editName.trim(),
+        category: nextCategory,
+        takenAt: nextTakenAt,
+        driveFolderId: updatedFolderId,
+        notes: editNotes.trim() || undefined,
+      });
+      setEditingFile(null);
+      pushToast({ tone: 'success', message: 'File details updated.' });
+    } finally {
+      setSavingEdit(false);
+    }
   };
 
   const handleDeleteFile = async (item: ProjectFileItem) => {
@@ -1042,7 +1121,7 @@ export function ProjectFilesView() {
               <label className="inline-flex items-center gap-1.5 border border-stone-300 bg-white px-2.5 min-h-9 text-xs">
                 <Calendar className="w-3.5 h-3.5 text-neutral-500" />
                 <span className="text-[10.5px] font-mono uppercase text-neutral-600">
-                  Date Taken:
+                  {usePhotoFileDate ? 'Fallback Date:' : 'Date Taken:'}
                 </span>
                 <input
                   type="date"
@@ -1058,7 +1137,7 @@ export function ProjectFilesView() {
                   checked={usePhotoFileDate}
                   onChange={(e) => setUsePhotoFileDate(e.target.checked)}
                 />
-                <span>Auto-read file date when uploading multiple</span>
+                <span>Auto-detect photo Date Taken (EXIF / filename)</span>
               </label>
             </div>
 
@@ -1151,51 +1230,69 @@ export function ProjectFilesView() {
                 : 'No site images match your search'}
             </div>
             <p className="text-xs text-neutral-500 max-w-md mx-auto">
-              Upload multiple site photos at once or capture directly with your camera. Images are uploaded to your project&apos;s Google Drive Site Images folder and automatically grouped by Date Taken.
+              Upload multiple site photos at once or capture directly with your camera. Photos are automatically segregated into <span className="font-mono">Site Images / YYYY-MM-DD</span> folders in Google Drive using each photo&apos;s capture date.
             </p>
           </div>
         ) : (
           <div className="space-y-5">
-            {groupedSiteImages.map((group) => (
-              <section key={group.date} className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2 px-3 py-2 border border-stone-300 bg-[#F2F0EA]">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Calendar className="w-4 h-4 text-teal-800 shrink-0" />
-                    <h3 className="text-xs sm:text-sm font-bold text-neutral-950 truncate">
-                      {formatReadableTakenDate(group.date)}
-                    </h3>
-                    {group.date !== 'Unknown Date' && (
-                      <span className="text-[11px] font-mono text-neutral-500">
-                        ({group.date})
+            {groupedSiteImages.map((group) => {
+              const groupDriveFolderId = group.files.find(
+                (f) => f.source === 'google_drive_upload' && f.driveFolderId
+              )?.driveFolderId;
+              return (
+                <section key={group.date} className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 border border-stone-300 bg-[#F2F0EA]">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Calendar className="w-4 h-4 text-teal-800 shrink-0" />
+                      <h3 className="text-xs sm:text-sm font-bold text-neutral-950 truncate">
+                        {formatReadableTakenDate(group.date)}
+                      </h3>
+                      {group.date !== 'Unknown Date' && (
+                        <span className="text-[11px] font-mono text-neutral-500">
+                          ({group.date})
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {groupDriveFolderId && (
+                        <a
+                          href={`https://drive.google.com/drive/folders/${encodeURIComponent(groupDriveFolderId)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 border border-stone-300 bg-white hover:border-neutral-950 text-[10.5px] font-semibold text-neutral-800"
+                        >
+                          <FolderOpen className="w-3 h-3" />
+                          <span>Drive Folder ↗</span>
+                        </a>
+                      )}
+                      <span className="px-2 py-0.5 border border-stone-300 bg-white text-[10.5px] font-mono font-bold text-neutral-700">
+                        {group.files.length}{' '}
+                        {group.files.length === 1 ? 'photo' : 'photos'}
                       </span>
-                    )}
+                    </div>
                   </div>
-                  <span className="px-2 py-0.5 border border-stone-300 bg-white text-[10.5px] font-mono font-bold text-neutral-700 shrink-0">
-                    {group.files.length}{' '}
-                    {group.files.length === 1 ? 'photo' : 'photos'}
-                  </span>
-                </div>
 
-                {viewMode === 'card' ? (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-                    {group.files.map((item) => (
-                      <ProjectFileCard
-                        key={item.id}
-                        item={item}
-                        authRole={authRole}
-                        activeProjectId={activeProjectId}
-                        showCategoryBadge={false}
-                        onPreview={setPreviewFile}
-                        onEdit={handleOpenEdit}
-                        onDelete={(target) => void handleDeleteFile(target)}
-                      />
-                    ))}
-                  </div>
-                ) : (
-                  renderListRows(group.files, true)
-                )}
-              </section>
-            ))}
+                  {viewMode === 'card' ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                      {group.files.map((item) => (
+                        <ProjectFileCard
+                          key={item.id}
+                          item={item}
+                          authRole={authRole}
+                          activeProjectId={activeProjectId}
+                          showCategoryBadge={false}
+                          onPreview={setPreviewFile}
+                          onEdit={handleOpenEdit}
+                          onDelete={(target) => void handleDeleteFile(target)}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    renderListRows(group.files, true)
+                  )}
+                </section>
+              );
+            })}
           </div>
         )
       ) : filteredDocumentFiles.length === 0 ? (
@@ -1460,9 +1557,10 @@ export function ProjectFilesView() {
                   </button>
                   <button
                     type="submit"
-                    className="px-4 py-2 bg-neutral-950 text-white text-xs font-mono uppercase tracking-wider cursor-pointer"
+                    disabled={savingEdit}
+                    className="px-4 py-2 bg-neutral-950 text-white text-xs font-mono uppercase tracking-wider cursor-pointer disabled:opacity-60"
                   >
-                    Save
+                    {savingEdit ? 'Saving...' : 'Save'}
                   </button>
                 </div>
               </form>
@@ -1474,7 +1572,7 @@ export function ProjectFilesView() {
       <CameraCaptureModal
         open={cameraModalOpen}
         title="Capture Site Photo"
-        subtitle={`Uploads directly to Google Drive Site Images (${siteImageDateTaken || todayIso})`}
+        subtitle={`Uploads directly to Google Drive Site Images / ${usePhotoFileDate ? todayIso : siteImageDateTaken || todayIso}`}
         aspectMode="free"
         defaultFacingMode="environment"
         fileNamePrefix="site-photo"
