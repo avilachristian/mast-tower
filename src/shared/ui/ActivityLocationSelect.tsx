@@ -5,6 +5,7 @@ import {
   DEFAULT_ACTIVITY_ROUTE_LOCATIONS,
   normalizeCustomActivityLocations,
 } from '@/entities/project/activityLocations';
+import { getGeneralConstructionLocationOptions } from '@/entities/project/generalConstruction';
 import { getLidarLocationOptions } from '@/entities/project/lidarCalculations';
 import type {
   FoundationRecord,
@@ -63,6 +64,8 @@ export function ActivityLocationSelect({
   const resolvedIsVerticalMast =
     isVerticalMast ?? project.projectType === 'vertical_mast';
   const resolvedIsLidar = isLidarProject ?? project.projectType === 'lidar';
+  const resolvedIsGeneralConstruction =
+    project.projectType === 'general_construction';
   const resolvedLidarLocations = useMemo(
     () =>
       lidarLocations.length > 0
@@ -71,6 +74,13 @@ export function ActivityLocationSelect({
           ? getLidarLocationOptions(project)
           : [],
     [lidarLocations, resolvedIsLidar, project]
+  );
+  const resolvedGeneralLocations = useMemo(
+    () =>
+      resolvedIsGeneralConstruction
+        ? getGeneralConstructionLocationOptions(project)
+        : [],
+    [resolvedIsGeneralConstruction, project]
   );
   const resolvedGuyLayers =
     verticalMastGuyLayers.length > 0
@@ -105,7 +115,9 @@ export function ActivityLocationSelect({
         foundations: resolvedFoundations,
         isVerticalMast: resolvedIsVerticalMast,
         isLidarProject: resolvedIsLidar,
+        isGeneralConstruction: resolvedIsGeneralConstruction,
         lidarLocations: resolvedLidarLocations,
+        generalConstructionLocations: resolvedGeneralLocations,
         verticalMastSections: resolvedSections,
         verticalMastGuyLayers: resolvedGuyLayers,
         customLocations: savedCustomLocations,
@@ -115,7 +127,9 @@ export function ActivityLocationSelect({
       resolvedFoundations,
       resolvedIsVerticalMast,
       resolvedIsLidar,
+      resolvedIsGeneralConstruction,
       resolvedLidarLocations,
+      resolvedGeneralLocations,
       resolvedSections,
       resolvedGuyLayers,
       savedCustomLocations,
@@ -219,7 +233,15 @@ export function ActivityLocationSelect({
           ))}
         </optgroup>
       )}
-      {resolvedIsLidar && resolvedLidarLocations.length > 0 ? (
+      {resolvedIsGeneralConstruction && resolvedGeneralLocations.length > 0 ? (
+        <optgroup label="Work Packages">
+          {resolvedGeneralLocations.map((loc) => (
+            <option key={loc.id} value={loc.id}>
+              {loc.label}
+            </option>
+          ))}
+        </optgroup>
+      ) : resolvedIsLidar && resolvedLidarLocations.length > 0 ? (
         <optgroup label="PV LiDAR Station">
           {resolvedLidarLocations.map((loc) => (
             <option key={loc.id} value={loc.id}>

@@ -6,6 +6,7 @@ import type {
   DailyActivityLogEntry,
   FoundationRecord,
   FoundationType,
+  GeneralConstructionState,
   HaulerPayrollSnapshot,
   HaulerPayoutRecord,
   HaulingLogEntry,
@@ -16,6 +17,7 @@ import type {
   MastProjectState,
   ProjectFileItem,
   ProjectMaterialsTracking,
+  ProjectModuleKey,
   ReportDetailsSpec,
   SavedProjectRecord,
   VerticalMastState,
@@ -281,11 +283,13 @@ export function canUploadProjectMedia(user: AccessUser | null): boolean {
 
 export interface ScopedStatePatch {
   projectType?: MastProjectState['projectType'];
+  enabledModules?: ProjectModuleKey[];
   activePhase?: 'foundation' | 'vertical_mast';
   lastUpdated?: string;
   foundations?: FoundationRecord[];
   verticalMast?: VerticalMastState;
   lidar?: LidarStationState;
+  generalConstruction?: GeneralConstructionState;
   weeklyReports?: WeeklyProgressReportEntry[];
   weeklyReportStartDay?: MastProjectState['weeklyReportStartDay'];
   dailyLogs?: DailyActivityLogEntry[];

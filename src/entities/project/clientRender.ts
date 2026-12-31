@@ -46,6 +46,10 @@ export function toClientRenderProjectState(
     ...(dto.projectType === 'lidar' || dto.lidarSummary
       ? { lidar: dto.lidarSummary }
       : {}),
+    ...(dto.projectType === 'general_construction' ||
+    dto.generalConstructionSummary
+      ? { generalConstruction: dto.generalConstructionSummary }
+      : {}),
     haulingLogs: [],
     dailyLogs: [],
     inventory: [],

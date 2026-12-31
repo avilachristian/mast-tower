@@ -35,6 +35,11 @@ import {
   TOWER_SECTION_STATUS_META,
 } from '@/entities/project/verticalMastBaseline';
 import { buildVerticalMastOverviewData } from '@/entities/project/verticalMastCalculations';
+import {
+  computeGeneralConstructionMetrics,
+  computeWorkPackageProgressPct,
+  WORK_PACKAGE_STATUS_META,
+} from '@/entities/project/generalConstruction';
 import { buildLidarOverviewData } from '@/entities/project/lidarCalculations';
 import { LIDAR_SUBSYSTEM_STATUS_META } from '@/entities/project/lidarBaseline';
 import { apiClient, ApiError } from '@/shared/api/client';
@@ -416,6 +421,7 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
 
   const show3DModel =
     activeDto?.projectType !== 'lidar' &&
+    activeDto?.projectType !== 'general_construction' &&
     activeDto?.settings.show3DModel !== false;
 
   useEffect(() => {
@@ -423,7 +429,8 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
 
     const allow3D =
       activeDto.projectType !== 'lidar' &&
-      activeDto.settings.show3DModel !== false;
+      activeDto.projectType !== 'general_construction' &&
+      activeDto?.settings.show3DModel !== false;
 
     const resolveDefaultMode = (
       dto: ClientProjectShowcaseDto
@@ -504,6 +511,14 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
     () =>
       renderProject && activeDto?.projectType === 'lidar'
         ? buildLidarOverviewData(renderProject)
+        : null,
+    [renderProject, activeDto?.projectType]
+  );
+
+  const gcOverview = useMemo(
+    () =>
+      renderProject && activeDto?.projectType === 'general_construction'
+        ? computeGeneralConstructionMetrics(renderProject)
         : null,
     [renderProject, activeDto?.projectType]
   );
@@ -781,6 +796,9 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
 
   const headlineProgressPct = useMemo(() => {
     if (!activeDto) return 0;
+    if (activeDto.projectType === 'general_construction' && gcOverview) {
+      return gcOverview.overallProgressPct;
+    }
     if (activeDto.projectType === 'lidar' && lidarOverview) {
       return lidarOverview.metrics.overallProgressPct;
     }
@@ -793,12 +811,17 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
         vmOverview.metrics.overallProgressPct) /
         2
     );
-  }, [activeDto, civilOverview, vmOverview, lidarOverview]);
+  }, [activeDto, civilOverview, vmOverview, lidarOverview, gcOverview]);
 
   const presentation = activeDto?.settings.presentation;
 
   const disciplineLabel = useMemo(() => {
     if (!activeDto) return '';
+    if (activeDto.projectType === 'general_construction') {
+      return activeDto.generalConstructionSummary?.template === 'building'
+        ? 'Building Construction'
+        : 'General Construction';
+    }
     if (activeDto.projectType === 'lidar') return 'PV LiDAR Station';
     return `${activeDto.towerHeightM || 120}m Meteorological Mast`;
   }, [activeDto]);
@@ -819,14 +842,28 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
     const rows: Array<{ label: string; value: string }> = [];
 
     rows.push({
-      label: 'Structure',
+      label: 'Project Scope',
       value:
-        activeDto.projectType === 'lidar'
-          ? '6×4m Fenced PV LiDAR Station (2.8m Pole)'
-          : `${activeDto.towerHeightM || 120}m Guyed Lattice Meteorological Mast`,
+        activeDto.projectType === 'general_construction'
+          ? activeDto.generalConstructionSummary?.scopeSummary ||
+            'Modular Civil & Building Construction'
+          : activeDto.projectType === 'lidar'
+            ? '6×4m Fenced PV LiDAR Station (2.8m Pole)'
+            : `${activeDto.towerHeightM || 120}m Guyed Lattice Meteorological Mast`,
     });
 
-    if (activeDto.projectType === 'lidar' && lidarOverview) {
+    if (activeDto.projectType === 'general_construction' && gcOverview) {
+      rows.push({
+        label: 'Work Packages',
+        value: `${gcOverview.completedPackages} / ${gcOverview.totalPackages} Completed (${gcOverview.overallProgressPct}%)`,
+      });
+      if (activeDto.generalConstructionSummary?.appliedScopePacks.length) {
+        rows.push({
+          label: 'Scope Packs',
+          value: activeDto.generalConstructionSummary.appliedScopePacks.join(' · '),
+        });
+      }
+    } else if (activeDto.projectType === 'lidar' && lidarOverview) {
       rows.push({
         label: 'Compound Footings',
         value: `${lidarOverview.metrics.totalFootings} Reinforced Footings (${lidarOverview.metrics.totalConcreteCuM} m³)`,
@@ -1233,7 +1270,57 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
             <section className="border-b border-stone-300 bg-[#F5F4F0]">
               <div className="max-w-7xl mx-auto px-6 sm:px-10 py-8">
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8">
-                  {activeDto.projectType === 'lidar' && lidarOverview ? (
+                  {activeDto.projectType === 'general_construction' && gcOverview ? (
+                    <>
+                      <div className="space-y-1">
+                        <div className="text-[11px] font-mono uppercase tracking-widest text-neutral-500">
+                          Overall Completion
+                        </div>
+                        <div className="text-3xl font-bold tracking-tight text-neutral-950 tabular-nums">
+                          {gcOverview.overallProgressPct}%
+                        </div>
+                        <div className="text-xs text-neutral-600 tabular-nums">
+                          Weighted across {gcOverview.totalPackages} packages
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <div className="text-[11px] font-mono uppercase tracking-widest text-neutral-500">
+                          Work Packages
+                        </div>
+                        <div className="text-3xl font-bold tracking-tight text-neutral-950 tabular-nums">
+                          {gcOverview.completedPackages}/{gcOverview.totalPackages}
+                        </div>
+                        <div className="text-xs text-neutral-600 tabular-nums">
+                          {gcOverview.inProgressPackages} active ·{' '}
+                          {gcOverview.pendingInspectionPackages} QA check
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <div className="text-[11px] font-mono uppercase tracking-widest text-neutral-500">
+                          Scope Modules
+                        </div>
+                        <div className="text-2xl sm:text-3xl font-bold tracking-tight text-neutral-950 tabular-nums">
+                          {gcOverview.scopePackSummaries.length}
+                        </div>
+                        <div className="text-xs text-neutral-600 truncate">
+                          {activeDto.generalConstructionSummary?.appliedScopePacks.join(
+                            ' · '
+                          ) || 'Custom Scope'}
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <div className="text-[11px] font-mono uppercase tracking-widest text-neutral-500">
+                          Scheduled Tasks
+                        </div>
+                        <div className="text-3xl font-bold tracking-tight text-neutral-950 tabular-nums">
+                          {gcOverview.scheduledPackages}
+                        </div>
+                        <div className="text-xs text-neutral-600 tabular-nums">
+                          {activeDto.highlights.length} field logs
+                        </div>
+                      </div>
+                    </>
+                  ) : activeDto.projectType === 'lidar' && lidarOverview ? (
                     <>
                       <div className="space-y-1">
                         <div className="text-[11px] font-mono uppercase tracking-widest text-neutral-500">
@@ -1480,18 +1567,25 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
                       02 · Interactive Engineering Models
                     </div>
                     <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-neutral-950 mt-1">
-                      {show3DModel
-                        ? 'Interactive 2D Drawings & 3D Structural Model'
-                        : 'Interactive 2D Engineering Drawings'}
+                      {activeDto.projectType === 'general_construction'
+                        ? 'Work Breakdown & Scope Progress'
+                        : show3DModel
+                          ? 'Interactive 2D Drawings & 3D Structural Model'
+                          : 'Interactive 2D Engineering Drawings'}
                     </h2>
                     <p className="text-xs text-neutral-600 mt-1">
-                      Select any foundation pad, mast section, or guy cable
-                      level to inspect live structural progress.
+                      {activeDto.projectType === 'general_construction'
+                        ? 'Live status and progress breakdown across each project work package.'
+                        : 'Select any foundation pad, mast section, or guy cable level to inspect live structural progress.'}
                     </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {activeDto.projectType === 'lidar' ? (
+                    {activeDto.projectType === 'general_construction' ? (
+                      <span className="px-3 py-1.5 text-[11px] font-mono uppercase tracking-wider bg-neutral-950 text-white">
+                        Work Packages Overview
+                      </span>
+                    ) : activeDto.projectType === 'lidar' ? (
                       <span className="px-3 py-1.5 text-[11px] font-mono uppercase tracking-wider bg-neutral-950 text-white">
                         PV LiDAR 2D Compound Plan
                       </span>
@@ -1543,7 +1637,48 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
                   </div>
                 </div>
 
-                {activeDto.projectType === 'lidar' && lidarOverview ? (
+                {activeDto.projectType === 'general_construction' &&
+                renderProject?.generalConstruction ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {renderProject.generalConstruction.workPackages.map((wp) => {
+                      const pct = computeWorkPackageProgressPct(wp);
+                      const meta =
+                        WORK_PACKAGE_STATUS_META[wp.status] ??
+                        WORK_PACKAGE_STATUS_META.not_started;
+                      return (
+                        <div
+                          key={wp.id}
+                          className="border border-stone-300 bg-white p-4 space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="px-1.5 py-0.5 bg-neutral-950 text-white text-[10px] font-mono font-bold">
+                              {wp.code}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 border text-[10px] font-mono uppercase ${meta.badgeClass}`}
+                            >
+                              {meta.shortLabel} · {pct}%
+                            </span>
+                          </div>
+                          <div>
+                            <div className="text-sm font-bold text-neutral-950">
+                              {wp.name}
+                            </div>
+                            <div className="text-xs text-neutral-500">
+                              {wp.scopePackTag} · {wp.zoneOrLocation}
+                            </div>
+                          </div>
+                          <div className="h-1.5 bg-stone-200">
+                            <div
+                              className="h-full bg-neutral-950"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : activeDto.projectType === 'lidar' && lidarOverview ? (
                   <div className="space-y-6">
                     <div className="border border-stone-300 bg-white p-2 sm:p-4">
                       <LidarPlan2D
@@ -1618,7 +1753,8 @@ export function ClientShowcaseView({ slug }: { slug?: string }) {
                         foundations={activeDto.foundations}
                         verticalMast={vmOverview.vm}
                         phaseMode={
-                          activeDto.settings.phaseMode === 'lidar'
+                          activeDto.settings.phaseMode === 'lidar' ||
+                          activeDto.settings.phaseMode === 'general_construction'
                             ? 'both'
                             : activeDto.settings.phaseMode
                         }

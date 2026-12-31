@@ -4,6 +4,7 @@ import type {
   MastProjectState,
   TowerSectionRecord,
 } from './types';
+import { getGeneralConstructionLocationOptions } from './generalConstruction';
 import { getLidarLocationOptions } from './lidarCalculations';
 
 export const DEFAULT_ACTIVITY_ROUTE_LOCATIONS = [
@@ -45,7 +46,9 @@ export function buildActivityLocationOptionsSet({
   foundations,
   isVerticalMast,
   isLidarProject,
+  isGeneralConstruction,
   lidarLocations = [],
+  generalConstructionLocations = [],
   verticalMastSections = [],
   verticalMastGuyLayers = [],
   customLocations = [],
@@ -54,7 +57,9 @@ export function buildActivityLocationOptionsSet({
   foundations?: readonly FoundationRecord[];
   isVerticalMast?: boolean;
   isLidarProject?: boolean;
+  isGeneralConstruction?: boolean;
   lidarLocations?: ReadonlyArray<{ id: string; label?: string }>;
+  generalConstructionLocations?: ReadonlyArray<{ id: string; label?: string }>;
   verticalMastSections?: ReadonlyArray<TowerSectionRecord>;
   verticalMastGuyLayers?: ReadonlyArray<GuyLayerRecord>;
   customLocations?: readonly string[];
@@ -67,6 +72,11 @@ export function buildActivityLocationOptionsSet({
   }
   for (const loc of normalizeCustomActivityLocations(customLocations)) {
     known.add(loc);
+  }
+  if (isGeneralConstruction) {
+    for (const loc of generalConstructionLocations) {
+      known.add(loc.id);
+    }
   }
   if (isLidarProject) {
     for (const loc of lidarLocations) {
@@ -90,16 +100,27 @@ export function buildActivityLocationOptionsSet({
 export function collectProjectActivityLocationSet(
   project: Pick<
     MastProjectState,
-    'projectType' | 'foundations' | 'verticalMast' | 'lidar' | 'customActivityLocations'
+    | 'projectType'
+    | 'foundations'
+    | 'verticalMast'
+    | 'lidar'
+    | 'generalConstruction'
+    | 'customActivityLocations'
   >
 ): Set<string> {
   const isLidarProject = project.projectType === 'lidar';
+  const isGeneralConstruction = project.projectType === 'general_construction';
   const lidarLocations = isLidarProject ? getLidarLocationOptions(project) : [];
+  const generalConstructionLocations = isGeneralConstruction
+    ? getGeneralConstructionLocationOptions(project)
+    : [];
   return buildActivityLocationOptionsSet({
     foundations: project.foundations,
     isVerticalMast: project.projectType === 'vertical_mast',
     isLidarProject,
+    isGeneralConstruction,
     lidarLocations,
+    generalConstructionLocations,
     verticalMastGuyLayers: project.verticalMast?.guyLayers,
     verticalMastSections: project.verticalMast?.sections,
     customLocations: project.customActivityLocations,

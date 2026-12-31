@@ -2,8 +2,81 @@ export type ProjectType =
   | 'foundation'
   | 'vertical_mast'
   | 'lidar'
+  | 'general_construction'
   | 'safety_officer'
   | 'site_survey';
+
+export type ProjectModuleKey =
+  | 'project_status'
+  | 'work_packages'
+  | 'gantt_schedule'
+  | 'qa_inspection'
+  | 'inventory_materials'
+  | 'hauling'
+  | 'daily_logs'
+  | 'manpower'
+  | 'safety_osh'
+  | 'site_survey'
+  | 'files'
+  | 'reports_hub';
+
+export type ConstructionStarterTemplate = 'building' | 'custom';
+
+export type ScopePackId =
+  | 'building_core'
+  | 'drainage_stormwater'
+  | 'road_access_paving'
+  | 'earthworks_site_prep'
+  | 'mep_utilities';
+
+export type WorkPackageStatus =
+  | 'not_started'
+  | 'mobilization_prep'
+  | 'in_progress'
+  | 'inspection_pending'
+  | 'punchlist_rectification'
+  | 'completed';
+
+export interface WorkPackageChecklistItem {
+  id: string;
+  label: string;
+  done: boolean;
+}
+
+export interface ConstructionWorkPackage {
+  id: string;
+  code: string;
+  name: string;
+  zoneOrLocation: string;
+  scopePackTag: string;
+  unit: string;
+  plannedQty: number;
+  completedQty: number;
+  progressMode: 'status' | 'quantity';
+  weightPct: number;
+  status: WorkPackageStatus;
+  checklist: WorkPackageChecklistItem[];
+  startDate?: string;
+  targetDate?: string;
+  completedDate?: string;
+  dependsOn?: string[];
+  notes: string;
+  photos?: WeeklyReportDocumentationItem[];
+  inspectionChecklist?: Partial<
+    Record<FoundationInspectionItemKey, FoundationInspectionEntry>
+  >;
+  customInspectionItems?: CustomFoundationInspectionItem[];
+  removedInspectionKeys?: string[];
+  inspectionMeta?: FoundationInspectionMeta;
+}
+
+export interface GeneralConstructionState {
+  template: ConstructionStarterTemplate;
+  scopeSummary?: string;
+  appliedScopePacks: string[];
+  workPackages: ConstructionWorkPackage[];
+  defaultMaterials?: Array<{ name: string; unit: string }>;
+}
 
 export type FoundationType = 'principal' | 'anchor_a' | 'anchor_b' | 'anchor_c';
 
@@ -1465,6 +1538,8 @@ export interface LidarStationState {
 
 export interface MastProjectState {
   projectType?: ProjectType;
+  /** Optional per-project enabled module list (omitted on legacy projects for backward-compatible defaults). */
+  enabledModules?: ProjectModuleKey[];
   projectName: string;
   location: string;
   preparedBy: string;
@@ -1475,6 +1550,7 @@ export interface MastProjectState {
   foundations: FoundationRecord[];
   verticalMast?: VerticalMastState;
   lidar?: LidarStationState;
+  generalConstruction?: GeneralConstructionState;
   haulingLogs: HaulingLogEntry[];
   /** Unified sitewide + per-foundation materials tracking (single source of truth synced with latest Weekly Report). */
   materialsTracking?: ProjectMaterialsTracking;
@@ -1619,7 +1695,8 @@ export type ClientShowcasePhaseMode =
   | 'both'
   | 'foundation'
   | 'vertical_mast'
-  | 'lidar';
+  | 'lidar'
+  | 'general_construction';
 
 export interface ShowcaseGalleryPhoto {
   id: string;
@@ -1700,7 +1777,7 @@ export interface FirmPortfolioSettings {
 }
 
 export type PortfolioProjectStatus = 'completed' | 'in_progress';
-export type PortfolioDisciplineCategory = 'mast' | 'lidar';
+export type PortfolioDisciplineCategory = 'mast' | 'lidar' | 'general_construction';
 
 export interface PortfolioProjectCardDto {
   id: string;
@@ -1714,6 +1791,7 @@ export interface PortfolioProjectCardDto {
   phaseMode: ClientShowcasePhaseMode;
   discipline: PortfolioDisciplineCategory;
   towerHeightM: number;
+  scopeSummary?: string;
   featured: boolean;
   portfolioOrder: number;
   updatedAt: string;
@@ -1723,6 +1801,7 @@ export interface PortfolioProjectCardDto {
   foundationPct?: number;
   verticalMastPct?: number;
   lidarPct?: number;
+  generalConstructionPct?: number;
   coverPhotoUrl?: string;
   summary: string;
   highlightCount: number;
@@ -1738,6 +1817,7 @@ export interface PortfolioAggregateStats {
   inProgressProjects: number;
   mastProjectCount: number;
   lidarStationCount: number;
+  generalConstructionCount?: number;
   totalTowerHeightM: number;
   averageCompletionPct: number;
   totalDailyLogs: number;
@@ -1853,6 +1933,7 @@ export interface ClientProjectShowcaseDto {
   foundations: ClientFoundationSummary[];
   verticalMastSummary?: VerticalMastState;
   lidarSummary?: LidarStationState;
+  generalConstructionSummary?: GeneralConstructionState;
   highlights: ClientDailyHighlightDto[];
 }
 

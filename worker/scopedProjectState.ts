@@ -2,9 +2,11 @@ import { resolveManpowerRoster } from '../src/entities/project/manpowerPayroll';
 import { resolveProjectMaterialsTracking } from '../src/entities/project/materialsTracking';
 import type {
   FoundationRecord,
+  GeneralConstructionState,
   LidarStationState,
   ManpowerMember,
   MastProjectState,
+  ProjectModuleKey,
   VerticalMastState,
 } from '../src/entities/project/types';
 import {
@@ -20,11 +22,13 @@ const TOP_LEVEL_PERMISSION_MAP: Readonly<
   Record<string, readonly ModulePermission[]>
 > = {
   projectType: ['project_status', 'activity', 'inspection'],
+  enabledModules: ['project_status', 'activity', 'inspection'],
   activePhase: ['project_status', 'activity', 'inspection'],
   lastUpdated: ALL_MODULE_PERMISSIONS,
   foundations: ['project_status', 'activity', 'inspection'],
   verticalMast: ['project_status', 'activity', 'inspection'],
   lidar: ['project_status', 'activity', 'inspection'],
+  generalConstruction: ['project_status', 'activity', 'inspection'],
   weeklyReports: ['project_status'],
   weeklyReportStartDay: ['project_status'],
   dailyLogs: ['daily_logs'],
@@ -206,6 +210,7 @@ export function buildRedactedProjectState(
 
   return {
     projectType: state.projectType,
+    ...(state.enabledModules ? { enabledModules: state.enabledModules } : {}),
     projectName: state.projectName,
     location: state.location,
     preparedBy: state.preparedBy,
@@ -216,6 +221,7 @@ export function buildRedactedProjectState(
     foundations: safeFoundations,
     verticalMast: redactVerticalMast(state.verticalMast, perms),
     lidar: redactLidar(state.lidar, perms),
+    ...(state.generalConstruction ? { generalConstruction: state.generalConstruction } : {}),
     haulingLogs: canHauling || canPayroll ? state.haulingLogs ?? [] : [],
     materialsTracking: canMaterials
       ? resolveProjectMaterialsTracking(state)
@@ -412,6 +418,9 @@ export function applyScopedStatePatch(
   if ('projectType' in rawPatch && rawPatch.projectType !== undefined) {
     next.projectType = rawPatch.projectType as MastProjectState['projectType'];
   }
+  if ('enabledModules' in rawPatch && Array.isArray(rawPatch.enabledModules)) {
+    next.enabledModules = rawPatch.enabledModules as ProjectModuleKey[];
+  }
   if ('lastUpdated' in rawPatch && typeof rawPatch.lastUpdated === 'string') {
     next.lastUpdated = rawPatch.lastUpdated;
   }
@@ -431,6 +440,9 @@ export function applyScopedStatePatch(
   }
   if ('lidar' in rawPatch && rawPatch.lidar !== undefined) {
     next.lidar = rawPatch.lidar as LidarStationState;
+  }
+  if ('generalConstruction' in rawPatch && rawPatch.generalConstruction !== undefined) {
+    next.generalConstruction = rawPatch.generalConstruction as GeneralConstructionState;
   }
   if ('weeklyReports' in rawPatch) {
     next.weeklyReports = rawPatch.weeklyReports as MastProjectState['weeklyReports'];

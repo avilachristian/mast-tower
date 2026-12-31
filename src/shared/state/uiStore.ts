@@ -14,10 +14,13 @@ import {
 export type ActiveAppTab =
   | 'project_status'
   | 'activity'
+  | 'gantt_schedule'
   | 'inspection'
   | 'hauling_inventory'
   | 'daily_logs'
   | 'manpower'
+  | 'safety_osh'
+  | 'site_survey'
   | 'reports'
   | 'files'
   | 'project_details'
@@ -32,6 +35,7 @@ export type ProjectStatusSubTab =
 export type SettingsSubTab =
   | 'sync_storage'
   | 'project_details'
+  | 'modules'
   | 'portfolio'
   | 'accounts'
   | 'general';
@@ -188,6 +192,7 @@ interface UiState {
   overallReportOpen: boolean;
   selectedMastTarget: MastSelectionTarget;
   selectedLidarTarget: LidarSelectionTarget;
+  selectedWorkPackageId: string | null;
   mastVerticalScale: MastVerticalScale;
   printPaperSize: PrintPaperSize;
   printOrientation: PrintOrientation;
@@ -224,6 +229,7 @@ interface UiState {
   setEquipmentReportOpen: (open: boolean) => void;
   setSelectedMastTarget: (target: MastSelectionTarget) => void;
   setSelectedLidarTarget: (target: LidarSelectionTarget) => void;
+  setSelectedWorkPackageId: (id: string | null) => void;
   setMastVerticalScale: (scale: MastVerticalScale) => void;
   setPrintPaperSize: (size: PrintPaperSize) => void;
   setPrintOrientation: (orientation: PrintOrientation) => void;
@@ -262,6 +268,7 @@ export const useUiStore = create<UiState>((set) => ({
   equipmentReportOpen: false,
   selectedMastTarget: { kind: 'section', id: 'S01' },
   selectedLidarTarget: { kind: 'footing', id: 'PV-F1' },
+  selectedWorkPackageId: null,
   mastVerticalScale: 1,
   printPaperSize: 'A4',
   printOrientation: 'portrait',
@@ -364,6 +371,7 @@ export const useUiStore = create<UiState>((set) => ({
   setEquipmentReportOpen: (equipmentReportOpen) => set({ equipmentReportOpen }),
   setSelectedMastTarget: (target) => set({ selectedMastTarget: target }),
   setSelectedLidarTarget: (target) => set({ selectedLidarTarget: target }),
+  setSelectedWorkPackageId: (selectedWorkPackageId) => set({ selectedWorkPackageId }),
   setMastVerticalScale: (mastVerticalScale) => set({ mastVerticalScale }),
   setPrintPaperSize: (printPaperSize) => set({ printPaperSize }),
   setPrintOrientation: (printOrientation) => set({ printOrientation }),

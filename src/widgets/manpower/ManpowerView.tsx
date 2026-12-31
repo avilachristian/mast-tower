@@ -17,6 +17,7 @@ import {
 } from '@/entities/project/haulingInventory';
 import { resolveMemberEmployeeId } from '@/entities/project/manpowerIdCard';
 import { resolveManpowerRoster } from '@/entities/project/manpowerPayroll';
+import { isProjectModuleEnabled } from '@/entities/project/projectModules';
 import type { ManpowerCategory, ManpowerMember } from '@/entities/project/types';
 import { canAccess } from '@/shared/api/access';
 import { useAuthStore } from '@/shared/state/authStore';
@@ -41,6 +42,7 @@ export function ManpowerView() {
   const authUser = useAuthStore((s) => s.user);
   const canRoster = !authUser || canAccess(authUser, 'manpower_roster');
   const canPayroll = !authUser || canAccess(authUser, 'payroll');
+  const haulingEnabled = isProjectModuleEnabled(project, 'hauling');
 
   const storedSubTab = useUiStore((s) => s.manpowerSubTab);
   const manpowerSubTab =
@@ -52,7 +54,11 @@ export function ManpowerView() {
           ? 'roster'
           : 'payment';
   const setManpowerSubTab = useUiStore((s) => s.setManpowerSubTab);
-  const manpowerPaymentMode = useUiStore((s) => s.manpowerPaymentMode);
+  const storedPaymentMode = useUiStore((s) => s.manpowerPaymentMode);
+  const manpowerPaymentMode =
+    !haulingEnabled && storedPaymentMode === 'hauler'
+      ? 'civil_works'
+      : storedPaymentMode;
   const setManpowerPaymentMode = useUiStore((s) => s.setManpowerPaymentMode);
   const requestConfirm = useFeedbackStore((s) => s.requestConfirm);
 
@@ -207,24 +213,36 @@ export function ManpowerView() {
                 <Plus className="w-4 h-4" />
                 <span>Add Worker</span>
               </button>
-              <button
-                type="button"
-                onClick={() => openAddMember('hauler')}
-                className="inline-flex items-center justify-center gap-1.5 min-h-10 px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add Individual Hauler</span>
-              </button>
+              {haulingEnabled && (
+                <button
+                  type="button"
+                  onClick={() => openAddMember('hauler')}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-10 px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add Individual Hauler</span>
+                </button>
+              )}
             </>
           )}
         </div>
       </div>
 
       {/* KPI Strip */}
-      <div className={`grid grid-cols-2 ${canPayroll ? 'lg:grid-cols-4' : 'lg:grid-cols-2'} gap-2.5`}>
+      <div
+        className={`grid grid-cols-2 ${
+          canPayroll
+            ? haulingEnabled
+              ? 'lg:grid-cols-4'
+              : 'lg:grid-cols-2'
+            : haulingEnabled
+              ? 'lg:grid-cols-2'
+              : 'lg:grid-cols-1'
+        } gap-2.5`}
+      >
         <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-2xs">
           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            Civil Works Crew
+            Site Crew Roster
           </div>
           <div className="text-lg font-extrabold text-slate-900 mt-0.5">
             {civilMembers.filter((m) => m.active).length} active
@@ -234,19 +252,21 @@ export function ManpowerView() {
           </div>
         </div>
 
-        <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3 shadow-2xs">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-amber-700">
-            Individual Haulers
+        {haulingEnabled && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3 shadow-2xs">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-amber-700">
+              Individual Haulers
+            </div>
+            <div className="text-lg font-extrabold text-amber-900 mt-0.5">
+              {haulerMembers.filter((m) => m.active).length} active
+            </div>
+            <div className="text-[11px] text-amber-700">
+              {canPayroll
+                ? `Paid ₱${rateConfig.ratePerBlockPhp.toLocaleString()} per ${rateConfig.creditBlockKg} kg block`
+                : `${haulerMembers.length} total in roster`}
+            </div>
           </div>
-          <div className="text-lg font-extrabold text-amber-900 mt-0.5">
-            {haulerMembers.filter((m) => m.active).length} active
-          </div>
-          <div className="text-[11px] text-amber-700">
-            {canPayroll
-              ? `Paid ₱${rateConfig.ratePerBlockPhp.toLocaleString()} per ${rateConfig.creditBlockKg} kg block`
-              : `${haulerMembers.length} total in roster`}
-          </div>
-        </div>
+        )}
 
         {canPayroll && (
           <>
@@ -263,22 +283,24 @@ export function ManpowerView() {
               </div>
             </div>
 
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 shadow-2xs">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-                Hauler Balance Due
+            {haulingEnabled && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 shadow-2xs">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                  Hauler Balance Due
+                </div>
+                <div className="text-lg font-extrabold text-emerald-900 mt-0.5">
+                  {haulerStats.totalBalanceDuePhp < 0 ? '-' : ''}₱
+                  {Math.abs(haulerStats.totalBalanceDuePhp).toLocaleString()}
+                </div>
+                <div className="text-[11px] text-emerald-700">
+                  {haulerStats.totalCredits} credits earned · ₱
+                  {haulerStats.totalPaidPhp.toLocaleString()} paid
+                  {haulerStats.totalDeductionsPhp > 0
+                    ? ` · ₱${haulerStats.totalDeductionsPhp.toLocaleString()} ded.`
+                    : ''}
+                </div>
               </div>
-              <div className="text-lg font-extrabold text-emerald-900 mt-0.5">
-                {haulerStats.totalBalanceDuePhp < 0 ? '-' : ''}₱
-                {Math.abs(haulerStats.totalBalanceDuePhp).toLocaleString()}
-              </div>
-              <div className="text-[11px] text-emerald-700">
-                {haulerStats.totalCredits} credits earned · ₱
-                {haulerStats.totalPaidPhp.toLocaleString()} paid
-                {haulerStats.totalDeductionsPhp > 0
-                  ? ` · ₱${haulerStats.totalDeductionsPhp.toLocaleString()} ded.`
-                  : ''}
-              </div>
-            </div>
+            )}
           </>
         )}
       </div>
@@ -352,7 +374,7 @@ export function ManpowerView() {
               />
             </div>
           </div>
-        ) : (
+        ) : haulingEnabled ? (
           <div className="grid grid-cols-2 sm:inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1 gap-1">
             <button
               type="button"
@@ -379,7 +401,7 @@ export function ManpowerView() {
               <span>Hauler Payroll</span>
             </button>
           </div>
-        )}
+        ) : null}
       </div>
 
       {/* ================= SUB-TAB 1: MANPOWER ROSTER ================= */}

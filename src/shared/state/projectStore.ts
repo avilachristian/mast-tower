@@ -21,6 +21,12 @@ import {
 } from '@/entities/project/mast2Baseline';
 import { ensureClientCloseoutData } from '@/entities/project/clientCloseout';
 import {
+  appendScopePackToWorkPackages,
+  createCleanGeneralConstructionProject,
+  getScopePackDefinition,
+} from '@/entities/project/generalConstruction';
+import { normalizeEnabledModules } from '@/entities/project/projectModules';
+import {
   createCleanSafetyOfficerProject,
   ensureSafetyData,
 } from '@/entities/project/safetyReports';
@@ -82,6 +88,8 @@ import type {
   ClientCloseoutReportsData,
   ClientShowcaseSettings,
   CompanyEquipmentItem,
+  ConstructionStarterTemplate,
+  ConstructionWorkPackage,
   CustomFoundationInspectionItem,
   DailyActivityLogEntry,
   FoundationCustomSpecs,
@@ -96,6 +104,7 @@ import type {
   FoundationRecord,
   FoundationStageChecklist,
   FoundationStatus,
+  GeneralConstructionState,
   GuyLayerRecord,
   GuyLayerStatus,
   GuySectorProgress,
@@ -116,11 +125,13 @@ import type {
   MastProjectState,
   ProjectFileItem,
   ProjectMaterialsTracking,
+  ProjectModuleKey,
   ProjectSyncStatus,
   ProjectType,
   ReportDetailsSpec,
   SafetyOfficerWorkspaceData,
   SavedProjectRecord,
+  ScopePackId,
   SectorId,
   SiteEquipmentItem,
   SiteSurveyWorkspaceData,
@@ -196,6 +207,10 @@ function stripLegacyBoilerplateNotes(state: MastProjectState): MastProjectState 
 export interface CreateProjectOptions {
   projectType?: ProjectType;
   lidarLayoutVariant?: LidarLayoutVariant;
+  generalConstructionTemplate?: ConstructionStarterTemplate;
+  scopeSummary?: string;
+  initialScopePacks?: ScopePackId[];
+  enabledModules?: ProjectModuleKey[];
   projectName?: string;
   location?: string;
   contractor?: string;
@@ -238,7 +253,8 @@ function isValidProjectState(value: unknown): value is MastProjectState {
   if (
     candidate.projectType === 'safety_officer' ||
     candidate.projectType === 'site_survey' ||
-    candidate.projectType === 'lidar'
+    candidate.projectType === 'lidar' ||
+    candidate.projectType === 'general_construction'
   ) {
     return (
       typeof candidate.projectName === 'string' &&
@@ -993,6 +1009,46 @@ interface ProjectStore {
   deleteProjectFile: (id: string) => void;
   bulkDeleteProjectFiles: (ids: string[]) => void;
   setGoogleDriveFolderId: (folderId: string | undefined) => void;
+  setProjectEnabledModules: (modules: ProjectModuleKey[]) => void;
+  updateGeneralConstructionMeta: (
+    patch: Partial<
+      Pick<
+        GeneralConstructionState,
+        'template' | 'scopeSummary' | 'defaultMaterials'
+      >
+    >
+  ) => void;
+  addConstructionWorkPackage: (pkg: ConstructionWorkPackage) => string;
+  updateConstructionWorkPackage: (
+    id: string,
+    patch: Partial<Omit<ConstructionWorkPackage, 'id'>>
+  ) => void;
+  deleteConstructionWorkPackage: (id: string) => void;
+  reorderConstructionWorkPackages: (orderedIds: string[]) => void;
+  addGeneralConstructionScopePack: (packId: ScopePackId) => number;
+  updateWorkPackageInspectionItem: (
+    id: string,
+    key: FoundationInspectionItemKey,
+    patch: Partial<FoundationInspectionEntry>
+  ) => void;
+  addWorkPackageInspectionItem: (
+    id: string,
+    item: {
+      description: string;
+      planMeasurement: string;
+      status?: FoundationInspectionStatus;
+      actualMeasurement?: string;
+      remarks?: string;
+    }
+  ) => void;
+  removeWorkPackageInspectionItem: (
+    id: string,
+    key: FoundationInspectionItemKey
+  ) => void;
+  updateWorkPackageInspectionMeta: (
+    id: string,
+    patch: Partial<FoundationInspectionMeta>
+  ) => void;
   addCustomActivityLocation: (label: string) => void;
   removeCustomActivityLocation: (label: string) => void;
   setProjectPhase: (phase: ProjectType) => void;
@@ -1345,34 +1401,46 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
               preparedBy: options.preparedBy,
               includeStarterReports: options.template === 'sample',
             })
-          : projectType === 'lidar'
-            ? options.template === 'sample'
-              ? createSampleLidarProject(options.lidarLayoutVariant)
-              : createCleanLidarProject(options.lidarLayoutVariant)
-            : projectType === 'vertical_mast'
+          : projectType === 'general_construction'
+            ? createCleanGeneralConstructionProject({
+                template: options.generalConstructionTemplate ?? 'building',
+                projectName: options.projectName,
+                location: options.location,
+                contractor: options.contractor,
+                preparedBy: options.preparedBy,
+                scopeSummary: options.scopeSummary,
+                initialScopePacks: options.initialScopePacks,
+                enabledModules: options.enabledModules,
+                includeStarterData: options.template === 'sample',
+              })
+            : projectType === 'lidar'
               ? options.template === 'sample'
-                ? createSampleVerticalMastProject()
-                : createCleanVerticalMastProject()
-              : options.template === 'sample'
-                ? createSampleMast2Project()
-                : (() => {
-                  const clean = createCleanBaselineProject();
-                  return {
-                    ...clean,
-                    foundations: clean.foundations.map((f) => ({
-                      ...f,
-                      status: 'not_started' as const,
-                      checklist: emptyChecklist(),
-                      notes: '',
-                    })),
-                  };
-                })();
+                ? createSampleLidarProject(options.lidarLayoutVariant)
+                : createCleanLidarProject(options.lidarLayoutVariant)
+              : projectType === 'vertical_mast'
+                ? options.template === 'sample'
+                  ? createSampleVerticalMastProject()
+                  : createCleanVerticalMastProject()
+                : options.template === 'sample'
+                  ? createSampleMast2Project()
+                  : (() => {
+                    const clean = createCleanBaselineProject();
+                    return {
+                      ...clean,
+                      foundations: clean.foundations.map((f) => ({
+                        ...f,
+                        status: 'not_started' as const,
+                        checklist: emptyChecklist(),
+                        notes: '',
+                      })),
+                    };
+                  })();
       const projectName = options.projectName?.trim() || `Project ${s.projects.length + 1}`;
       const location = options.location?.trim() || base.location;
       const contractor = options.contractor?.trim() || base.contractor;
       const preparedBy = options.preparedBy?.trim() || base.preparedBy;
       const towerHeightM =
-        projectType === 'safety_officer'
+        projectType === 'safety_officer' || projectType === 'general_construction'
           ? 0
           : projectType === 'lidar'
             ? 2.8
@@ -1383,10 +1451,17 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         options.copyLogosFromCurrent && s.project.reportDetails?.logos
           ? cloneProjectState(s.project).reportDetails?.logos
           : undefined;
+      const resolvedModules =
+        options.enabledModules && options.enabledModules.length > 0
+          ? normalizeEnabledModules(options.enabledModules)
+          : base.enabledModules;
       const nextState: MastProjectState = {
         ...base,
         projectType,
-        ...(projectType === 'safety_officer' || projectType === 'lidar'
+        ...(resolvedModules ? { enabledModules: resolvedModules } : {}),
+        ...(projectType === 'safety_officer' ||
+        projectType === 'lidar' ||
+        projectType === 'general_construction'
           ? {}
           : {
               verticalMast:
@@ -3116,6 +3191,281 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           googleDriveFolderId: folderId?.trim() || undefined,
         })
       ),
+
+    setProjectEnabledModules: (modules) =>
+      set((s) =>
+        commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          enabledModules: normalizeEnabledModules(modules),
+        })
+      ),
+
+    updateGeneralConstructionMeta: (patch) =>
+      set((s) => {
+        const current = s.project.generalConstruction ?? {
+          template: 'custom',
+          appliedScopePacks: [],
+          workPackages: [],
+        };
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          generalConstruction: {
+            ...current,
+            ...patch,
+          },
+        });
+      }),
+
+    addConstructionWorkPackage: (pkg) => {
+      const id =
+        pkg.id ||
+        `wp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      set((s) => {
+        const current = s.project.generalConstruction ?? {
+          template: 'custom',
+          appliedScopePacks: [],
+          workPackages: [],
+        };
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          generalConstruction: {
+            ...current,
+            workPackages: [...current.workPackages, { ...pkg, id }],
+          },
+        });
+      });
+      return id;
+    },
+
+    updateConstructionWorkPackage: (id, patch) =>
+      set((s) => {
+        const current = s.project.generalConstruction;
+        if (!current) return s;
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          generalConstruction: {
+            ...current,
+            workPackages: current.workPackages.map((wp) =>
+              wp.id === id ? { ...wp, ...patch } : wp
+            ),
+          },
+        });
+      }),
+
+    deleteConstructionWorkPackage: (id) =>
+      set((s) => {
+        const current = s.project.generalConstruction;
+        if (!current) return s;
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          generalConstruction: {
+            ...current,
+            workPackages: current.workPackages
+              .filter((wp) => wp.id !== id)
+              .map((wp) =>
+                wp.dependsOn?.includes(id)
+                  ? { ...wp, dependsOn: wp.dependsOn.filter((dep) => dep !== id) }
+                  : wp
+              ),
+          },
+        });
+      }),
+
+    reorderConstructionWorkPackages: (orderedIds) =>
+      set((s) => {
+        const current = s.project.generalConstruction;
+        if (!current) return s;
+        const byId = new Map(current.workPackages.map((w) => [w.id, w]));
+        const reordered: ConstructionWorkPackage[] = [];
+        const seen = new Set<string>();
+        for (const id of orderedIds) {
+          const item = byId.get(id);
+          if (item && !seen.has(id)) {
+            seen.add(id);
+            reordered.push(item);
+          }
+        }
+        for (const wp of current.workPackages) {
+          if (!seen.has(wp.id)) reordered.push(wp);
+        }
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          generalConstruction: {
+            ...current,
+            workPackages: reordered,
+          },
+        });
+      }),
+
+    addGeneralConstructionScopePack: (packId) => {
+      let addedCount = 0;
+      set((s) => {
+        const current = s.project.generalConstruction ?? {
+          template: 'custom',
+          appliedScopePacks: [],
+          workPackages: [],
+        };
+        const def = getScopePackDefinition(packId);
+        if (!def) return s;
+        const nextPackages = appendScopePackToWorkPackages(
+          current.workPackages,
+          packId,
+          todayLocalIso()
+        );
+        addedCount = nextPackages.length - current.workPackages.length;
+        const appliedScopePacks = current.appliedScopePacks.includes(def.tag)
+          ? current.appliedScopePacks
+          : [...current.appliedScopePacks, def.tag];
+
+        const existingMats = current.defaultMaterials ?? [];
+        const seenMat = new Set(existingMats.map((m) => m.name.toLowerCase()));
+        const mergedMats = [...existingMats];
+        for (const m of def.defaultMaterials) {
+          if (!seenMat.has(m.name.toLowerCase())) {
+            seenMat.add(m.name.toLowerCase());
+            mergedMats.push(m);
+          }
+        }
+
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          generalConstruction: {
+            ...current,
+            appliedScopePacks,
+            workPackages: nextPackages,
+            defaultMaterials: mergedMats,
+          },
+        });
+      });
+      return addedCount;
+    },
+
+    updateWorkPackageInspectionItem: (id, key, patch) =>
+      set((s) => {
+        const current = s.project.generalConstruction;
+        if (!current) return s;
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          generalConstruction: {
+            ...current,
+            workPackages: current.workPackages.map((wp) => {
+              if (wp.id !== id) return wp;
+              const prevEntry = wp.inspectionChecklist?.[key] ?? {
+                status: 'Pending' as const,
+                remarks: '',
+              };
+              return {
+                ...wp,
+                inspectionChecklist: {
+                  ...(wp.inspectionChecklist ?? {}),
+                  [key]: { ...prevEntry, ...patch },
+                },
+              };
+            }),
+          },
+        });
+      }),
+
+    addWorkPackageInspectionItem: (id, item) =>
+      set((s) => {
+        const current = s.project.generalConstruction;
+        if (!current) return s;
+        const desc = item.description.trim();
+        if (!desc) return s;
+        const customKey = `custom_wp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          generalConstruction: {
+            ...current,
+            workPackages: current.workPackages.map((wp) => {
+              if (wp.id !== id) return wp;
+              return {
+                ...wp,
+                customInspectionItems: [
+                  ...(wp.customInspectionItems ?? []),
+                  {
+                    key: customKey,
+                    description: desc,
+                    planMeasurement: item.planMeasurement.trim() || 'Per Approved Plan / Specs',
+                  },
+                ],
+                inspectionChecklist: {
+                  ...(wp.inspectionChecklist ?? {}),
+                  [customKey]: {
+                    status: item.status ?? 'Pending',
+                    description: desc,
+                    planMeasurement: item.planMeasurement.trim() || 'Per Approved Plan / Specs',
+                    actualMeasurement: item.actualMeasurement?.trim() || '',
+                    remarks: item.remarks?.trim() || '',
+                  },
+                },
+              };
+            }),
+          },
+        });
+      }),
+
+    removeWorkPackageInspectionItem: (id, key) =>
+      set((s) => {
+        const current = s.project.generalConstruction;
+        if (!current) return s;
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          generalConstruction: {
+            ...current,
+            workPackages: current.workPackages.map((wp) => {
+              if (wp.id !== id) return wp;
+              const nextChecklist = { ...(wp.inspectionChecklist ?? {}) };
+              delete nextChecklist[key];
+              const nextCustom = (wp.customInspectionItems ?? []).filter(
+                (c) => c.key !== key
+              );
+              const removed = new Set(wp.removedInspectionKeys ?? []);
+              removed.add(key);
+              return {
+                ...wp,
+                inspectionChecklist: nextChecklist,
+                customInspectionItems: nextCustom,
+                removedInspectionKeys: Array.from(removed),
+              };
+            }),
+          },
+        });
+      }),
+
+    updateWorkPackageInspectionMeta: (id, patch) =>
+      set((s) => {
+        const current = s.project.generalConstruction;
+        if (!current) return s;
+        return commitActiveProject(s, {
+          ...s.project,
+          lastUpdated: todayLocalIso(),
+          generalConstruction: {
+            ...current,
+            workPackages: current.workPackages.map((wp) =>
+              wp.id === id
+                ? {
+                    ...wp,
+                    inspectionMeta: {
+                      ...(wp.inspectionMeta ?? {}),
+                      ...patch,
+                    },
+                  }
+                : wp
+            ),
+          },
+        });
+      }),
 
     addCustomActivityLocation: (label) =>
       set((s) => {

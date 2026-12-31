@@ -354,14 +354,26 @@ export function ClientVisibilityModal({
           </div>
 
           {/* Display Sections & Phase Mode */}
-          {record.state.projectType === 'lidar' ? (
+          {record.state.projectType === 'lidar' ||
+          record.state.projectType === 'general_construction' ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-2">
                 <span className="font-bold text-slate-800 block">
-                  2D Diagrams Shown to Client
+                  {record.state.projectType === 'general_construction'
+                    ? 'Project Scope Shown to Client'
+                    : '2D Diagrams Shown to Client'}
                 </span>
                 <div className="rounded-lg border border-cyan-200 bg-cyan-50/60 px-3 py-2 text-xs text-cyan-900">
-                  Interactive <strong>2D PV LiDAR Compound Plan &amp; Elevation Diagrams</strong> (6000×4000 mm)
+                  {record.state.projectType === 'general_construction' ? (
+                    <>
+                      <strong>Work Packages Progress &amp; Scope Breakdown</strong>{' '}
+                      (Building / Civil / Custom WBS)
+                    </>
+                  ) : (
+                    <>
+                      Interactive <strong>2D PV LiDAR Compound Plan &amp; Elevation Diagrams</strong> (6000×4000 mm)
+                    </>
+                  )}
                 </div>
               </div>
 

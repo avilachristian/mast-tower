@@ -6,9 +6,11 @@ import {
   ArrowLeft,
   BarChart3,
   Building2,
+  Calendar,
   Camera,
   ClipboardCheck,
   ClipboardList,
+  Compass,
   FileText,
   FolderKanban,
   FolderOpen,
@@ -21,6 +23,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  ShieldCheck,
   Truck,
   Users,
   X,
@@ -28,6 +31,8 @@ import {
 import {
   resolveHaulingRateConfig,
 } from '@/entities/project/haulingInventory';
+import { computeGeneralConstructionMetrics } from '@/entities/project/generalConstruction';
+import { resolveProjectEnabledModules } from '@/entities/project/projectModules';
 import {
   computeCivilWorksPayrollPreview,
   computeHaulerPayrollPreview,
@@ -141,6 +146,26 @@ const FoundationInspectionView = lazy(() =>
 const LidarInspectionView = lazy(() =>
   import('@/widgets/lidar/LidarInspectionView').then((m) => ({
     default: m.LidarInspectionView,
+  }))
+);
+const GeneralConstructionStatusView = lazy(() =>
+  import('@/widgets/general-construction/GeneralConstructionStatusView').then(
+    (m) => ({ default: m.GeneralConstructionStatusView })
+  )
+);
+const GeneralConstructionActivityView = lazy(() =>
+  import('@/widgets/general-construction/GeneralConstructionActivityView').then(
+    (m) => ({ default: m.GeneralConstructionActivityView })
+  )
+);
+const GeneralConstructionInspectionView = lazy(() =>
+  import('@/widgets/general-construction/GeneralConstructionInspectionView').then(
+    (m) => ({ default: m.GeneralConstructionInspectionView })
+  )
+);
+const GanttScheduleView = lazy(() =>
+  import('@/widgets/general-construction/GanttScheduleView').then((m) => ({
+    default: m.GanttScheduleView,
   }))
 );
 const VerticalMastActivityView = lazy(() =>
@@ -265,6 +290,19 @@ const ClientCloseoutPrintModal = lazy(() =>
 );
 import type { SearchResultItem } from '@/shared/search/globalProjectSearch';
 
+export type WorkspaceNavTabId =
+  | 'project_status'
+  | 'activity'
+  | 'gantt_schedule'
+  | 'inspection'
+  | 'hauling_inventory'
+  | 'daily_logs'
+  | 'manpower'
+  | 'safety_osh'
+  | 'site_survey'
+  | 'files'
+  | 'reports';
+
 export interface MobileNavItemDescriptor {
   id:
     | 'project_status'
@@ -281,19 +319,27 @@ export interface MobileNavItemDescriptor {
   badge?: number;
 }
 
+export interface WorkspaceNavItemDescriptor {
+  id: WorkspaceNavTabId;
+  mobileShortLabel: string;
+  mobileTitle: string;
+  Icon: typeof BarChart3;
+  badge?: number;
+}
+
 /**
  * Selects up to 4 direct mobile bottom-bar tabs so limited-access accounts
  * surface their permitted modules directly instead of burying them in More.
  */
 export function selectMobileBottomNavItems(params: {
-  progressTabs: ReadonlyArray<MobileNavItemDescriptor>;
+  progressTabs: ReadonlyArray<WorkspaceNavItemDescriptor>;
   canSeeFiles: boolean;
   canSeeReportsHub: boolean;
   projectFilesCount: number;
-}): MobileNavItemDescriptor[] {
+}): WorkspaceNavItemDescriptor[] {
   const { progressTabs, canSeeFiles, canSeeReportsHub, projectFilesCount } =
     params;
-  const items: MobileNavItemDescriptor[] = [];
+  const items: WorkspaceNavItemDescriptor[] = [];
   const coreIds = new Set(['project_status', 'activity', 'daily_logs']);
   const totalCandidates =
     progressTabs.length + (canSeeFiles ? 1 : 0) + (canSeeReportsHub ? 1 : 0);
@@ -396,9 +442,20 @@ export function AdminWorkspace() {
 
   const authUser = useAuthStore((s) => s.user);
   const isSuperAdmin = !authUser || authUser.role === 'super_admin';
+  const enabledModules = useMemo(
+    () => resolveProjectEnabledModules(project),
+    [project]
+  );
+  const isStandaloneProjectType =
+    project.projectType === 'safety_officer' ||
+    project.projectType === 'site_survey';
   const canSeeReportsHub =
-    isSuperAdmin || canAccess(authUser, 'reports_hub');
-  const canSeeFiles = isSuperAdmin || canAccess(authUser, 'files');
+    !isStandaloneProjectType &&
+    enabledModules.has('reports_hub') &&
+    (isSuperAdmin || canAccess(authUser, 'reports_hub'));
+  const canSeeFiles =
+    (isStandaloneProjectType || enabledModules.has('files')) &&
+    (isSuperAdmin || canAccess(authUser, 'files'));
   const canSeePhotoGallery =
     isSuperAdmin || canUploadProjectMedia(authUser);
   const canSeePhaseToggle =
@@ -630,6 +687,7 @@ export function AdminWorkspace() {
 
   const isVerticalMast = project.projectType === 'vertical_mast';
   const isLidarProject = project.projectType === 'lidar';
+  const isGeneralConstruction = project.projectType === 'general_construction';
   const isSafetyProject = project.projectType === 'safety_officer';
   const isSiteSurveyProject = project.projectType === 'site_survey';
   const isStandaloneProject = isSafetyProject || isSiteSurveyProject;
@@ -694,6 +752,11 @@ export function AdminWorkspace() {
   const lidarMetrics = useMemo(
     () => (isLidarProject ? computeLidarMetrics(project) : null),
     [isLidarProject, project]
+  );
+
+  const gcMetrics = useMemo(
+    () => (isGeneralConstruction ? computeGeneralConstructionMetrics(project) : null),
+    [isGeneralConstruction, project]
   );
 
   const activePrintDailyLog = useMemo(
@@ -1004,88 +1067,162 @@ export function AdminWorkspace() {
     setMaterialsReportOpen(false);
   };
 
-  const allProgressTabs = useMemo(
-    () => [
-      {
-        id: 'project_status' as const,
+  const allProgressTabs = useMemo(() => {
+    const tabs: Array<WorkspaceNavItemDescriptor & { num: string; label: string }> = [];
+    const hasInventory = enabledModules.has('inventory_materials');
+    const hasHauling = enabledModules.has('hauling');
+    const gcPkgCount = project.generalConstruction?.workPackages.length ?? 0;
+
+    if (enabledModules.has('project_status')) {
+      tabs.push({
+        id: 'project_status',
         num: '01',
         label: 'Project Status',
         mobileShortLabel: 'Status',
         mobileTitle: 'Project Status',
         Icon: BarChart3,
-        badge: undefined as number | undefined,
-      },
-      {
-        id: 'activity' as const,
+        badge: undefined,
+      });
+    }
+
+    if (enabledModules.has('work_packages')) {
+      tabs.push({
+        id: 'activity',
         num: '02',
-        label: isLidarProject
-          ? '2D Station Plan'
-          : isVerticalMast
-            ? '2D Erection & Layout'
-            : '2D Activity',
-        mobileShortLabel: 'Plan',
-        mobileTitle: isLidarProject
-          ? '2D Station Plan'
-          : isVerticalMast
-            ? '2D Erection & Layout'
-            : '2D Activity',
+        label: isGeneralConstruction
+          ? 'Work Packages'
+          : isLidarProject
+            ? '2D Station Plan'
+            : isVerticalMast
+              ? '2D Erection & Layout'
+              : '2D Activity',
+        mobileShortLabel: isGeneralConstruction ? 'Scope' : 'Plan',
+        mobileTitle: isGeneralConstruction
+          ? 'Work Packages'
+          : isLidarProject
+            ? '2D Station Plan'
+            : isVerticalMast
+              ? '2D Erection & Layout'
+              : '2D Activity',
         Icon: Layers,
-        badge: undefined as number | undefined,
-      },
-      {
-        id: 'inspection' as const,
+        badge: isGeneralConstruction && gcPkgCount > 0 ? gcPkgCount : undefined,
+      });
+    }
+
+    if (enabledModules.has('gantt_schedule')) {
+      tabs.push({
+        id: 'gantt_schedule',
         num: '03',
-        label: isLidarProject
-          ? 'Station Inspection'
-          : isVerticalMast
-            ? 'Tower Inspection'
-            : 'Foundation Inspection',
-        mobileShortLabel: 'Inspect',
-        mobileTitle: isLidarProject
-          ? 'Station Inspection'
-          : isVerticalMast
-            ? 'Tower Inspection'
-            : 'Foundation Inspection',
-        Icon: ClipboardCheck,
-        badge: undefined as number | undefined,
-      },
-      {
-        id: 'hauling_inventory' as const,
+        label: 'Gantt Schedule',
+        mobileShortLabel: 'Gantt',
+        mobileTitle: 'Gantt Chart & Schedule',
+        Icon: Calendar,
+        badge: undefined,
+      });
+    }
+
+    if (enabledModules.has('qa_inspection')) {
+      tabs.push({
+        id: 'inspection',
         num: '04',
-        label: 'Hauling & Inventory',
-        mobileShortLabel: 'Hauling',
-        mobileTitle: `Hauling & Inventory (${project.haulingLogs.length})`,
-        Icon: Truck,
-        badge: project.haulingLogs.length > 0 ? project.haulingLogs.length : undefined,
-      },
-      {
-        id: 'daily_logs' as const,
+        label: isGeneralConstruction
+          ? 'QA/QC Inspection'
+          : isLidarProject
+            ? 'Station Inspection'
+            : isVerticalMast
+              ? 'Tower Inspection'
+              : 'Foundation Inspection',
+        mobileShortLabel: 'Inspect',
+        mobileTitle: isGeneralConstruction
+          ? 'QA/QC Inspection'
+          : isLidarProject
+            ? 'Station Inspection'
+            : isVerticalMast
+              ? 'Tower Inspection'
+              : 'Foundation Inspection',
+        Icon: ClipboardCheck,
+        badge: undefined,
+      });
+    }
+
+    if (hasInventory || hasHauling) {
+      tabs.push({
+        id: 'hauling_inventory',
         num: '05',
+        label: hasHauling ? 'Hauling & Inventory' : 'Inventory & Materials',
+        mobileShortLabel: hasHauling ? 'Hauling' : 'Stock',
+        mobileTitle: hasHauling
+          ? `Hauling & Inventory (${project.haulingLogs.length})`
+          : 'Inventory & Materials',
+        Icon: Truck,
+        badge:
+          hasHauling && project.haulingLogs.length > 0
+            ? project.haulingLogs.length
+            : undefined,
+      });
+    }
+
+    if (enabledModules.has('daily_logs')) {
+      tabs.push({
+        id: 'daily_logs',
+        num: '06',
         label: 'Daily Logs',
         mobileShortLabel: 'Logs',
         mobileTitle: `Daily Logs (${project.dailyLogs.length})`,
         Icon: ClipboardList,
         badge: project.dailyLogs.length,
-      },
-      {
-        id: 'manpower' as const,
-        num: '06',
+      });
+    }
+
+    if (enabledModules.has('manpower')) {
+      tabs.push({
+        id: 'manpower',
+        num: '07',
         label: 'Manpower',
         mobileShortLabel: 'Crew',
         mobileTitle: 'Manpower & Payroll',
         Icon: Users,
         badge: manpowerRoster.length > 0 ? activeManpowerCount : undefined,
-      },
-    ],
-    [
-      isVerticalMast,
-      isLidarProject,
-      project.haulingLogs.length,
-      project.dailyLogs.length,
-      manpowerRoster.length,
-      activeManpowerCount,
-    ]
-  );
+      });
+    }
+
+    if (!isStandaloneProject && enabledModules.has('safety_osh')) {
+      tabs.push({
+        id: 'safety_osh',
+        num: '08',
+        label: 'Safety / OSH',
+        mobileShortLabel: 'Safety',
+        mobileTitle: 'Safety / OSH Reports',
+        Icon: ShieldCheck,
+        badge: undefined,
+      });
+    }
+
+    if (!isStandaloneProject && enabledModules.has('site_survey')) {
+      tabs.push({
+        id: 'site_survey',
+        num: '09',
+        label: 'Site Survey',
+        mobileShortLabel: 'Survey',
+        mobileTitle: 'Site Survey & Investigation',
+        Icon: Compass,
+        badge: undefined,
+      });
+    }
+
+    return tabs;
+  }, [
+    enabledModules,
+    isGeneralConstruction,
+    isLidarProject,
+    isVerticalMast,
+    isStandaloneProject,
+    project.generalConstruction?.workPackages.length,
+    project.haulingLogs.length,
+    project.dailyLogs.length,
+    manpowerRoster.length,
+    activeManpowerCount,
+  ]);
 
   const progressTabs = useMemo(() => {
     if (isSuperAdmin) return allProgressTabs;
@@ -1096,18 +1233,31 @@ export function AdminWorkspace() {
       if (tab.id === 'manpower') {
         return canAccessAnyManpowerSubTab(authUser);
       }
+      if (tab.id === 'gantt_schedule') {
+        return canAccess(authUser, 'activity') || canAccess(authUser, 'project_status');
+      }
+      if (tab.id === 'safety_osh' || tab.id === 'site_survey') {
+        return canAccess(authUser, 'project_status');
+      }
+      if (tab.id === 'reports') {
+        return canAccess(authUser, 'reports_hub');
+      }
+      if (tab.id === 'files') {
+        return canAccess(authUser, 'files');
+      }
       return canAccess(authUser, tab.id);
     });
   }, [allProgressTabs, isSuperAdmin, authUser]);
 
   useEffect(() => {
-    if (isSuperAdmin || isStandaloneProject) return;
-    if (projects.length === 0 && !projectBrowserOpen) {
+    if (isStandaloneProject) return;
+    if (!isSuperAdmin && projects.length === 0 && !projectBrowserOpen) {
       setProjectBrowserOpen(true);
       return;
     }
     const isAllowedTab =
       activeAppTab === 'settings' ||
+      activeAppTab === 'project_details' ||
       (activeAppTab === 'reports' && canSeeReportsHub) ||
       (activeAppTab === 'files' && canSeeFiles) ||
       progressTabs.some((t) => t.id === activeAppTab);
@@ -1277,9 +1427,31 @@ export function AdminWorkspace() {
           />
         ) : activeAppTab === 'reports' && canSeeReportsHub ? (
           <ReportsHubPanel key={activeProjectId} />
+        ) : activeAppTab === 'gantt_schedule' &&
+          enabledModules.has('gantt_schedule') ? (
+          <GanttScheduleView key={activeProjectId} />
+        ) : activeAppTab === 'safety_osh' && enabledModules.has('safety_osh') ? (
+          <SafetyOfficerReportsView
+            key={activeProjectId}
+            project={project}
+            projectId={activeProjectId}
+            onUpdateSafetyData={updateSafetyData}
+            onUpdateReportDetails={updateReportDetails}
+            showProjectInfoTab={false}
+          />
+        ) : activeAppTab === 'site_survey' && enabledModules.has('site_survey') ? (
+          <SiteSurveyWorkspaceView
+            key={activeProjectId}
+            project={project}
+            projectId={activeProjectId}
+            onUpdateSiteSurveyData={updateSiteSurveyData}
+            onUpdateReportDetails={updateReportDetails}
+          />
         ) : activeAppTab === 'project_status' &&
           canAccess(authUser, 'project_status') ? (
-          isLidarProject ? (
+          isGeneralConstruction ? (
+            <GeneralConstructionStatusView key={activeProjectId} />
+          ) : isLidarProject ? (
             <LidarStatusView key={activeProjectId} />
           ) : isVerticalMast ? (
             <VerticalMastStatusView key={activeProjectId} />
@@ -1287,6 +1459,8 @@ export function AdminWorkspace() {
             <ProjectStatusView key={activeProjectId} project={project} />
           )
         ) : activeAppTab === 'hauling_inventory' &&
+          (enabledModules.has('inventory_materials') ||
+            enabledModules.has('hauling')) &&
           canAccessAnyInventorySubTab(authUser) ? (
           <HaulingInventoryView key={activeProjectId} />
         ) : activeAppTab === 'daily_logs' && canAccess(authUser, 'daily_logs') ? (
@@ -1298,7 +1472,9 @@ export function AdminWorkspace() {
         ) : activeAppTab === 'manpower' && canAccessAnyManpowerSubTab(authUser) ? (
           <ManpowerView key={activeProjectId} />
         ) : activeAppTab === 'inspection' && canAccess(authUser, 'inspection') ? (
-          isLidarProject ? (
+          isGeneralConstruction ? (
+            <GeneralConstructionInspectionView key={activeProjectId} />
+          ) : isLidarProject ? (
             <LidarInspectionView key={activeProjectId} />
           ) : isVerticalMast ? (
             <VerticalMastInspectionView key={activeProjectId} />
@@ -1312,7 +1488,9 @@ export function AdminWorkspace() {
             )
           )
         ) : canAccess(authUser, 'activity') ? (
-          isLidarProject ? (
+          isGeneralConstruction ? (
+            <GeneralConstructionActivityView key={activeProjectId} />
+          ) : isLidarProject ? (
             <LidarActivityView key={activeProjectId} />
           ) : isVerticalMast ? (
             <VerticalMastActivityView key={activeProjectId} />
@@ -1387,6 +1565,20 @@ export function AdminWorkspace() {
                 {isSiteSurveyProject ? (
                   <span className="hidden sm:inline-flex items-center px-2 py-0.5 border border-indigo-300 bg-indigo-50 text-[10px] font-mono font-bold uppercase text-indigo-800 shrink-0">
                     Site Survey
+                  </span>
+                ) : isGeneralConstruction && gcMetrics ? (
+                  <span className="hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 border border-stone-300 bg-white text-[10px] font-mono text-neutral-800 shrink-0 tabular-nums">
+                    <span className="font-bold">
+                      {project.generalConstruction?.template === 'building'
+                        ? 'Building'
+                        : 'General Const.'}
+                    </span>
+                    <span className="text-stone-400">·</span>
+                    <span>
+                      WPs {gcMetrics.completedPackages}/{gcMetrics.totalPackages}
+                    </span>
+                    <span className="text-stone-400">·</span>
+                    <span className="font-bold">{gcMetrics.overallProgressPct}%</span>
                   </span>
                 ) : isLidarProject && lidarMetrics ? (
                   <span className="hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 border border-cyan-300 bg-cyan-50 text-[10px] font-mono text-cyan-900 shrink-0 tabular-nums">
@@ -1480,10 +1672,11 @@ export function AdminWorkspace() {
           </div>
         </div>
 
-        {/* Mobile Phase Switcher (< md) when not LiDAR/standalone */}
+        {/* Mobile Phase Switcher (< md) when not LiDAR/General Construction/standalone */}
         {!projectBrowserOpen &&
           !isStandaloneProject &&
           !isLidarProject &&
+          !isGeneralConstruction &&
           canSeePhaseToggle && (
           <div className="md:hidden border-t border-stone-300 bg-[#F7F6F2] px-3 py-1.5">
             <div
@@ -1554,7 +1747,10 @@ export function AdminWorkspace() {
             </div>
 
             {/* Phase Selector (Foundation / Vertical Mast) */}
-            {!isStandaloneProject && !isLidarProject && canSeePhaseToggle && (
+            {!isStandaloneProject &&
+              !isLidarProject &&
+              !isGeneralConstruction &&
+              canSeePhaseToggle && (
               <div className="px-2 py-2 border-b border-stone-300 shrink-0">
                 {sidebarCollapsed ? (
                   <button

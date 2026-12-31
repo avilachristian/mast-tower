@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { resolveManpowerRoster } from '@/entities/project/manpowerPayroll';
+import { resolveProjectEnabledModules } from '@/entities/project/projectModules';
 import { canAccess } from '@/shared/api/access';
 import { useAuthStore } from '@/shared/state/authStore';
 import { useProjectStore } from '@/shared/state/projectStore';
@@ -66,16 +67,34 @@ export function ReportsHubPanel() {
   const activeProjectId = useProjectStore((s) => s.activeProjectId);
   const authUser = useAuthStore((s) => s.user);
   const [idCardPrintOpen, setIdCardPrintOpen] = useState(false);
-  const canProjectStatus = !authUser || canAccess(authUser, 'project_status');
-  const canActivity = !authUser || canAccess(authUser, 'activity');
-  const canInspection = !authUser || canAccess(authUser, 'inspection');
-  const canMaterials = !authUser || canAccess(authUser, 'materials_inventory');
-  const canHauling = !authUser || canAccess(authUser, 'hauling');
-  const canEquipment = !authUser || canAccess(authUser, 'equipment_inventory');
-  const canDailyLogs = !authUser || canAccess(authUser, 'daily_logs');
+  const enabledModules = resolveProjectEnabledModules(project);
+  const canProjectStatus =
+    enabledModules.has('project_status') &&
+    (!authUser || canAccess(authUser, 'project_status'));
+  const canActivity =
+    enabledModules.has('work_packages') &&
+    (!authUser || canAccess(authUser, 'activity'));
+  const canInspection =
+    enabledModules.has('qa_inspection') &&
+    (!authUser || canAccess(authUser, 'inspection'));
+  const canMaterials =
+    enabledModules.has('inventory_materials') &&
+    (!authUser || canAccess(authUser, 'materials_inventory'));
+  const canHauling =
+    enabledModules.has('hauling') && (!authUser || canAccess(authUser, 'hauling'));
+  const canEquipment =
+    enabledModules.has('inventory_materials') &&
+    (!authUser || canAccess(authUser, 'equipment_inventory'));
+  const canDailyLogs =
+    enabledModules.has('daily_logs') &&
+    (!authUser || canAccess(authUser, 'daily_logs'));
   const canCloseout = !authUser || canAccess(authUser, 'client_closeout');
-  const canPayroll = !authUser || canAccess(authUser, 'payroll');
-  const canRoster = !authUser || canAccess(authUser, 'manpower_roster');
+  const canPayroll =
+    enabledModules.has('manpower') &&
+    (!authUser || canAccess(authUser, 'payroll'));
+  const canRoster =
+    enabledModules.has('manpower') &&
+    (!authUser || canAccess(authUser, 'manpower_roster'));
   const hasGroup1 =
     canProjectStatus ||
     canActivity ||
@@ -116,16 +135,19 @@ export function ReportsHubPanel() {
     }))
   );
 
+  const isGeneralConstruction = project.projectType === 'general_construction';
   const isLidarProject = project.projectType === 'lidar';
   const isVerticalMast = project.projectType === 'vertical_mast';
   const projectDisplayName =
     project.reportDetails?.projectName?.trim() || project.projectName;
 
-  const activityReportTitle = isLidarProject
-    ? 'PV LiDAR Station Activity Report'
-    : isVerticalMast
-      ? 'Vertical Mast Erection Report'
-      : 'Foundation Activity Report';
+  const activityReportTitle = isGeneralConstruction
+    ? 'Work Packages & Progress'
+    : isLidarProject
+      ? 'PV LiDAR Station Activity Report'
+      : isVerticalMast
+        ? 'Vertical Mast Erection Report'
+        : 'Foundation Activity Report';
 
   return (
     <div className="max-w-6xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-6">
@@ -143,7 +165,7 @@ export function ReportsHubPanel() {
           </p>
         </div>
 
-        {canProjectStatus && (
+        {canProjectStatus && !isGeneralConstruction && (
           <button
             type="button"
             onClick={() => setOverallReportOpen(true)}
@@ -181,7 +203,14 @@ export function ReportsHubPanel() {
             <>
               <button
                 type="button"
-                onClick={() => setOverallReportOpen(true)}
+                onClick={() => {
+                  if (isGeneralConstruction) {
+                    setProjectStatusSubTab('dashboard');
+                    setActiveAppTab('project_status');
+                  } else {
+                    setOverallReportOpen(true);
+                  }
+                }}
                 className="text-left border border-stone-300 bg-white hover:border-neutral-950 p-4 flex items-start gap-3 transition cursor-pointer"
               >
                 <div className="w-9 h-9 bg-neutral-950 text-white flex items-center justify-center shrink-0">
@@ -192,11 +221,13 @@ export function ReportsHubPanel() {
                     Overall Project Status Report
                   </div>
                   <p className="text-[11px] text-neutral-600 mt-1">
-                    {isLidarProject
-                      ? 'Full PV LiDAR footings & subsystems completion breakdown.'
-                      : isVerticalMast
-                        ? 'Tower sections & guy-wire anchor status summary.'
-                        : 'Complete foundation pad & progress dashboard summary.'}
+                    {isGeneralConstruction
+                      ? 'Work package completion, scope pack breakdown & schedule status.'
+                      : isLidarProject
+                        ? 'Full PV LiDAR footings & subsystems completion breakdown.'
+                        : isVerticalMast
+                          ? 'Tower sections & guy-wire anchor status summary.'
+                          : 'Complete foundation pad & progress dashboard summary.'}
                   </p>
                 </div>
               </button>
@@ -224,7 +255,13 @@ export function ReportsHubPanel() {
           {canActivity && (
             <button
               type="button"
-              onClick={() => setReportOpen(true)}
+              onClick={() => {
+                if (isGeneralConstruction) {
+                  setActiveAppTab('activity');
+                } else {
+                  setReportOpen(true);
+                }
+              }}
               className="text-left border border-stone-300 bg-white hover:border-neutral-950 p-4 flex items-start gap-3 transition cursor-pointer"
             >
               <div className="w-9 h-9 bg-stone-100 border border-stone-300 text-neutral-800 flex items-center justify-center shrink-0">
@@ -235,7 +272,9 @@ export function ReportsHubPanel() {
                   {activityReportTitle}
                 </div>
                 <p className="text-[11px] text-neutral-600 mt-1">
-                  Selected unit activity breakdown, 2D diagram &amp; field photo documentation.
+                  {isGeneralConstruction
+                    ? 'Open Work Packages WBS, checklists, quantities & scope packs.'
+                    : 'Selected unit activity breakdown, 2D diagram & field photo documentation.'}
                 </p>
               </div>
             </button>
@@ -244,7 +283,13 @@ export function ReportsHubPanel() {
           {canInspection && (
             <button
               type="button"
-              onClick={() => setInspectionReportOpen(true)}
+              onClick={() => {
+                if (isGeneralConstruction) {
+                  setActiveAppTab('inspection');
+                } else {
+                  setInspectionReportOpen(true);
+                }
+              }}
               className="text-left border border-stone-300 bg-white hover:border-neutral-950 p-4 flex items-start gap-3 transition cursor-pointer"
             >
               <div className="w-9 h-9 bg-stone-100 border border-stone-300 text-neutral-800 flex items-center justify-center shrink-0">
@@ -434,21 +479,23 @@ export function ReportsHubPanel() {
                 </div>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setPayrollPrintTarget({ kind: 'hauler' })}
-                className="text-left border border-stone-300 bg-white hover:border-neutral-950 p-4 flex items-start gap-3 transition cursor-pointer"
-              >
-                <div className="w-9 h-9 bg-stone-100 border border-stone-300 text-neutral-800 flex items-center justify-center shrink-0">
-                  <Truck className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-neutral-950">Hauler Payroll</div>
-                  <p className="text-[11px] text-neutral-600 mt-1">
-                    Per-kg hauling credit payout sheet with deductions and signature block.
-                  </p>
-                </div>
-              </button>
+              {canHauling && (
+                <button
+                  type="button"
+                  onClick={() => setPayrollPrintTarget({ kind: 'hauler' })}
+                  className="text-left border border-stone-300 bg-white hover:border-neutral-950 p-4 flex items-start gap-3 transition cursor-pointer"
+                >
+                  <div className="w-9 h-9 bg-stone-100 border border-stone-300 text-neutral-800 flex items-center justify-center shrink-0">
+                    <Truck className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-neutral-950">Hauler Payroll</div>
+                    <p className="text-[11px] text-neutral-600 mt-1">
+                      Per-kg hauling credit payout sheet with deductions and signature block.
+                    </p>
+                  </div>
+                </button>
+              )}
             </>
           )}
 

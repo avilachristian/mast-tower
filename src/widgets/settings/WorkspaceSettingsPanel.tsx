@@ -3,11 +3,13 @@ import {
   AlertTriangle,
   Briefcase,
   Building2,
+  Check,
   Cloud,
   Download,
   ExternalLink,
   Globe,
   HardDrive,
+  Layers,
   Loader2,
   LogOut,
   RefreshCw,
@@ -19,7 +21,18 @@ import {
   Wifi,
   WifiOff,
 } from 'lucide-react';
-import type { MastProjectState, ReportDetailsSpec } from '@/entities/project/types';
+import {
+  getDefaultModulesForProjectType,
+  PROJECT_MODULE_CATALOG,
+  resolveProjectEnabledModules,
+} from '@/entities/project/projectModules';
+import type {
+  MastProjectState,
+  ProjectModuleKey,
+  ReportDetailsSpec,
+} from '@/entities/project/types';
+import { useFeedbackStore } from '@/shared/state/feedbackStore';
+import { useProjectStore } from '@/shared/state/projectStore';
 import type { SettingsSubTab } from '@/shared/state/uiStore';
 import { CloudSyncPanel } from '@/widgets/storage/CloudSyncControls';
 import { R2StorageHeaderPill } from '@/widgets/storage/R2StorageStatusBadge';
@@ -117,6 +130,12 @@ export function WorkspaceSettingsPanel({
                     Icon: Building2,
                     badgeDot: false,
                   },
+                  {
+                    id: 'modules' as const,
+                    label: 'Workspace Modules',
+                    Icon: Layers,
+                    badgeDot: false,
+                  },
                 ]
               : []),
             {
@@ -151,9 +170,36 @@ export function WorkspaceSettingsPanel({
     [isSuperAdmin, isStandaloneProject, syncNeedsAttention, updateAvailable]
   );
 
+  const setProjectEnabledModules = useProjectStore(
+    (s) => s.setProjectEnabledModules
+  );
+  const pushToast = useFeedbackStore((s) => s.pushToast);
+  const enabledModulesSet = useMemo(
+    () => resolveProjectEnabledModules(project),
+    [project]
+  );
+
+  const handleToggleProjectModule = (key: ProjectModuleKey) => {
+    const next = new Set(enabledModulesSet);
+    if (next.has(key)) {
+      if (next.size <= 1) {
+        pushToast({
+          tone: 'warning',
+          message: 'At least one workspace module must remain enabled.',
+        });
+        return;
+      }
+      next.delete(key);
+    } else {
+      next.add(key);
+    }
+    setProjectEnabledModules(Array.from(next));
+  };
+
   const effectiveSubTab: SettingsSubTab = !isSuperAdmin
     ? 'general'
-    : isStandaloneProject && activeSubTab === 'project_details'
+    : isStandaloneProject &&
+        (activeSubTab === 'project_details' || activeSubTab === 'modules')
       ? 'sync_storage'
       : activeSubTab;
 
@@ -295,6 +341,104 @@ export function WorkspaceSettingsPanel({
             onOpenReport={onOpenReport}
           />
         </Suspense>
+      )}
+
+      {/* Tab 2B: Composable Workspace Modules */}
+      {effectiveSubTab === 'modules' && !isStandaloneProject && (
+        <section className="border border-stone-300 bg-white p-4 sm:p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 pb-3">
+            <div>
+              <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-neutral-900">
+                Composable Workspace Modules ({enabledModulesSet.size} Enabled)
+              </h3>
+              <p className="text-[11px] text-neutral-500 mt-0.5">
+                Add or remove modules freely for this project. Disabling a module hides its navigation &amp; tools without deleting saved data.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const defaults = getDefaultModulesForProjectType(
+                    project.projectType ?? 'foundation',
+                    project.generalConstruction?.template ?? 'building'
+                  );
+                  setProjectEnabledModules(defaults);
+                  pushToast({
+                    tone: 'success',
+                    message: 'Reset workspace modules to template defaults.',
+                  });
+                }}
+                className="px-2.5 py-1 border border-stone-300 bg-[#F7F6F2] hover:border-neutral-950 text-[11px] font-mono uppercase cursor-pointer"
+              >
+                Reset Defaults
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setProjectEnabledModules(
+                    PROJECT_MODULE_CATALOG.map((m) => m.key)
+                  );
+                  pushToast({
+                    tone: 'success',
+                    message: 'Enabled all workspace modules.',
+                  });
+                }}
+                className="px-2.5 py-1 border border-stone-300 bg-white hover:border-neutral-950 text-[11px] font-mono uppercase cursor-pointer"
+              >
+                Enable All
+              </button>
+            </div>
+          </div>
+
+          {(['Planning & Scope', 'Operations & Logistics', 'Compliance & Docs'] as const).map(
+            (groupName) => (
+              <div key={groupName} className="space-y-2">
+                <div className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-neutral-500">
+                  {groupName}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {PROJECT_MODULE_CATALOG.filter((m) => m.group === groupName).map(
+                    (mod) => {
+                      const active = enabledModulesSet.has(mod.key);
+                      return (
+                        <button
+                          key={mod.key}
+                          type="button"
+                          onClick={() => handleToggleProjectModule(mod.key)}
+                          aria-pressed={active}
+                          className={`text-left border p-3 transition cursor-pointer flex items-start gap-2.5 ${
+                            active
+                              ? 'border-neutral-950 bg-[#F7F6F2]'
+                              : 'border-stone-300 bg-white opacity-75 hover:opacity-100 hover:border-neutral-500'
+                          }`}
+                        >
+                          <span
+                            className={`mt-0.5 w-5 h-5 shrink-0 border flex items-center justify-center ${
+                              active
+                                ? 'bg-neutral-950 border-neutral-950 text-white'
+                                : 'bg-white border-stone-400 text-transparent'
+                            }`}
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </span>
+                          <span className="min-w-0">
+                            <span className="block text-xs font-bold text-neutral-950">
+                              {mod.label}
+                            </span>
+                            <span className="block text-[11px] text-neutral-600 mt-0.5 leading-snug">
+                              {mod.description}
+                            </span>
+                          </span>
+                        </button>
+                      );
+                    }
+                  )}
+                </div>
+              </div>
+            )
+          )}
+        </section>
       )}
 
       {/* Tab 3: Multi-Project Firm Portfolio Settings */}

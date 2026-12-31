@@ -665,30 +665,34 @@ export function ProjectReportDetailsPanel({
                   className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
                 />
               </label>
-              <label className="block">
-                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Tower Type
-                </span>
-                <input
-                  type="text"
-                  placeholder="e.g. 60m Guyed Mast"
-                  value={details.towerType ?? ''}
-                  onChange={(e) => update({ towerType: e.target.value })}
-                  className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
-                />
-              </label>
-              <label className="block">
-                <span className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Tower Height
-                </span>
-                <input
-                  type="text"
-                  placeholder="e.g. 60 m"
-                  value={details.towerHeight ?? ''}
-                  onChange={(e) => update({ towerHeight: e.target.value })}
-                  className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
-                />
-              </label>
+              {project.projectType !== 'general_construction' && (
+                <>
+                  <label className="block">
+                    <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Tower Type
+                    </span>
+                    <input
+                      type="text"
+                      placeholder="e.g. 60m Guyed Mast"
+                      value={details.towerType ?? ''}
+                      onChange={(e) => update({ towerType: e.target.value })}
+                      className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Tower Height
+                    </span>
+                    <input
+                      type="text"
+                      placeholder="e.g. 60 m"
+                      value={details.towerHeight ?? ''}
+                      onChange={(e) => update({ towerHeight: e.target.value })}
+                      className="w-full h-8 px-2.5 border border-slate-300 rounded bg-white"
+                    />
+                  </label>
+                </>
+              )}
               <label className="block">
                 <span className="block text-[11px] font-semibold text-slate-600 mb-1">
                   Latitude

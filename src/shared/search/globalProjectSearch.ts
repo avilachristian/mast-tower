@@ -279,6 +279,58 @@ export function searchProject(
     }
   }
 
+  // Search General Construction Work Packages (if present)
+  if (project.generalConstruction?.workPackages) {
+    for (const wp of project.generalConstruction.workPackages) {
+      let matched = false;
+      let snippet = '';
+      const wpStr = `${wp.code} ${wp.name} ${wp.zoneOrLocation} ${wp.scopePackTag} ${wp.status} ${wp.notes ?? ''}`;
+      if (wpStr.toLowerCase().includes(trimmed)) {
+        matched = true;
+        snippet = wp.notes
+          ? extractSnippet(wp.notes, trimmed)
+          : `${wp.zoneOrLocation} • ${wp.completedQty}/${wp.plannedQty} ${wp.unit}`;
+      }
+      if (!matched && wp.checklist.length > 0) {
+        const hit = wp.checklist.find((c) =>
+          c.label.toLowerCase().includes(trimmed)
+        );
+        if (hit) {
+          matched = true;
+          snippet = extractSnippet(hit.label, trimmed);
+        }
+      }
+      if (!matched && wp.inspectionChecklist) {
+        for (const [key, entry] of Object.entries(wp.inspectionChecklist)) {
+          if (!entry) continue;
+          const entryStr = `${key} ${entry.description ?? ''} ${entry.remarks ?? ''}`;
+          if (entryStr.toLowerCase().includes(trimmed)) {
+            matched = true;
+            snippet = extractSnippet(
+              `${entry.description || key}: ${entry.remarks || ''}`,
+              trimmed
+            );
+            break;
+          }
+        }
+      }
+      if (matched) {
+        results.push({
+          id: `wp-${wp.id}`,
+          category: 'inspections',
+          title: `${wp.code} — ${wp.name}`,
+          subtitle: `${wp.scopePackTag} • ${wp.zoneOrLocation} • ${wp.status.replace(/_/g, ' ')}`,
+          badge: wp.code,
+          badgeTone: 'indigo',
+          snippet,
+          navigation: {
+            tab: 'activity',
+          },
+        });
+      }
+    }
+  }
+
   // Search LiDAR footings & subsystems (if present)
   if (project.lidar) {
     for (const footing of project.lidar.footings) {

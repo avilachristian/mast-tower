@@ -26,6 +26,7 @@ import {
   countUniqueWeeklyMaterials,
   formatMaterialDeliveryPct,
 } from '@/entities/project/weeklyReport';
+import { isProjectModuleEnabled } from '@/entities/project/projectModules';
 import { canAccess } from '@/shared/api/access';
 import { useAuthStore } from '@/shared/state/authStore';
 import { useFeedbackStore } from '@/shared/state/feedbackStore';
@@ -55,9 +56,19 @@ export function HaulingInventoryView({
   );
   const requestConfirm = useFeedbackStore((s) => s.requestConfirm);
   const authUser = useAuthStore((s) => s.user);
-  const canMaterials = !authUser || canAccess(authUser, 'materials_inventory');
-  const canHauling = !authUser || canAccess(authUser, 'hauling');
-  const canEquipment = !authUser || canAccess(authUser, 'equipment_inventory');
+  const moduleInventoryEnabled = isProjectModuleEnabled(
+    project,
+    'inventory_materials'
+  );
+  const moduleHaulingEnabled = isProjectModuleEnabled(project, 'hauling');
+  const canMaterials =
+    moduleInventoryEnabled &&
+    (!authUser || canAccess(authUser, 'materials_inventory'));
+  const canHauling =
+    moduleHaulingEnabled && (!authUser || canAccess(authUser, 'hauling'));
+  const canEquipment =
+    moduleInventoryEnabled &&
+    (!authUser || canAccess(authUser, 'equipment_inventory'));
 
   const storeSubTab = useUiStore((s) => s.haulingInventorySubTab);
   const requestedSubTab = initialSubTab ?? storeSubTab;
@@ -183,10 +194,16 @@ export function HaulingInventoryView({
           </div>
           <h2 className="text-base sm:text-lg font-bold text-neutral-950 flex items-center gap-2 mt-0.5">
             <Warehouse className="w-5 h-5 text-neutral-900 shrink-0" />
-            <span>Materials, Hauling &amp; Equipment Inventory</span>
+            <span>
+              {moduleHaulingEnabled
+                ? 'Materials, Hauling & Equipment Inventory'
+                : 'Materials & Equipment Inventory'}
+            </span>
           </h2>
           <p className="text-xs text-neutral-600 mt-0.5">
-            Central sitewide pool synced with Weekly Reports, individual foundation allocations, hauling weights, and company tools.
+            {moduleHaulingEnabled
+              ? 'Central sitewide pool synced with Weekly Reports, individual allocations, hauling weights, and company tools.'
+              : 'Central sitewide materials pool synced with Weekly Reports and company tools & equipment.'}
           </p>
         </div>
 

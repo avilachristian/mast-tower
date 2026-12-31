@@ -1,3 +1,4 @@
+import { computeGeneralConstructionMetrics } from './generalConstruction';
 import type {
   ClientProjectShowcaseDto,
   FirmPortfolioSettings,
@@ -159,8 +160,21 @@ export function computeDtoPhaseCompletion(dto: ClientProjectShowcaseDto): {
   foundationPct?: number;
   verticalMastPct?: number;
   lidarPct?: number;
+  generalConstructionPct?: number;
   completionPct: number;
 } {
+  if (
+    dto.projectType === 'general_construction' ||
+    dto.settings.phaseMode === 'general_construction'
+  ) {
+    const gcMetrics = computeGeneralConstructionMetrics({
+      generalConstruction: dto.generalConstructionSummary,
+    });
+    return {
+      generalConstructionPct: gcMetrics.overallProgressPct,
+      completionPct: gcMetrics.overallProgressPct,
+    };
+  }
   if (dto.projectType === 'lidar' || dto.settings.phaseMode === 'lidar') {
     const footings = dto.lidarSummary?.footings ?? [];
     const subsystems = dto.lidarSummary?.subsystems ?? [];
@@ -291,9 +305,12 @@ export function buildPortfolioProjectCard(
 ): PortfolioProjectCardDto {
   const phase = computeDtoPhaseCompletion(dto);
   const discipline: PortfolioDisciplineCategory =
-    dto.projectType === 'lidar' || dto.settings.phaseMode === 'lidar'
-      ? 'lidar'
-      : 'mast';
+    dto.projectType === 'general_construction' ||
+    dto.settings.phaseMode === 'general_construction'
+      ? 'general_construction'
+      : dto.projectType === 'lidar' || dto.settings.phaseMode === 'lidar'
+        ? 'lidar'
+        : 'mast';
   const status: PortfolioProjectStatus =
     phase.completionPct >= 99.9 ? 'completed' : 'in_progress';
 
@@ -310,11 +327,14 @@ export function buildPortfolioProjectCard(
     curatedGalleryCount > 0 ? curatedGalleryCount : fallbackPhotoCount;
 
   const fallbackSummary =
-    discipline === 'lidar'
-      ? '6×4m fenced PV LiDAR meteorological station civil foundation, power array, and instrument commissioning.'
-      : dto.settings.phaseMode === 'foundation'
-        ? `${dto.towerHeightM}m guyed lattice meteorological mast civil foundation works across ${dto.foundations.length} engineered pads.`
-        : `${dto.towerHeightM}m guyed lattice meteorological mast civil foundation works and vertical tower erection.`;
+    discipline === 'general_construction'
+      ? dto.generalConstructionSummary?.scopeSummary ||
+        'Modular civil & building construction project documented from site prep to turnover.'
+      : discipline === 'lidar'
+        ? '6×4m fenced PV LiDAR meteorological station civil foundation, power array, and instrument commissioning.'
+        : dto.settings.phaseMode === 'foundation'
+          ? `${dto.towerHeightM}m guyed lattice meteorological mast civil foundation works across ${dto.foundations.length} engineered pads.`
+          : `${dto.towerHeightM}m guyed lattice meteorological mast civil foundation works and vertical tower erection.`;
 
   const coverUrl = resolveProjectCoverPhoto(dto);
 
@@ -330,6 +350,9 @@ export function buildPortfolioProjectCard(
     phaseMode: dto.settings.phaseMode,
     discipline,
     towerHeightM: dto.towerHeightM,
+    ...(dto.generalConstructionSummary?.scopeSummary
+      ? { scopeSummary: dto.generalConstructionSummary.scopeSummary }
+      : {}),
     featured: Boolean(dto.featured),
     portfolioOrder: orderIndex,
     updatedAt: dto.updatedAt,
@@ -343,6 +366,9 @@ export function buildPortfolioProjectCard(
       ? { verticalMastPct: phase.verticalMastPct }
       : {}),
     ...(phase.lidarPct !== undefined ? { lidarPct: phase.lidarPct } : {}),
+    ...(phase.generalConstructionPct !== undefined
+      ? { generalConstructionPct: phase.generalConstructionPct }
+      : {}),
     ...(coverUrl ? { coverPhotoUrl: coverUrl } : {}),
     summary:
       dto.settings.portfolioSummary?.trim() ||
@@ -366,6 +392,9 @@ export function computePortfolioAggregateStats(
   const inProgressProjects = totalProjects - completedProjects;
   const mastCards = cards.filter((c) => c.discipline === 'mast');
   const lidarStationCount = cards.filter((c) => c.discipline === 'lidar').length;
+  const generalConstructionCount = cards.filter(
+    (c) => c.discipline === 'general_construction'
+  ).length;
   const totalTowerHeightM = mastCards.reduce(
     (sum, c) => sum + (Number.isFinite(c.towerHeightM) ? c.towerHeightM : 0),
     0
@@ -386,6 +415,7 @@ export function computePortfolioAggregateStats(
     inProgressProjects,
     mastProjectCount: mastCards.length,
     lidarStationCount,
+    generalConstructionCount,
     totalTowerHeightM,
     averageCompletionPct,
     totalDailyLogs,

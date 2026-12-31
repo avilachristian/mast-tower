@@ -9,13 +9,14 @@ import type {
   FoundationRecord,
   FoundationResolvedDims,
   FoundationType,
+  GeneralConstructionState,
+  LidarStationState,
   MastProjectState,
   ProjectPresentationInfo,
   ReportDetailsSpec,
   SavedProjectRecord,
   ShowcaseGalleryPhoto,
   VerticalMastState,
-  LidarStationState,
 } from './types';
 
 export const CLIENT_SHOWCASE_DTO_VERSION = 2;
@@ -103,6 +104,8 @@ export function resolveClientShowcaseSettings(
     record.state.projectType === 'safety_officer' ||
     record.state.projectType === 'site_survey';
   const isLidar = record.state.projectType === 'lidar';
+  const isGeneralConstruction =
+    record.state.projectType === 'general_construction';
   const rawOrder = raw?.portfolioOrder;
   const portfolioOrder =
     typeof rawOrder === 'number' && Number.isFinite(rawOrder) && rawOrder >= 0
@@ -208,16 +211,19 @@ export function resolveClientShowcaseSettings(
       ? slugifyProjectSlug(rawSlug, record.id)
       : slugifyProjectSlug(displayName, record.id),
     welcomeNote: raw?.welcomeNote?.trim() || undefined,
-    phaseMode: isLidar
-      ? 'lidar'
-      : raw?.phaseMode === 'foundation' ||
-          raw?.phaseMode === 'vertical_mast' ||
-          raw?.phaseMode === 'both'
-        ? raw.phaseMode
-        : 'both',
+    phaseMode: isGeneralConstruction
+      ? 'general_construction'
+      : isLidar
+        ? 'lidar'
+        : raw?.phaseMode === 'foundation' ||
+            raw?.phaseMode === 'vertical_mast' ||
+            raw?.phaseMode === 'both'
+          ? raw.phaseMode
+          : 'both',
     showPhotos: raw?.showPhotos ?? true,
     showReports: raw?.showReports ?? true,
-    show3DModel: isLidar ? false : raw?.show3DModel ?? true,
+    show3DModel:
+      isLidar || isGeneralConstruction ? false : raw?.show3DModel ?? true,
     ...(portfolioOrder !== undefined ? { portfolioOrder } : {}),
     ...(coverPhotoUrl ? { coverPhotoUrl } : {}),
     ...(portfolioSummary ? { portfolioSummary } : {}),
@@ -632,13 +638,42 @@ export function buildClientShowcaseDto(
     settings,
     foundations: (state.foundations ?? []).map(sanitizeFoundationForClient),
     verticalMastSummary:
-      settings.phaseMode === 'foundation' || settings.phaseMode === 'lidar'
+      settings.phaseMode === 'foundation' ||
+      settings.phaseMode === 'lidar' ||
+      settings.phaseMode === 'general_construction'
         ? undefined
         : sanitizeVerticalMastForClient(state.verticalMast),
     ...(state.projectType === 'lidar'
       ? { lidarSummary: sanitizeLidarForClient(state.lidar) }
       : {}),
+    ...(state.projectType === 'general_construction'
+      ? {
+          generalConstructionSummary: sanitizeGeneralConstructionForClient(
+            state.generalConstruction
+          ),
+        }
+      : {}),
     highlights,
+  };
+}
+
+function sanitizeGeneralConstructionForClient(
+  gc: GeneralConstructionState | undefined
+): GeneralConstructionState | undefined {
+  if (!gc) return undefined;
+  return {
+    template: gc.template,
+    ...(gc.scopeSummary ? { scopeSummary: gc.scopeSummary } : {}),
+    appliedScopePacks: gc.appliedScopePacks ?? [],
+    workPackages: (gc.workPackages ?? []).map((wp) => ({
+      ...wp,
+      notes: '',
+      photos: undefined,
+      inspectionChecklist: undefined,
+      customInspectionItems: undefined,
+      removedInspectionKeys: undefined,
+      inspectionMeta: undefined,
+    })),
   };
 }
 

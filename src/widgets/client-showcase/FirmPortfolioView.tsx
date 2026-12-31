@@ -153,6 +153,9 @@ function ProjectCoverImage({
 }
 
 function formatDisciplineLabel(card: PortfolioProjectCardDto): string {
+  if (card.discipline === 'general_construction') {
+    return card.scopeSummary?.trim() || 'General Construction';
+  }
   if (card.discipline === 'lidar') return 'PV LiDAR Station';
   if (card.phaseMode === 'foundation') return 'Mast Civil Foundations';
   if (card.phaseMode === 'vertical_mast') return 'Vertical Mast Erection';
@@ -160,6 +163,9 @@ function formatDisciplineLabel(card: PortfolioProjectCardDto): string {
 }
 
 function formatPhaseBreakdown(card: PortfolioProjectCardDto): string {
+  if (card.discipline === 'general_construction') {
+    return `Scope Progress ${card.generalConstructionPct ?? card.completionPct}%`;
+  }
   if (card.discipline === 'lidar') {
     return `Station Readiness ${card.lidarPct ?? card.completionPct}%`;
   }
@@ -174,7 +180,13 @@ function formatPhaseBreakdown(card: PortfolioProjectCardDto): string {
 }
 
 function formatDossierCapabilities(card: PortfolioProjectCardDto): string {
-  const caps = [card.discipline === 'lidar' ? '2D Station Plan' : '2D Plans'];
+  const caps = [
+    card.discipline === 'general_construction'
+      ? 'Work Packages'
+      : card.discipline === 'lidar'
+        ? '2D Station Plan'
+        : '2D Plans',
+  ];
   if (card.discipline === 'mast' && card.show3DModel) caps.push('3D Model');
   if (card.showPhotos && card.photoCount > 0) {
     caps.push(
@@ -658,6 +670,7 @@ export function FirmPortfolioView() {
                         { id: 'all', label: 'All Types' },
                         { id: 'mast', label: 'Mast & Foundation' },
                         { id: 'lidar', label: 'PV LiDAR' },
+                        { id: 'general_construction', label: 'General Construction' },
                       ] as const
                     ).map((opt) => (
                       <button

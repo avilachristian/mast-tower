@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Building2,
+  Check,
   CheckCircle2,
   Cloud,
   CloudOff,
@@ -13,6 +14,7 @@ import {
   EyeOff,
   FolderKanban,
   Globe,
+  Hammer,
   Loader2,
   MapPin,
   Plus,
@@ -25,19 +27,30 @@ import {
 } from 'lucide-react';
 import { computeProjectMetrics, formatDateWithWeekday } from '@/entities/project/calculations';
 import {
+  computeGeneralConstructionMetrics,
+  SCOPE_PACK_CATALOG,
+} from '@/entities/project/generalConstruction';
+import {
   computeLidarMetrics,
   type LidarMetrics,
 } from '@/entities/project/lidarCalculations';
+import {
+  getDefaultModulesForConstructionTemplate,
+  PROJECT_MODULE_CATALOG,
+} from '@/entities/project/projectModules';
 import { countSafetyProjectReports } from '@/entities/project/safetyReports';
 import {
   countSiteSurveyProjectMetrics,
   extractInheritedMastReportDetails,
 } from '@/entities/project/siteSurvey';
 import type {
+  ConstructionStarterTemplate,
   LidarLayoutVariant,
+  ProjectModuleKey,
   ProjectSyncStatus,
   ProjectType,
   SavedProjectRecord,
+  ScopePackId,
 } from '@/entities/project/types';
 import { LIDAR_LAYOUT_VARIANTS } from '@/entities/project/lidarBaseline';
 import { resolveReportLogos } from '@/shared/assets/defaultLogos';
@@ -100,6 +113,15 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
   const [newHeightM, setNewHeightM] = useState(String(activeProject.towerHeightM || 120));
   const [newProjectType, setNewProjectType] = useState<ProjectType>('foundation');
   const [newLidarVariant, setNewLidarVariant] = useState<LidarLayoutVariant>('pv_8');
+  const [newGcTemplate, setNewGcTemplate] =
+    useState<ConstructionStarterTemplate>('building');
+  const [newGcScopeSummary, setNewGcScopeSummary] = useState('');
+  const [newGcScopePacks, setNewGcScopePacks] = useState<ScopePackId[]>([
+    'building_core',
+  ]);
+  const [newGcModules, setNewGcModules] = useState<ProjectModuleKey[]>(() =>
+    getDefaultModulesForConstructionTemplate('building')
+  );
   const [newTemplate, setNewTemplate] = useState<'clean' | 'sample'>('clean');
   const [copyLogos, setCopyLogos] = useState(hasCurrentLogos);
   const [visibilityProjectId, setVisibilityProjectId] = useState<string | null>(null);
@@ -145,6 +167,10 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
         const mastMetrics: VerticalMastMetrics = computeVerticalMastMetrics(state);
         const lidarMetrics: LidarMetrics | null =
           projectType === 'lidar' ? computeLidarMetrics(state) : null;
+        const gcMetrics =
+          projectType === 'general_construction'
+            ? computeGeneralConstructionMetrics(state)
+            : null;
         const safetyCounts = countSafetyProjectReports(state);
         const surveyMetrics = countSiteSurveyProjectMetrics(state);
         return {
@@ -157,6 +183,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
           metrics,
           mastMetrics,
           lidarMetrics,
+          gcMetrics,
           safetyCounts,
           surveyMetrics,
         };
@@ -176,12 +203,14 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
     const defaultMastPrefix = `Guyed Mast Tower – Mast `;
     const defaultSurveyPrefix = `Site Survey – Site `;
     const defaultLidarPrefix = `PV LiDAR Station – Site `;
+    const defaultGcPrefix = `General Construction – Project `;
     setNewProjectType(nextType);
     if (nextType === 'site_survey') {
       if (
         !newName.trim() ||
         newName.startsWith(defaultMastPrefix) ||
-        newName.startsWith(defaultLidarPrefix)
+        newName.startsWith(defaultLidarPrefix) ||
+        newName.startsWith(defaultGcPrefix)
       ) {
         setNewName(`${defaultSurveyPrefix}${projects.length + 1}`);
       }
@@ -192,16 +221,53 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
       if (
         !newName.trim() ||
         newName.startsWith(defaultMastPrefix) ||
-        newName.startsWith(defaultSurveyPrefix)
+        newName.startsWith(defaultSurveyPrefix) ||
+        newName.startsWith(defaultGcPrefix)
       ) {
         setNewName(`${defaultLidarPrefix}${projects.length + 1}`);
       }
+    } else if (nextType === 'general_construction') {
+      if (
+        !newName.trim() ||
+        newName.startsWith(defaultMastPrefix) ||
+        newName.startsWith(defaultSurveyPrefix) ||
+        newName.startsWith(defaultLidarPrefix)
+      ) {
+        setNewName(`${defaultGcPrefix}${projects.length + 1}`);
+      }
+      setNewGcTemplate('building');
+      setNewGcScopePacks(['building_core']);
+      setNewGcModules(getDefaultModulesForConstructionTemplate('building'));
     } else if (
       newName.startsWith(defaultSurveyPrefix) ||
-      newName.startsWith(defaultLidarPrefix)
+      newName.startsWith(defaultLidarPrefix) ||
+      newName.startsWith(defaultGcPrefix)
     ) {
       setNewName(`${defaultMastPrefix}${projects.length + 1}`);
     }
+  };
+
+  const handleSelectGcTemplate = (tpl: ConstructionStarterTemplate) => {
+    setNewGcTemplate(tpl);
+    setNewGcScopePacks(tpl === 'building' ? ['building_core'] : []);
+    setNewGcModules(getDefaultModulesForConstructionTemplate(tpl));
+  };
+
+  const toggleGcScopePack = (packId: ScopePackId) => {
+    setNewGcScopePacks((prev) =>
+      prev.includes(packId)
+        ? prev.filter((id) => id !== packId)
+        : [...prev, packId]
+    );
+  };
+
+  const toggleGcModule = (key: ProjectModuleKey) => {
+    setNewGcModules((prev) => {
+      if (prev.includes(key)) {
+        return prev.length > 1 ? prev.filter((m) => m !== key) : prev;
+      }
+      return [...prev, key];
+    });
   };
 
   const handleOpenCreate = () => {
@@ -213,6 +279,10 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
     setNewHeightM(String(activeProject.towerHeightM || 120));
     setNewProjectType('foundation');
     setNewLidarVariant('pv_8');
+    setNewGcTemplate('building');
+    setNewGcScopeSummary('');
+    setNewGcScopePacks(['building_core']);
+    setNewGcModules(getDefaultModulesForConstructionTemplate('building'));
     setNewTemplate('clean');
     setCopyLogos(hasCurrentLogos);
     setCreatingOpen(true);
@@ -225,6 +295,14 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
     createProject({
       projectType: newProjectType,
       ...(newProjectType === 'lidar' ? { lidarLayoutVariant: newLidarVariant } : {}),
+      ...(newProjectType === 'general_construction'
+        ? {
+            generalConstructionTemplate: newGcTemplate,
+            scopeSummary: newGcScopeSummary.trim() || undefined,
+            initialScopePacks: newGcScopePacks,
+            enabledModules: newGcModules,
+          }
+        : {}),
       projectName: newName.trim(),
       location: newLocation.trim() || undefined,
       referenceNo: newReferenceNo.trim() || undefined,
@@ -451,7 +529,31 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
             </div>
 
             {/* Project Type Selector */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <button
+                type="button"
+                onClick={() => handleSelectProjectType('general_construction')}
+                className={`text-left rounded-lg border p-3 transition cursor-pointer ${
+                  newProjectType === 'general_construction'
+                    ? 'border-neutral-950 bg-stone-50 ring-1 ring-neutral-950'
+                    : 'border-slate-200 hover:border-slate-300 bg-white'
+                }`}
+              >
+                <div className="font-bold text-slate-900 flex items-center justify-between gap-1">
+                  <span className="inline-flex items-center gap-1">
+                    <Hammer className="w-3.5 h-3.5 text-neutral-800 shrink-0" />
+                    General Construction
+                  </span>
+                  {newProjectType === 'general_construction' && (
+                    <span className="text-[10px] font-bold text-white bg-neutral-950 px-1.5 py-0.5 rounded shrink-0">
+                      Selected
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Modular Building or Custom workspace: Gantt chart, mix-and-match Scope Packs (Drainage, Road, MEP) &amp; toggleable modules.
+                </p>
+              </button>
               <button
                 type="button"
                 onClick={() => handleSelectProjectType('foundation')}
@@ -510,7 +612,106 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                     <Sun className="w-3.5 h-3.5 text-cyan-600 shrink-0" />
                     PV LiDAR Station
                   </span>
-                  {newProjectType === 'lidar' && (
+                  {newProjectType === 'general_construction' && (
+              <div className="rounded-lg border border-stone-300 bg-[#F7F6F2] p-3.5 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectGcTemplate('building')}
+                    className={`text-left rounded-lg border p-2.5 transition cursor-pointer ${
+                      newGcTemplate === 'building'
+                        ? 'border-neutral-950 bg-white ring-1 ring-neutral-950'
+                        : 'border-stone-300 bg-white/70 hover:bg-white'
+                    }`}
+                  >
+                    <div className="font-bold text-xs text-neutral-950">
+                      Building Construction Starter
+                    </div>
+                    <div className="text-[11px] text-neutral-600 mt-0.5">
+                      Pre-loads Building WBS packages, Gantt schedule, Inventory, Daily Logs, Manpower &amp; QA/QC (Hauling optional).
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectGcTemplate('custom')}
+                    className={`text-left rounded-lg border p-2.5 transition cursor-pointer ${
+                      newGcTemplate === 'custom'
+                        ? 'border-neutral-950 bg-white ring-1 ring-neutral-950'
+                        : 'border-stone-300 bg-white/70 hover:bg-white'
+                    }`}
+                  >
+                    <div className="font-bold text-xs text-neutral-950">
+                      Custom Modular Workspace
+                    </div>
+                    <div className="text-[11px] text-neutral-600 mt-0.5">
+                      Start blank or combine any scope packs (Road, Drainage, Earthworks, Building) and pick exact modules below.
+                    </div>
+                  </button>
+                </div>
+
+                <div>
+                  <div className="text-[10.5px] font-bold uppercase tracking-wider text-neutral-600 mb-1.5">
+                    Mix &amp; Match Scope Packs (Work Packages)
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SCOPE_PACK_CATALOG.map((pack) => {
+                      const active = newGcScopePacks.includes(pack.id);
+                      return (
+                        <button
+                          key={pack.id}
+                          type="button"
+                          onClick={() => toggleGcScopePack(pack.id)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 border rounded-md text-[11px] font-semibold cursor-pointer transition ${
+                            active
+                              ? 'border-neutral-950 bg-neutral-950 text-white'
+                              : 'border-stone-300 bg-white text-neutral-700 hover:border-neutral-950'
+                          }`}
+                        >
+                          <Check className={`w-3 h-3 ${active ? 'opacity-100' : 'opacity-20'}`} />
+                          <span>{pack.tag}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[10.5px] font-bold uppercase tracking-wider text-neutral-600 mb-1.5">
+                    Enabled Workspace Modules ({newGcModules.length} selected — editable anytime)
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
+                    {PROJECT_MODULE_CATALOG.map((mod) => {
+                      const active = newGcModules.includes(mod.key);
+                      return (
+                        <button
+                          key={mod.key}
+                          type="button"
+                          onClick={() => toggleGcModule(mod.key)}
+                          className={`inline-flex items-center gap-1.5 px-2 py-1.5 border rounded text-left text-[11px] cursor-pointer transition ${
+                            active
+                              ? 'border-neutral-950 bg-white font-semibold text-neutral-950'
+                              : 'border-stone-300 bg-stone-100 text-neutral-500 hover:bg-white'
+                          }`}
+                        >
+                          <span
+                            className={`w-3.5 h-3.5 shrink-0 border flex items-center justify-center ${
+                              active
+                                ? 'bg-neutral-950 border-neutral-950 text-white'
+                                : 'bg-white border-stone-400 text-transparent'
+                            }`}
+                          >
+                            <Check className="w-2.5 h-2.5" />
+                          </span>
+                          <span className="truncate">{mod.shortLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {newProjectType === 'lidar' && (
                     <span className="text-[10px] font-bold text-cyan-700 bg-cyan-100 px-1.5 py-0.5 rounded shrink-0">
                       Selected
                     </span>
@@ -571,6 +772,105 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                 </p>
               </button>
             </div>
+
+            {newProjectType === 'general_construction' && (
+              <div className="rounded-lg border border-stone-300 bg-[#F7F6F2] p-3.5 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectGcTemplate('building')}
+                    className={`text-left rounded-lg border p-2.5 transition cursor-pointer ${
+                      newGcTemplate === 'building'
+                        ? 'border-neutral-950 bg-white ring-1 ring-neutral-950'
+                        : 'border-stone-300 bg-white/70 hover:bg-white'
+                    }`}
+                  >
+                    <div className="font-bold text-xs text-neutral-950">
+                      Building Construction Starter
+                    </div>
+                    <div className="text-[11px] text-neutral-600 mt-0.5">
+                      Pre-loads Building WBS packages, Gantt schedule, Inventory, Daily Logs, Manpower &amp; QA/QC (Hauling optional).
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectGcTemplate('custom')}
+                    className={`text-left rounded-lg border p-2.5 transition cursor-pointer ${
+                      newGcTemplate === 'custom'
+                        ? 'border-neutral-950 bg-white ring-1 ring-neutral-950'
+                        : 'border-stone-300 bg-white/70 hover:bg-white'
+                    }`}
+                  >
+                    <div className="font-bold text-xs text-neutral-950">
+                      Custom Modular Workspace
+                    </div>
+                    <div className="text-[11px] text-neutral-600 mt-0.5">
+                      Start blank or combine any scope packs (Road, Drainage, Earthworks, Building) and pick exact modules below.
+                    </div>
+                  </button>
+                </div>
+
+                <div>
+                  <div className="text-[10.5px] font-bold uppercase tracking-wider text-neutral-600 mb-1.5">
+                    Mix &amp; Match Scope Packs (Work Packages)
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SCOPE_PACK_CATALOG.map((pack) => {
+                      const active = newGcScopePacks.includes(pack.id);
+                      return (
+                        <button
+                          key={pack.id}
+                          type="button"
+                          onClick={() => toggleGcScopePack(pack.id)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 border rounded-md text-[11px] font-semibold cursor-pointer transition ${
+                            active
+                              ? 'border-neutral-950 bg-neutral-950 text-white'
+                              : 'border-stone-300 bg-white text-neutral-700 hover:border-neutral-950'
+                          }`}
+                        >
+                          <Check className={`w-3 h-3 ${active ? 'opacity-100' : 'opacity-20'}`} />
+                          <span>{pack.tag}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-[10.5px] font-bold uppercase tracking-wider text-neutral-600 mb-1.5">
+                    Enabled Workspace Modules ({newGcModules.length} selected — editable anytime)
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-1.5">
+                    {PROJECT_MODULE_CATALOG.map((mod) => {
+                      const active = newGcModules.includes(mod.key);
+                      return (
+                        <button
+                          key={mod.key}
+                          type="button"
+                          onClick={() => toggleGcModule(mod.key)}
+                          className={`inline-flex items-center gap-1.5 px-2 py-1.5 border rounded text-left text-[11px] cursor-pointer transition ${
+                            active
+                              ? 'border-neutral-950 bg-white font-semibold text-neutral-950'
+                              : 'border-stone-300 bg-stone-100 text-neutral-500 hover:bg-white'
+                          }`}
+                        >
+                          <span
+                            className={`w-3.5 h-3.5 shrink-0 border flex items-center justify-center ${
+                              active
+                                ? 'bg-neutral-950 border-neutral-950 text-white'
+                                : 'bg-white border-stone-400 text-transparent'
+                            }`}
+                          >
+                            <Check className="w-2.5 h-2.5" />
+                          </span>
+                          <span className="truncate">{mod.shortLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {newProjectType === 'lidar' && (
               <div className="rounded-lg border border-cyan-200 bg-cyan-50/50 p-3 space-y-2">
@@ -685,7 +985,21 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                 />
               </label>
 
-              {newProjectType !== 'safety_officer' &&
+              {newProjectType === 'general_construction' ? (
+                <label className="block">
+                  <span className="block font-semibold text-slate-700 mb-1">
+                    Project Scope Summary
+                  </span>
+                  <input
+                    type="text"
+                    value={newGcScopeSummary}
+                    onChange={(e) => setNewGcScopeSummary(e.target.value)}
+                    placeholder="e.g. 2-Storey Office + Perimeter Drainage"
+                    className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-slate-900 focus:border-sky-500 focus:outline-none"
+                  />
+                </label>
+              ) : (
+                newProjectType !== 'safety_officer' &&
                 newProjectType !== 'site_survey' &&
                 newProjectType !== 'lidar' && (
                   <label className="block">
@@ -701,7 +1015,8 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                       className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-slate-900 focus:border-sky-500 focus:outline-none"
                     />
                   </label>
-                )}
+                )
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
@@ -727,11 +1042,13 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                     ? 'Starts with a clean Site Survey Report ready to log site situation, hazards, photos, and recommendations.'
                     : newProjectType === 'safety_officer'
                       ? 'Starts with empty HIRAC, SHES, Toolbox Meeting, and Incident / WAIR registers ready to log.'
-                      : newProjectType === 'lidar'
-                        ? `All ${newLidarVariant === 'pv_8' ? '9' : '13'} concrete footings (${newLidarVariant === 'pv_8' ? '8 PV' : '12 PV'} + 1 LiDAR plinth) & 6 systems start at 0%.`
-                        : newProjectType === 'vertical_mast'
-                          ? 'All 41 sections and 16 guy layers start pending (0%) with empty logs and clean checklists.'
-                          : 'All 13 foundations start pending (0%) with empty daily logs and clean checklists.'}
+                      : newProjectType === 'general_construction'
+                        ? 'Starts selected Work Packages at 0% with empty logs, checklists, and schedules.'
+                        : newProjectType === 'lidar'
+                          ? `All ${newLidarVariant === 'pv_8' ? '9' : '13'} concrete footings (${newLidarVariant === 'pv_8' ? '8 PV' : '12 PV'} + 1 LiDAR plinth) & 6 systems start at 0%.`
+                          : newProjectType === 'vertical_mast'
+                            ? 'All 41 sections and 16 guy layers start pending (0%) with empty logs and clean checklists.'
+                            : 'All 13 foundations start pending (0%) with empty daily logs and clean checklists.'}
                 </p>
               </button>
 
@@ -832,6 +1149,7 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
               metrics,
               mastMetrics,
               lidarMetrics,
+              gcMetrics,
               safetyCounts,
               surveyMetrics,
             }) => {
@@ -839,13 +1157,16 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
               const isSafety = projectType === 'safety_officer';
               const isSiteSurvey = projectType === 'site_survey';
               const isLidar = projectType === 'lidar';
+              const isGeneralConstruction = projectType === 'general_construction';
               const isStandalone = isSafety || isSiteSurvey;
               const cardProgressPct =
-                isLidar && lidarMetrics
-                  ? lidarMetrics.overallProgressPct
-                  : projectType === 'vertical_mast'
-                    ? mastMetrics.overallProgressPct
-                    : metrics.overallProgressPct;
+                isGeneralConstruction && gcMetrics
+                  ? gcMetrics.overallProgressPct
+                  : isLidar && lidarMetrics
+                    ? lidarMetrics.overallProgressPct
+                    : projectType === 'vertical_mast'
+                      ? mastMetrics.overallProgressPct
+                      : metrics.overallProgressPct;
 
               return (
                 <div
@@ -870,29 +1191,40 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                                 ? 'text-indigo-800 bg-indigo-50 border-indigo-200'
                                 : isSafety
                                   ? 'text-emerald-800 bg-emerald-50 border-emerald-200'
-                                  : isLidar
-                                    ? 'text-cyan-800 bg-cyan-50 border-cyan-200'
-                                    : projectType === 'vertical_mast'
-                                      ? 'text-teal-700 bg-teal-50 border-teal-200'
-                                      : 'text-amber-700 bg-amber-50 border-amber-200'
+                                  : isGeneralConstruction
+                                    ? 'text-neutral-900 bg-stone-100 border-stone-300'
+                                    : isLidar
+                                      ? 'text-cyan-800 bg-cyan-50 border-cyan-200'
+                                      : projectType === 'vertical_mast'
+                                        ? 'text-teal-700 bg-teal-50 border-teal-200'
+                                        : 'text-amber-700 bg-amber-50 border-amber-200'
                             }`}
                           >
                             {isSiteSurvey && <Compass className="w-2.5 h-2.5" />}
                             {isSafety && <ShieldCheck className="w-2.5 h-2.5" />}
+                            {isGeneralConstruction && <Hammer className="w-2.5 h-2.5" />}
                             {isLidar && <Sun className="w-2.5 h-2.5" />}
                             {isSiteSurvey
                               ? 'Site Survey Report'
                               : isSafety
                                 ? 'Safety Officer / OSH'
-                                : isLidar
-                                  ? 'PV LiDAR Station'
-                                  : projectType === 'vertical_mast'
-                                    ? 'Vertical Mast Phase'
-                                    : 'Foundation Phase'}
+                                : isGeneralConstruction
+                                  ? record.state.generalConstruction?.template === 'building'
+                                    ? 'Building Construction'
+                                    : 'Custom Construction'
+                                  : isLidar
+                                    ? 'PV LiDAR Station'
+                                    : projectType === 'vertical_mast'
+                                      ? 'Vertical Mast Phase'
+                                      : 'Foundation Phase'}
                           </span>
                           {!isStandalone && (
                             <span className="inline-block text-[10px] font-semibold text-sky-700 bg-sky-50 border border-sky-200 px-1.5 py-0.2 rounded">
-                              {isLidar && lidarMetrics ? lidarMetrics.layoutLabel : `${record.state.towerHeightM}m Tower`}
+                              {isGeneralConstruction
+                                ? `${record.state.generalConstruction?.appliedScopePacks.join(' · ') || 'Modular Scope'}`
+                                : isLidar && lidarMetrics
+                                  ? lidarMetrics.layoutLabel
+                                  : `${record.state.towerHeightM}m Tower`}
                             </span>
                           )}
                           {displayRef && (
@@ -1058,7 +1390,28 @@ export function ProjectLauncherView({ onClose }: { onClose: () => void }) {
                             style={{ width: `${cardProgressPct}%` }}
                           />
                         </div>
-                        {isLidar && lidarMetrics ? (
+                        {isGeneralConstruction && gcMetrics ? (
+                          <div className="grid grid-cols-3 gap-1.5 pt-1 text-center text-[10px] tabular-nums">
+                            <div className="rounded-md bg-slate-50 border border-slate-200 py-1 px-1.5">
+                              <div className="font-bold text-slate-900">
+                                {gcMetrics.completedPackages}/{gcMetrics.totalPackages}
+                              </div>
+                              <div className="text-slate-500">Packages</div>
+                            </div>
+                            <div className="rounded-md bg-slate-50 border border-slate-200 py-1 px-1.5">
+                              <div className="font-bold text-slate-900">
+                                {gcMetrics.scheduledPackages}
+                              </div>
+                              <div className="text-slate-500">Scheduled</div>
+                            </div>
+                            <div className="rounded-md bg-slate-50 border border-slate-200 py-1 px-1.5">
+                              <div className="font-bold text-slate-900">
+                                {record.state.dailyLogs.length}
+                              </div>
+                              <div className="text-slate-500">Daily Logs</div>
+                            </div>
+                          </div>
+                        ) : isLidar && lidarMetrics ? (
                           <div className="grid grid-cols-3 gap-1.5 pt-1 text-center text-[10px] tabular-nums">
                             <div className="rounded-md bg-slate-50 border border-slate-200 py-1 px-1.5">
                               <div className="font-bold text-slate-900">

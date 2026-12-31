@@ -250,6 +250,8 @@ function buildScopedPatchForSync(
   maybeAttach('foundations', allowProgress);
   maybeAttach('verticalMast', allowProgress);
   maybeAttach('lidar', allowProgress);
+  maybeAttach('generalConstruction', allowProgress);
+  maybeAttach('enabledModules', allowProgress);
   maybeAttach('weeklyReports', perms.has('project_status'));
   maybeAttach('weeklyReportStartDay', perms.has('project_status'));
   maybeAttach('dailyLogs', perms.has('daily_logs'));

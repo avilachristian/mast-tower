@@ -1,3 +1,4 @@
+import { createDefaultGeneralConstructionDailyMaterials } from './generalConstruction';
 import {
   BAGS_PER_CUBIC_METER,
   DEFAULT_KG_PER_BAG,
@@ -820,6 +821,9 @@ export function computeDailyLogMaterialRemaining(
 export function createDefaultDailyLogMaterials(
   projectType: ProjectType = 'foundation'
 ): DailyLogMaterialItem[] {
+  if (projectType === 'general_construction') {
+    return createDefaultGeneralConstructionDailyMaterials();
+  }
   if (projectType === 'vertical_mast') {
     return [
       { id: 'part-tower-section', name: 'Modular Tower Section (3.0m)', unit: 'sec', onSiteQty: 0, deliveredQty: 0, usedTodayQty: 0, remainingQty: 0, remarks: '' },
