@@ -646,6 +646,8 @@ export interface DailyLogDocumentationItem {
   date?: string;
   /** Optional site/foundation location tag (shared with Weekly Report documentation). */
   location?: string;
+  /** Optional Google Drive file ID when imported from Drive and cached to R2. */
+  sourceDriveFileId?: string;
   photoDataUrl?: string;
   photoName?: string;
   description: string;
@@ -990,6 +992,8 @@ export interface WeeklyReportDocumentationItem {
   sharedPhotoId?: string;
   /** Controls visibility/sharing: 'shared' (Daily + Weekly), 'weekly_only' (Weekly Reports only), or 'daily_only'. */
   shareScope?: DocumentationPhotoScope;
+  /** Optional Google Drive file ID when imported from Drive and cached to R2. */
+  sourceDriveFileId?: string;
   photoDataUrl?: string;
   photoName?: string;
   date?: string; // YYYY-MM-DD

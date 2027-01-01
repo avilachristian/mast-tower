@@ -1669,7 +1669,9 @@ export function DailyLogsView({
       <ProjectPhotoPickerModal
         open={photoPickerOpen}
         project={project}
-        title="Link Existing Photo to Daily Log"
+        title={`Link Photo to Daily Log (${date})`}
+        contextKind="daily_log"
+        targetDate={date}
         onClose={() => setPhotoPickerOpen(false)}
         onSelect={(picked) => {
           const newDoc: DailyLogDocumentationItem = {
@@ -1678,6 +1680,7 @@ export function DailyLogsView({
             shareScope: 'shared',
             date: picked.date || date,
             location: picked.location,
+            sourceDriveFileId: picked.sourceDriveFileId,
             photoDataUrl: picked.photoDataUrl,
             photoName: picked.photoName,
             description: picked.description || '',
@@ -1685,6 +1688,17 @@ export function DailyLogsView({
           };
           setDocumentationItems((prev) => {
             const nonEmpty = prev.filter((d) => hasDocumentationContent(d));
+            const existingIdx = nonEmpty.findIndex(
+              (d) =>
+                (newDoc.sharedPhotoId &&
+                  d.sharedPhotoId === newDoc.sharedPhotoId) ||
+                (d.photoDataUrl && d.photoDataUrl === newDoc.photoDataUrl)
+            );
+            if (existingIdx >= 0) {
+              return nonEmpty.map((d, i) =>
+                i === existingIdx ? { ...d, ...newDoc, id: d.id } : d
+              );
+            }
             return [...nonEmpty, newDoc];
           });
         }}

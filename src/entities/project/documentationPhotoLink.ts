@@ -1,7 +1,10 @@
+import { normalizeIsoDate, parseDateFromFilename } from './photoTakenDate';
 import type {
   DailyActivityLogEntry,
   DailyLogDocumentationItem,
   DocumentationPhotoScope,
+  MastProjectState,
+  ProjectFileItem,
   WeeklyProgressReportEntry,
   WeeklyReportDocumentationItem,
 } from './types';
@@ -202,6 +205,7 @@ export function collectSharedWeeklyPhotosForDailyDate(
         shareScope: 'shared',
         date: targetDate,
         location: wDoc.location?.trim() || undefined,
+        sourceDriveFileId: wDoc.sourceDriveFileId,
         photoDataUrl: wDoc.photoDataUrl,
         photoName: wDoc.photoName,
         description:
@@ -264,6 +268,7 @@ export function collectSharedDailyPhotosForWeeklyRange(
         id: legacyId,
         sharedPhotoId: sharedId,
         shareScope: 'shared',
+        sourceDriveFileId: dDoc.sourceDriveFileId,
         photoDataUrl: dDoc.photoDataUrl,
         photoName: dDoc.photoName,
         date: docDate,
@@ -373,6 +378,9 @@ export function syncDailyLogPhotosToWeeklyReports(
               id: idx >= 0 ? rpt.documentationItems[idx].id : legacyWeeklyId,
               sharedPhotoId: sharedId,
               shareScope: 'weekly_only',
+              sourceDriveFileId:
+                rawDoc.sourceDriveFileId ||
+                (idx >= 0 ? rpt.documentationItems[idx].sourceDriveFileId : undefined),
               photoDataUrl: rawDoc.photoDataUrl,
               photoName: rawDoc.photoName,
               date: docDate,
@@ -424,6 +432,8 @@ export function syncDailyLogPhotosToWeeklyReports(
             id: existing?.id || legacyWeeklyId,
             sharedPhotoId: sharedId,
             shareScope: 'shared',
+            sourceDriveFileId:
+              normalizedDoc.sourceDriveFileId || existing?.sourceDriveFileId,
             photoDataUrl: normalizedDoc.photoDataUrl,
             photoName: normalizedDoc.photoName,
             date: docDate,
@@ -557,6 +567,9 @@ export function syncWeeklyReportPhotosToDailyLogs(
               location:
                 rawDoc.location?.trim() ||
                 (idx >= 0 ? items[idx].location : undefined),
+              sourceDriveFileId:
+                rawDoc.sourceDriveFileId ||
+                (idx >= 0 ? items[idx].sourceDriveFileId : undefined),
               photoDataUrl: rawDoc.photoDataUrl,
               photoName: rawDoc.photoName,
               description:
@@ -607,6 +620,8 @@ export function syncWeeklyReportPhotosToDailyLogs(
             shareScope: 'shared',
             date: docDate,
             location: normalizedDoc.location?.trim() || existing?.location,
+            sourceDriveFileId:
+              normalizedDoc.sourceDriveFileId || existing?.sourceDriveFileId,
             photoDataUrl: normalizedDoc.photoDataUrl,
             photoName: normalizedDoc.photoName,
             description:
@@ -638,4 +653,54 @@ export function syncWeeklyReportPhotosToDailyLogs(
     weeklyReports: nextWeeklyReports,
     dailyLogs: logs,
   };
+}
+
+/** Returns true when a ProjectFileItem represents a Google Drive image file. */
+export function isDriveProjectImageFile(
+  file: Pick<ProjectFileItem, 'driveFileId' | 'mimeType' | 'category' | 'name'>
+): boolean {
+  if (!file.driveFileId) return false;
+  const mime = (file.mimeType ?? '').toLowerCase();
+  if (mime.startsWith('image/')) return true;
+  if (file.category === 'site_images' && (!mime || mime === 'application/octet-stream')) {
+    return true;
+  }
+  return /\.(png|jpe?g|webp|gif|bmp|heic)$/i.test(file.name);
+}
+
+/** Resolves the best-effort YYYY-MM-DD date for a Google Drive image file. */
+export function resolveDriveFilePhotoDate(
+  file: Pick<ProjectFileItem, 'takenAt' | 'uploadedAt' | 'name'>
+): string {
+  return (
+    normalizeIsoDate(file.takenAt) ||
+    parseDateFromFilename(file.name) ||
+    normalizeIsoDate(file.uploadedAt) ||
+    ''
+  );
+}
+
+/** Checks if a Google Drive image has already been uploaded to R2 in this project. */
+export function findCachedR2UrlForDriveFile(
+  project: Pick<MastProjectState, 'dailyLogs' | 'weeklyReports'>,
+  driveFileId: string
+): string | undefined {
+  if (!driveFileId) return undefined;
+  const isR2 = (url?: string) =>
+    Boolean(url && (url.startsWith('/api/images/') || url.startsWith('https://') || url.startsWith('http://')));
+  for (const log of project.dailyLogs ?? []) {
+    for (const doc of log.documentationItems ?? []) {
+      if (doc.sourceDriveFileId === driveFileId && isR2(doc.photoDataUrl)) {
+        return doc.photoDataUrl;
+      }
+    }
+  }
+  for (const rpt of project.weeklyReports ?? []) {
+    for (const doc of rpt.documentationItems ?? []) {
+      if (doc.sourceDriveFileId === driveFileId && isR2(doc.photoDataUrl)) {
+        return doc.photoDataUrl;
+      }
+    }
+  }
+  return undefined;
 }

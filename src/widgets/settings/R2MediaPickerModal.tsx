@@ -3,6 +3,8 @@ import {
   Check,
   Cloud,
   Image as ImageIcon,
+  LayoutGrid,
+  List as ListIcon,
   Loader2,
   RefreshCw,
   Search,
@@ -13,6 +15,8 @@ import type { R2MediaObjectItem } from '@/entities/project/types';
 import { apiClient } from '@/shared/api/client';
 import { dataUrlToBlob, readAndResizeImageFile } from '@/shared/lib/imageUpload';
 import { useFeedbackStore } from '@/shared/state/feedbackStore';
+import { useProjectStore } from '@/shared/state/projectStore';
+import { collectAllProjectPhotos } from '@/shared/storage/photoGalleryUtils';
 
 const CATEGORY_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'all', label: 'All Categories' },
@@ -87,10 +91,13 @@ export function R2MediaPickerModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [viewMode, setViewMode] = useState<'card' | 'list'>('card');
   const [selectedUrls, setSelectedUrls] = useState<string[]>([]);
   const [customItemsByUrl, setCustomItemsByUrl] = useState<
     Record<string, R2MediaObjectItem>
   >({});
+
+  const projects = useProjectStore((s) => s.projects);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -146,21 +153,44 @@ export function R2MediaPickerModal({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [open, onClose]);
 
+  const metadataByUrl = useMemo(() => {
+    const map = new Map<
+      string,
+      { description?: string; remarks?: string; date?: string; sourceLabel?: string }
+    >();
+    for (const rec of projects) {
+      for (const p of collectAllProjectPhotos(rec.state)) {
+        if (!p.photoDataUrl || map.has(p.photoDataUrl)) continue;
+        map.set(p.photoDataUrl, {
+          description: p.description,
+          remarks: p.remarks,
+          date: p.date,
+          sourceLabel: p.sourceLabel,
+        });
+      }
+    }
+    return map;
+  }, [projects]);
+
   const filteredItems = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return items;
     return items.filter((item) => {
+      const meta = metadataByUrl.get(item.url);
       const haystack = [
         item.originalName || '',
         item.projectName || '',
         item.category || '',
         item.objectKey || '',
+        meta?.description || '',
+        meta?.remarks || '',
+        meta?.date || '',
       ]
         .join(' ')
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [items, search]);
+  }, [items, search, metadataByUrl]);
 
   const itemByUrl = useMemo(() => {
     const map: Record<string, R2MediaObjectItem> = { ...customItemsByUrl };
@@ -284,7 +314,7 @@ export function R2MediaPickerModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-5xl max-h-[88vh] flex flex-col bg-[#F5F4F0] text-stone-900 border border-stone-300 shadow-2xl overflow-hidden"
+        className="w-full max-w-[96vw] xl:max-w-7xl h-[92vh] flex flex-col bg-[#F5F4F0] text-stone-900 border border-stone-300 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -370,6 +400,38 @@ export function R2MediaPickerModal({
           </div>
 
           <div className="flex items-center gap-2">
+            <div
+              className="inline-flex border border-stone-300 bg-white"
+              role="group"
+              aria-label="R2 media view mode"
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode('card')}
+                aria-label="Card view"
+                title="Card view"
+                className={`p-1.5 transition-colors cursor-pointer ${
+                  viewMode === 'card'
+                    ? 'bg-stone-950 text-white'
+                    : 'text-stone-600 hover:bg-stone-100'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                aria-label="List view"
+                title="List view"
+                className={`p-1.5 border-l border-stone-300 transition-colors cursor-pointer ${
+                  viewMode === 'list'
+                    ? 'bg-stone-950 text-white'
+                    : 'text-stone-600 hover:bg-stone-100'
+                }`}
+              >
+                <ListIcon className="w-3.5 h-3.5" />
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => void fetchMedia()}
@@ -464,11 +526,17 @@ export function R2MediaPickerModal({
                 </button>
               </div>
             </div>
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
+          ) : viewMode === 'card' ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-3.5">
               {filteredItems.map((item) => {
                 const selectedIndex = selectedUrls.indexOf(item.url);
                 const isSelected = selectedIndex !== -1;
+                const meta = metadataByUrl.get(item.url);
+                const displayTitle =
+                  meta?.description ||
+                  item.originalName ||
+                  item.objectKey.split('/').pop() ||
+                  'Cloud Image';
                 return (
                   <button
                     key={item.objectKey}
@@ -480,16 +548,16 @@ export function R2MediaPickerModal({
                         onClose();
                       }
                     }}
-                    className={`group text-left bg-white border transition-all overflow-hidden focus:outline-none ${
+                    className={`group text-left bg-white border transition-all overflow-hidden focus:outline-none flex flex-col ${
                       isSelected
                         ? 'border-stone-950 ring-2 ring-stone-950'
                         : 'border-stone-300 hover:border-stone-600'
                     }`}
                   >
-                    <div className="relative aspect-[16/10] bg-stone-200 overflow-hidden">
+                    <div className="relative aspect-[16/10] bg-stone-200 overflow-hidden w-full">
                       <img
                         src={item.url}
-                        alt={item.originalName || item.objectKey}
+                        alt={displayTitle}
                         loading="lazy"
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
@@ -510,22 +578,121 @@ export function R2MediaPickerModal({
                         ) : null}
                       </div>
                     </div>
-                    <div className="p-2.5 space-y-1">
-                      <p className="text-xs font-semibold text-stone-900 truncate">
-                        {item.originalName ||
-                          item.objectKey.split('/').pop() ||
-                          'Cloud Image'}
+                    <div className="p-2.5 space-y-1 flex-1 flex flex-col justify-between">
+                      <div className="space-y-0.5">
+                        <p className="text-xs font-semibold text-stone-900 line-clamp-2 leading-snug">
+                          {displayTitle}
+                        </p>
+                        {meta?.remarks && (
+                          <p className="text-[11px] text-stone-500 line-clamp-1">
+                            {meta.remarks}
+                          </p>
+                        )}
+                        {item.originalName &&
+                          meta?.description &&
+                          meta.description !== item.originalName && (
+                            <p className="text-[10px] font-mono text-stone-400 truncate">
+                              {item.originalName}
+                            </p>
+                          )}
+                      </div>
+                      <div>
+                        <p className="text-[11px] text-stone-500 truncate tabular-nums">
+                          {CATEGORY_LABELS[item.category] || item.category}
+                          {item.projectName ? ` · ${item.projectName}` : ''}
+                        </p>
+                        <p className="text-[10px] text-stone-400 tabular-nums">
+                          {formatFileSize(item.sizeBytes)}
+                          {meta?.date
+                            ? ` · ${meta.date}`
+                            : item.createdAt
+                              ? ` · ${formatShortDate(item.createdAt)}`
+                              : ''}
+                        </p>
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {filteredItems.map((item) => {
+                const selectedIndex = selectedUrls.indexOf(item.url);
+                const isSelected = selectedIndex !== -1;
+                const meta = metadataByUrl.get(item.url);
+                const displayTitle =
+                  meta?.description ||
+                  item.originalName ||
+                  item.objectKey.split('/').pop() ||
+                  'Cloud Image';
+                return (
+                  <button
+                    key={item.objectKey}
+                    type="button"
+                    onClick={() => toggleSelect(item)}
+                    onDoubleClick={() => {
+                      if (mode === 'single') {
+                        onSelect([item]);
+                        onClose();
+                      }
+                    }}
+                    className={`w-full text-left bg-white border p-2.5 flex items-center gap-3.5 transition-all focus:outline-none ${
+                      isSelected
+                        ? 'border-stone-950 ring-2 ring-stone-950'
+                        : 'border-stone-300 hover:border-stone-600'
+                    }`}
+                  >
+                    <div className="w-24 h-16 sm:w-28 sm:h-20 bg-stone-200 overflow-hidden shrink-0 border border-stone-200">
+                      <img
+                        src={item.url}
+                        alt={displayTitle}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="text-xs sm:text-sm font-semibold text-stone-950 break-words">
+                        {displayTitle}
                       </p>
-                      <p className="text-[11px] text-stone-500 truncate tabular-nums">
-                        {CATEGORY_LABELS[item.category] || item.category}
-                        {item.projectName ? ` · ${item.projectName}` : ''}
-                      </p>
-                      <p className="text-[10px] text-stone-400 tabular-nums">
-                        {formatFileSize(item.sizeBytes)}
-                        {item.createdAt
-                          ? ` · ${formatShortDate(item.createdAt)}`
-                          : ''}
-                      </p>
+                      {meta?.remarks && (
+                        <p className="text-xs text-stone-600 break-words">
+                          {meta.remarks}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-stone-500 tabular-nums">
+                        <span className="font-semibold text-stone-700">
+                          {CATEGORY_LABELS[item.category] || item.category}
+                        </span>
+                        {item.projectName && <span>{item.projectName}</span>}
+                        {meta?.sourceLabel && <span>{meta.sourceLabel}</span>}
+                        <span>{formatFileSize(item.sizeBytes)}</span>
+                        <span>
+                          {meta?.date ||
+                            (item.createdAt ? formatShortDate(item.createdAt) : '')}
+                        </span>
+                        {item.originalName && (
+                          <span className="font-mono text-stone-400">
+                            {item.originalName}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div
+                      className={`w-7 h-7 flex items-center justify-center border text-xs font-bold shrink-0 ${
+                        isSelected
+                          ? 'bg-stone-950 border-stone-950 text-white'
+                          : 'bg-white border-stone-300 text-stone-400'
+                      }`}
+                    >
+                      {isSelected ? (
+                        mode === 'multiple' ? (
+                          selectedIndex + 1
+                        ) : (
+                          <Check className="w-4 h-4" />
+                        )
+                      ) : null}
                     </div>
                   </button>
                 );

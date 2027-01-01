@@ -3,6 +3,7 @@ import type {
   MastProjectState,
 } from '@/entities/project/types';
 import {
+  ensureSharedPhotoId,
   resolveDailyDocDate,
   resolveDailyDocumentationScope,
   resolveWeeklyDocumentationScope,
@@ -24,6 +25,7 @@ export interface GalleryPhotoItem {
   linkedSources?: PhotoSourceKind[];
   shareScope?: DocumentationPhotoScope;
   sharedPhotoId?: string;
+  sourceDriveFileId?: string;
   location?: string;
   sourceLabel: string;
   photoDataUrl: string;
@@ -105,13 +107,15 @@ export function collectAllProjectPhotos(project: MastProjectState): GalleryPhoto
       const isStaged = isPhotoStagedOffline(doc.photoDataUrl);
       const bytes = estimatePhotoSizeBytes(doc.photoDataUrl);
       const docDate = resolveDailyDocDate(doc, log.date);
+      const effectiveSharedId = ensureSharedPhotoId(doc, 'sdoc');
 
       const item: GalleryPhotoItem = {
         id: doc.id || `daily-log-${log.id}-doc-${i}`,
         source: 'daily_log',
         linkedSources: ['daily_log'],
         shareScope: scope,
-        sharedPhotoId: doc.sharedPhotoId,
+        sharedPhotoId: effectiveSharedId,
+        sourceDriveFileId: doc.sourceDriveFileId,
         location: doc.location || undefined,
         sourceLabel: `Day ${log.dayNumber} (${docDate})`,
         photoDataUrl: doc.photoDataUrl,
@@ -120,7 +124,7 @@ export function collectAllProjectPhotos(project: MastProjectState): GalleryPhoto
         remarks: doc.remarks,
         date: docDate,
         dayNumber: log.dayNumber,
-        foundationId: doc.location || undefined,
+        foundationId: doc.location || log.foundationsWorked[0] || undefined,
         logId: log.id,
         isCloudUploaded: isCloud,
         isStagedOffline: isStaged,
@@ -128,9 +132,7 @@ export function collectAllProjectPhotos(project: MastProjectState): GalleryPhoto
         sizeFormatted: formatBytes(bytes),
       };
       photos.push(item);
-      if (doc.sharedPhotoId) {
-        dailyBySharedId.set(doc.sharedPhotoId, item);
-      }
+      dailyBySharedId.set(effectiveSharedId, item);
       dailyByUrlAndDate.set(`${doc.photoDataUrl}::${docDate}`, item);
     }
   }
@@ -361,7 +363,9 @@ export function collectAllProjectPhotos(project: MastProjectState): GalleryPhoto
       if (scope === 'daily_only') continue;
 
       const docDate = doc.date || report.weekEndDate;
+      const effectiveSharedId = ensureSharedPhotoId(doc, 'sdoc');
       const linkedDaily =
+        dailyBySharedId.get(effectiveSharedId) ??
         (doc.sharedPhotoId ? dailyBySharedId.get(doc.sharedPhotoId) : undefined) ??
         dailyByUrlAndDate.get(`${doc.photoDataUrl}::${docDate}`);
 
@@ -390,7 +394,8 @@ export function collectAllProjectPhotos(project: MastProjectState): GalleryPhoto
         source: 'weekly_report',
         linkedSources: ['weekly_report'],
         shareScope: scope,
-        sharedPhotoId: doc.sharedPhotoId,
+        sharedPhotoId: effectiveSharedId,
+        sourceDriveFileId: doc.sourceDriveFileId,
         location: doc.location || undefined,
         sourceLabel: `Week ${report.weekNumber} (${report.weekStartDate} – ${report.weekEndDate})`,
         photoDataUrl: doc.photoDataUrl,

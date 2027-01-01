@@ -8,6 +8,8 @@ import {
   Download,
   HardDrive,
   Info,
+  LayoutGrid,
+  List as ListIcon,
   Maximize2,
   Search,
   X,
@@ -36,6 +38,7 @@ export function PhotoGalleryModal({
   const [statusFilter, setStatusFilter] = useState<'all' | 'staged' | 'cloud'>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | PhotoSourceKind>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [viewMode, setViewMode] = useState<'card' | 'list'>('card');
   const [lightboxPhotoId, setLightboxPhotoId] = useState<string | null>(null);
 
   // Collect all photos from project
@@ -136,7 +139,7 @@ export function PhotoGalleryModal({
       aria-label="Documentation Photo Gallery"
       className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-xs"
     >
-      <div className="relative w-full max-w-6xl h-[92vh] bg-white rounded-xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+      <div className="relative w-full max-w-[96vw] xl:max-w-7xl h-[92vh] bg-white rounded-xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
         {/* Top Header */}
         <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3">
@@ -310,6 +313,38 @@ export function PhotoGalleryModal({
                 </button>
               )}
             </div>
+            <div
+              className="inline-flex rounded-md border border-slate-200 bg-white p-0.5 shrink-0"
+              role="group"
+              aria-label="Gallery view mode"
+            >
+              <button
+                type="button"
+                onClick={() => setViewMode('card')}
+                aria-label="Card view"
+                title="Card view"
+                className={`p-1 rounded cursor-pointer transition ${
+                  viewMode === 'card'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                aria-label="List view"
+                title="List view"
+                className={`p-1 rounded cursor-pointer transition ${
+                  viewMode === 'list'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                <ListIcon className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -325,8 +360,8 @@ export function PhotoGalleryModal({
                   : 'Try selecting "All" status or clearing the search query.'}
               </p>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+          ) : viewMode === 'card' ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
               {filteredPhotos.map((photo) => {
                 return (
                   <div
@@ -390,11 +425,11 @@ export function PhotoGalleryModal({
                     {/* Card Body */}
                     <div className="p-3 flex-1 flex flex-col justify-between">
                       <div>
-                        <p className="text-xs font-semibold text-slate-900 line-clamp-1 group-hover:text-sky-700">
+                        <p className="text-xs font-semibold text-slate-900 line-clamp-2 leading-snug group-hover:text-sky-700">
                           {photo.description}
                         </p>
                         {photo.remarks && (
-                          <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">
+                          <p className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">
                             {photo.remarks}
                           </p>
                         )}
@@ -402,12 +437,74 @@ export function PhotoGalleryModal({
 
                       <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-400">
                         <span>{photo.date || 'Undated'}</span>
-                        <span className="font-mono">{photo.photoName || 'attachment.jpg'}</span>
+                        <span className="font-mono truncate max-w-[140px]">
+                          {photo.photoName || 'attachment.jpg'}
+                        </span>
                       </div>
                     </div>
                   </div>
                 );
               })}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {filteredPhotos.map((photo) => (
+                <div
+                  key={photo.id}
+                  onClick={() => setLightboxPhotoId(photo.id)}
+                  className="group bg-white rounded-lg border border-slate-200 hover:border-sky-300 shadow-2xs p-2.5 flex items-center gap-3.5 cursor-pointer transition"
+                >
+                  <div className="w-24 h-16 sm:w-28 sm:h-20 rounded-md bg-slate-900 overflow-hidden shrink-0">
+                    <img
+                      src={photo.photoDataUrl}
+                      alt={photo.description}
+                      loading="lazy"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <p className="text-xs sm:text-sm font-semibold text-slate-900 group-hover:text-sky-700 break-words">
+                      {photo.description}
+                    </p>
+                    {photo.remarks && (
+                      <p className="text-xs text-slate-600 break-words">
+                        {photo.remarks}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                      <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold">
+                        {photo.sourceLabel}
+                      </span>
+                      {photo.isStagedOffline ? (
+                        <span className="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-semibold">
+                          Staged ({photo.sizeFormatted})
+                        </span>
+                      ) : (
+                        <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-800 border border-sky-200 font-semibold">
+                          Cloud R2
+                        </span>
+                      )}
+                      {photo.linkedSources &&
+                        photo.linkedSources.includes('daily_log') &&
+                        photo.linkedSources.includes('weekly_report') && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">
+                            Daily + Weekly
+                          </span>
+                        )}
+                      {photo.date && (
+                        <span className="text-slate-500 tabular-nums">
+                          {photo.date}
+                        </span>
+                      )}
+                      {photo.photoName && (
+                        <span className="font-mono text-slate-400">
+                          {photo.photoName}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
         </div>

@@ -2574,13 +2574,19 @@ export function WeeklyProgressReportView({
       <ProjectPhotoPickerModal
         open={photoPickerOpen}
         project={project}
-        title="Link Existing Photo to Weekly Report"
+        title={`Link Photo to Week #${draft.weekNumber} (${draft.weekStartDate} – ${draft.weekEndDate})`}
+        contextKind="weekly_report"
+        targetDate={draft.weekEndDate || draft.weekStartDate}
+        weekStartDate={draft.weekStartDate}
+        weekEndDate={draft.weekEndDate}
+        extendToSunday={Boolean(draft.extendToSunday)}
         onClose={() => setPhotoPickerOpen(false)}
         onSelect={(picked) => {
           const newDoc: WeeklyReportDocumentationItem = {
             id: `wdoc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             sharedPhotoId: picked.sharedPhotoId,
             shareScope: 'shared',
+            sourceDriveFileId: picked.sourceDriveFileId,
             photoDataUrl: picked.photoDataUrl,
             photoName: picked.photoName,
             date: picked.date || draft.weekEndDate || draft.weekStartDate,
@@ -2588,6 +2594,20 @@ export function WeeklyProgressReportView({
             description: picked.description || '',
             remarks: picked.remarks || '',
           };
+          const existingIdx = draft.documentationItems.findIndex(
+            (d) =>
+              (newDoc.sharedPhotoId &&
+                d.sharedPhotoId === newDoc.sharedPhotoId) ||
+              (d.photoDataUrl && d.photoDataUrl === newDoc.photoDataUrl)
+          );
+          if (existingIdx >= 0) {
+            patchDraft({
+              documentationItems: draft.documentationItems.map((d, i) =>
+                i === existingIdx ? { ...d, ...newDoc, id: d.id } : d
+              ),
+            });
+            return;
+          }
           patchDraft({
             documentationItems: [...draft.documentationItems, newDoc],
           });

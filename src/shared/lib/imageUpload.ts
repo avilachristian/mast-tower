@@ -1,4 +1,5 @@
 import { apiClient } from '@/shared/api/client';
+import { resolveProjectFileStreamUrl } from '@/entities/project/projectFiles';
 import {
   collectInlineImageRefs,
   replaceInlineImageUrlsInState,
@@ -351,4 +352,145 @@ export async function uploadInlineImagesInProjectState<
   }
 
   return { nextState: cloned, uploadedCount };
+}
+
+export interface ImportedDriveImageResult {
+  url: string;
+  name: string;
+  uploadedToR2: boolean;
+  reusedR2: boolean;
+}
+
+/**
+ * Downloads a Google Drive image via the authenticated stream endpoint, resizes it for fast report
+ * rendering, and uploads it directly to Cloudflare R2 (falling back to local offline staging when offline).
+ * If `existingR2Url` is already present, returns it immediately without duplicating R2 storage.
+ */
+export async function importDriveImageToR2(params: {
+  driveFileId: string;
+  fileName: string;
+  mimeType?: string;
+  projectId: string;
+  category?: 'daily_log' | 'weekly_report' | 'inspection';
+  authRole?: string | null;
+  existingR2Url?: string;
+  maxDimension?: number;
+  quality?: number;
+}): Promise<ImportedDriveImageResult> {
+  const {
+    driveFileId,
+    fileName,
+    mimeType = 'image/jpeg',
+    projectId,
+    category = 'daily_log',
+    authRole,
+    existingR2Url,
+    maxDimension = 1280,
+    quality = 0.84,
+  } = params;
+
+  if (existingR2Url) {
+    return {
+      url: existingR2Url,
+      name: fileName,
+      uploadedToR2: true,
+      reusedR2: true,
+    };
+  }
+
+  const streamUrl = resolveProjectFileStreamUrl(
+    { driveFileId },
+    authRole,
+    projectId
+  );
+  if (!streamUrl) {
+    throw new Error('Missing Google Drive file ID.');
+  }
+
+  const response = await fetch(streamUrl, { credentials: 'include' });
+  if (!response.ok) {
+    throw new Error(
+      `Failed to fetch Google Drive photo (HTTP ${response.status}).`
+    );
+  }
+
+  const rawBlob = await response.blob();
+  const file = new File([rawBlob], fileName, {
+    type: mimeType || rawBlob.type || 'image/jpeg',
+  });
+
+  const dataUrl = await readAndResizeImageFile(file, maxDimension, quality);
+  const resizedBlob = await dataUrlToBlob(dataUrl);
+  const safeBaseName = fileName.replace(/\.[^.]+$/, '') || 'drive-photo';
+  const uploadName = `${safeBaseName}.jpg`;
+
+  const quotaStore = useStorageQuotaStore.getState();
+  const auth = useAuthStore.getState();
+  const isOnline =
+    typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+  const canUploadDirect =
+    isOnline &&
+    auth.status === 'authenticated' &&
+    (auth.user?.role === 'super_admin' || auth.user?.role === 'staff');
+
+  if (quotaStore.status?.level === 'blocked') {
+    throw new Error(
+      quotaStore.status.message ||
+        'Cloudflare R2 storage is nearly full (< 100 MB left).'
+    );
+  }
+
+  if (quotaStore.status) {
+    const projects = useProjectStore.getState().projects;
+    let stagedBytesTotal = projects.reduce(
+      (sum, p) => sum + estimateInlineImagesUsage(p.state).estimatedBytes,
+      0
+    );
+    for (const provider of additionalStagedBytesProviders) {
+      stagedBytesTotal += provider();
+    }
+    const check = canAcceptUpload(
+      quotaStore.status.usedBytes + stagedBytesTotal,
+      resizedBlob.size,
+      quotaStore.status.objectCount
+    );
+    if (!check.allowed) {
+      throw new Error(check.reason);
+    }
+  }
+
+  if (canUploadDirect) {
+    try {
+      const uploaded =
+        auth.user?.role === 'staff'
+          ? await apiClient.uploadScopedImageToR2({
+              blob: resizedBlob,
+              filename: uploadName,
+              projectId,
+              category,
+            })
+          : await apiClient.uploadImageToR2({
+              blob: resizedBlob,
+              filename: uploadName,
+              projectId,
+              category,
+            });
+      quotaStore.applyStatus(uploaded.storage, true);
+      return {
+        url: uploaded.url,
+        name: uploadName,
+        uploadedToR2: true,
+        reusedR2: false,
+      };
+    } catch {
+      // Fall back to local staged dataUrl if transient network failure occurs
+    }
+  }
+
+  return {
+    url: dataUrl,
+    name: uploadName,
+    uploadedToR2: false,
+    reusedR2: false,
+  };
 }

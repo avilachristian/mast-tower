@@ -3,6 +3,9 @@ import { createCleanBaselineProject } from '@/entities/project/mast2Baseline';
 import {
   collectSharedDailyPhotosForWeeklyRange,
   collectSharedWeeklyPhotosForDailyDate,
+  findCachedR2UrlForDriveFile,
+  isDriveProjectImageFile,
+  resolveDriveFilePhotoDate,
   syncDailyLogPhotosToWeeklyReports,
   syncWeeklyReportPhotosToDailyLogs,
 } from '@/entities/project/documentationPhotoLink';
@@ -21,7 +24,10 @@ import {
 import { useProjectStore } from '@/shared/state/projectStore';
 import { apiClient } from '@/shared/api/client';
 import { evaluateR2Quota } from '@/shared/storage/r2Quota';
-import { uploadInlineImagesInProjectState } from '@/shared/lib/imageUpload';
+import {
+  importDriveImageToR2,
+  uploadInlineImagesInProjectState,
+} from '@/shared/lib/imageUpload';
 import { extractMediaKeysFromProjectState } from '../worker/r2Service';
 import { applyScopedStatePatch } from '../worker/scopedProjectState';
 
@@ -635,5 +641,85 @@ describe('Bidirectional Daily Log <-> Weekly Report Photo Linking & Visibility',
     expect(movedDateRes.dailyLogs[1].documentationItems![0].date).toBe(
       '2026-12-23'
     );
+  });
+
+  it('detects Google Drive image dates, reuses cached R2 URLs, and preserves full input details on gallery items', async () => {
+    expect(
+      isDriveProjectImageFile({
+        driveFileId: 'drive-img-12345',
+        mimeType: 'image/jpeg',
+        category: 'site_images',
+        name: 'IMG_20261218_143000.jpg',
+      })
+    ).toBe(true);
+    expect(
+      isDriveProjectImageFile({
+        driveFileId: 'drive-pdf-12345',
+        mimeType: 'application/pdf',
+        category: 'plans',
+        name: 'structural.pdf',
+      })
+    ).toBe(false);
+
+    expect(
+      resolveDriveFilePhotoDate({
+        takenAt: undefined,
+        uploadedAt: '2026-12-20',
+        name: 'IMG_20261218_143000.jpg',
+      })
+    ).toBe('2026-12-18');
+
+    const project = createCleanBaselineProject();
+    project.dailyLogs = [
+      {
+        id: 'dl-1',
+        date: '2026-12-18',
+        dayNumber: 4,
+        weather: 'Sunny',
+        activitiesSummary: 'Excavation',
+        foundationsWorked: ['PF-0'],
+        workers: [],
+        totalWorkers: 0,
+        totalManHours: 0,
+        cementUsedBags: 0,
+        sandUsedBags: 0,
+        gravelUsedBags: 0,
+        issuesOrDelays: '',
+        documentationItems: [
+          {
+            id: 'doc-drv-1',
+            sourceDriveFileId: 'drive-img-12345',
+            photoDataUrl: '/api/images/projects/p1/daily_log/cached.jpg',
+            photoName: 'IMG_20261218_143000.jpg',
+            description: 'PF-0 excavation from Drive',
+            remarks: 'Depth checked',
+            location: 'PF-0',
+          },
+        ],
+      },
+    ];
+
+    const cachedUrl = findCachedR2UrlForDriveFile(project, 'drive-img-12345');
+    expect(cachedUrl).toBe('/api/images/projects/p1/daily_log/cached.jpg');
+
+    const reusedResult = await importDriveImageToR2({
+      driveFileId: 'drive-img-12345',
+      fileName: 'IMG_20261218_143000.jpg',
+      projectId: 'p1',
+      existingR2Url: cachedUrl,
+    });
+    expect(reusedResult).toEqual({
+      url: '/api/images/projects/p1/daily_log/cached.jpg',
+      name: 'IMG_20261218_143000.jpg',
+      uploadedToR2: true,
+      reusedR2: true,
+    });
+
+    const gallery = collectAllProjectPhotos(project);
+    expect(gallery).toHaveLength(1);
+    expect(gallery[0].sharedPhotoId).toBe('sdoc-doc-drv-1');
+    expect(gallery[0].location).toBe('PF-0');
+    expect(gallery[0].remarks).toBe('Depth checked');
+    expect(gallery[0].date).toBe('2026-12-18');
   });
 });
