@@ -634,8 +634,18 @@ export interface DailyLogMaterialItem {
   remarks?: string;
 }
 
+export type DocumentationPhotoScope = 'shared' | 'daily_only' | 'weekly_only';
+
 export interface DailyLogDocumentationItem {
   id: string;
+  /** Shared identity linking this Daily Log photo with matching Weekly Report photo(s) to reuse one R2 image reference. */
+  sharedPhotoId?: string;
+  /** Controls visibility/sharing: 'shared' (Daily + Weekly), 'daily_only' (Daily Logs only), or 'weekly_only'. */
+  shareScope?: DocumentationPhotoScope;
+  /** Optional explicit logged date (YYYY-MM-DD); defaults to the parent daily log's date. */
+  date?: string;
+  /** Optional site/foundation location tag (shared with Weekly Report documentation). */
+  location?: string;
   photoDataUrl?: string;
   photoName?: string;
   description: string;
@@ -976,6 +986,10 @@ export interface WeeklyReportDelayItem {
 
 export interface WeeklyReportDocumentationItem {
   id: string;
+  /** Shared identity linking this Weekly Report photo with matching Daily Log photo(s) to reuse one R2 image reference. */
+  sharedPhotoId?: string;
+  /** Controls visibility/sharing: 'shared' (Daily + Weekly), 'weekly_only' (Weekly Reports only), or 'daily_only'. */
+  shareScope?: DocumentationPhotoScope;
   photoDataUrl?: string;
   photoName?: string;
   date?: string; // YYYY-MM-DD

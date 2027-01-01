@@ -3,6 +3,7 @@ import {
   buildOverallProjectStatusReportData,
   formatDateWithWeekday,
 } from '@/entities/project/calculations';
+import { resolveWeeklyDocumentationScope } from '@/entities/project/documentationPhotoLink';
 import type {
   MastProjectState,
   WeeklyProgressReportEntry,
@@ -145,7 +146,9 @@ export function WeeklyProgressReportSheet({
   const validDocs = useMemo(
     () =>
       (report.documentationItems ?? []).filter(
-        (d) => Boolean(d.photoDataUrl) || d.description.trim().length > 0
+        (d) =>
+          resolveWeeklyDocumentationScope(d) !== 'daily_only' &&
+          (Boolean(d.photoDataUrl) || d.description.trim().length > 0)
       ),
     [report.documentationItems]
   );

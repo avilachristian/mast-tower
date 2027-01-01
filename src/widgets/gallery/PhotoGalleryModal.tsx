@@ -67,7 +67,13 @@ export function PhotoGalleryModal({
     return allPhotos.filter((p) => {
       if (statusFilter === 'staged' && !p.isStagedOffline) return false;
       if (statusFilter === 'cloud' && !p.isCloudUploaded) return false;
-      if (sourceFilter !== 'all' && p.source !== sourceFilter) return false;
+      if (
+        sourceFilter !== 'all' &&
+        p.source !== sourceFilter &&
+        !(p.linkedSources ?? []).includes(sourceFilter)
+      ) {
+        return false;
+      }
 
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
@@ -336,8 +342,8 @@ export function PhotoGalleryModal({
                         loading="lazy"
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
                       />
-                      {/* Storage Status Badge */}
-                      <div className="absolute top-2 left-2 flex items-center gap-1">
+                      {/* Storage Status & Sharing Badges */}
+                      <div className="absolute top-2 left-2 flex flex-wrap items-center gap-1">
                         {photo.isStagedOffline ? (
                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/90 text-white backdrop-blur-xs shadow-xs">
                             <HardDrive className="w-2.5 h-2.5" />
@@ -347,6 +353,23 @@ export function PhotoGalleryModal({
                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-600/90 text-white backdrop-blur-xs shadow-xs">
                             <Cloud className="w-2.5 h-2.5" />
                             <span>Cloud R2</span>
+                          </span>
+                        )}
+                        {photo.linkedSources &&
+                          photo.linkedSources.includes('daily_log') &&
+                          photo.linkedSources.includes('weekly_report') && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-600/90 text-white backdrop-blur-xs shadow-xs">
+                              Daily + Weekly
+                            </span>
+                          )}
+                        {photo.shareScope === 'daily_only' && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-800/85 text-white backdrop-blur-xs shadow-xs">
+                            Daily Only
+                          </span>
+                        )}
+                        {photo.shareScope === 'weekly_only' && (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-indigo-700/85 text-white backdrop-blur-xs shadow-xs">
+                            Weekly Only
                           </span>
                         )}
                       </div>

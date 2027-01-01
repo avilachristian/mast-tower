@@ -1,4 +1,10 @@
 import { formatDateWithWeekday, todayLocalIso } from '../../shared/lib/dateUtils';
+import {
+  collectSharedDailyPhotosForWeeklyRange,
+  ensureSharedPhotoId,
+  resolveDailyDocDate,
+  resolveDailyDocumentationScope,
+} from './documentationPhotoLink';
 import { FOUNDATION_SPECS, resolveFoundationSpec } from './foundationSpecs';
 import type {
   DailyActivityLogEntry,
@@ -494,6 +500,7 @@ export function createEmptyWeeklyDocumentation(
 ): WeeklyReportDocumentationItem {
   return {
     id: `wdoc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    shareScope: 'shared',
     date,
     location: '',
     description: '',
@@ -1301,7 +1308,7 @@ export function createDefaultWeeklyReportDraft(
     | 'lastUpdated'
     | 'weeklyReportStartDay'
     | 'materialsTracking'
-  >,
+  > & { dailyLogs?: MastProjectState['dailyLogs'] },
   referenceDateIso?: string
 ): Omit<WeeklyProgressReportEntry, 'id' | 'createdAt' | 'updatedAt'> {
   const weekNumber = getNextWeeklyReportNumber(project.weeklyReports);
@@ -1367,7 +1374,12 @@ export function createDefaultWeeklyReportDraft(
     showLogHaulingOnPrint: carriedLogHauling?.showLogHaulingOnPrint ?? true,
     showIndividualFoundationStatusOnPrint:
       carriedMaterials?.showIndividualFoundationStatusOnPrint ?? true,
-    documentationItems: [],
+    documentationItems: collectSharedDailyPhotosForWeeklyRange(
+      project.dailyLogs,
+      weekStartDate,
+      weekEndDate,
+      extendToSunday
+    ),
   };
 }
 
@@ -1496,13 +1508,16 @@ export function collectWeeklyEntriesFromDailyLogs(
     }
 
     for (const doc of log.documentationItems ?? []) {
+      if (resolveDailyDocumentationScope(doc) !== 'shared') continue;
       if (!doc.photoDataUrl && !doc.description.trim()) continue;
       documentationItems.push({
         id: `wdoc-imp-${log.id}-${doc.id}`,
+        sharedPhotoId: ensureSharedPhotoId(doc, 'sdoc'),
+        shareScope: 'shared',
         photoDataUrl: doc.photoDataUrl,
         photoName: doc.photoName,
-        date: log.date,
-        location: log.foundationsWorked.join(', '),
+        date: resolveDailyDocDate(doc, log.date),
+        location: doc.location?.trim() || log.foundationsWorked.join(', '),
         description: doc.description.trim() || `Site documentation — Day #${log.dayNumber}`,
         remarks: doc.remarks?.trim() || '',
       });

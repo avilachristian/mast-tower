@@ -274,13 +274,41 @@ export async function uploadInlineImagesInProjectState<
   const cloned = JSON.parse(JSON.stringify(state)) as T;
   const refs = collectInlineImageRefs(cloned);
   const cache = uploadedUrlMap ?? new Map<string, string>();
+  const sharedIdCache = new Map<string, string>();
+
+  // Reuse any already-uploaded R2 URL associated with a sharedPhotoId so Daily & Weekly never create duplicate R2 objects
+  for (const log of cloned.dailyLogs ?? []) {
+    for (const doc of log.documentationItems ?? []) {
+      if (
+        doc.sharedPhotoId &&
+        doc.photoDataUrl &&
+        !doc.photoDataUrl.startsWith('data:image/')
+      ) {
+        sharedIdCache.set(doc.sharedPhotoId, doc.photoDataUrl);
+      }
+    }
+  }
+  for (const report of cloned.weeklyReports ?? []) {
+    for (const doc of report.documentationItems ?? []) {
+      if (
+        doc.sharedPhotoId &&
+        doc.photoDataUrl &&
+        !doc.photoDataUrl.startsWith('data:image/')
+      ) {
+        sharedIdCache.set(doc.sharedPhotoId, doc.photoDataUrl);
+      }
+    }
+  }
+
   let uploadedCount = 0;
 
   for (const ref of refs) {
     const value = ref.getValue();
     if (!value || !value.startsWith('data:image/')) continue;
 
-    let uploadedUrl = cache.get(value);
+    let uploadedUrl =
+      (ref.sharedPhotoId ? sharedIdCache.get(ref.sharedPhotoId) : undefined) ??
+      cache.get(value);
     if (!uploadedUrl) {
       const blob = await dataUrlToBlob(value);
       const uploaded = options?.useSafetyEndpoint
@@ -312,7 +340,12 @@ export async function uploadInlineImagesInProjectState<
       useStorageQuotaStore.getState().applyStatus(uploaded.storage, true);
       uploadedUrl = uploaded.url;
       cache.set(value, uploadedUrl);
+      if (ref.sharedPhotoId) {
+        sharedIdCache.set(ref.sharedPhotoId, uploadedUrl);
+      }
       uploadedCount += 1;
+    } else if (ref.sharedPhotoId && !sharedIdCache.has(ref.sharedPhotoId)) {
+      sharedIdCache.set(ref.sharedPhotoId, uploadedUrl);
     }
     ref.setValue(uploadedUrl);
   }

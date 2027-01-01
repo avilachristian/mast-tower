@@ -9,6 +9,7 @@ import {
   getDailyLogSafetyRows,
   getDailyLogVisitorRows,
 } from '@/entities/project/calculations';
+import { resolveDailyDocumentationScope } from '@/entities/project/documentationPhotoLink';
 import type { DailyActivityLogEntry, MastProjectState } from '@/entities/project/types';
 import { buildVerticalMastOverviewData } from '@/entities/project/verticalMastCalculations';
 import type { MastSelectionTarget } from '@/shared/state/uiStore';
@@ -57,7 +58,10 @@ export function DailyLogPrintSheet({
   const visitorRows = useMemo(() => getDailyLogVisitorRows(log), [log]);
   const safetyRows = useMemo(() => getDailyLogSafetyRows(log), [log]);
   const documentationRows = useMemo(
-    () => log.documentationItems ?? [],
+    () =>
+      (log.documentationItems ?? []).filter(
+        (doc) => resolveDailyDocumentationScope(doc) !== 'weekly_only'
+      ),
     [log.documentationItems]
   );
   const workedIds = useMemo(

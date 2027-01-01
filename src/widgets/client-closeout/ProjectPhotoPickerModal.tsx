@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Camera, Check, Search, X } from 'lucide-react';
 import type { MastProjectState } from '@/entities/project/types';
-import { collectAllProjectPhotos } from '@/shared/storage/photoGalleryUtils';
+import { collectAllProjectPhotos, type PhotoSourceKind } from '@/shared/storage/photoGalleryUtils';
 
 export function ProjectPhotoPickerModal({
   open,
@@ -18,6 +18,11 @@ export function ProjectPhotoPickerModal({
     photoDataUrl: string;
     photoName?: string;
     description?: string;
+    remarks?: string;
+    date?: string;
+    location?: string;
+    sharedPhotoId?: string;
+    source?: PhotoSourceKind;
   }) => void;
   onClose: () => void;
 }) {
@@ -103,6 +108,11 @@ export function ProjectPhotoPickerModal({
                       photoDataUrl: item.photoDataUrl,
                       photoName: item.photoName,
                       description: item.description,
+                      remarks: item.remarks,
+                      date: item.date,
+                      location: item.location || item.foundationId,
+                      sharedPhotoId: item.sharedPhotoId,
+                      source: item.source,
                     });
                     onClose();
                   }}

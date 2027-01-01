@@ -1,4 +1,5 @@
 import { createDefaultGeneralConstructionDailyMaterials } from './generalConstruction';
+import { resolveDailyDocumentationScope } from './documentationPhotoLink';
 import {
   BAGS_PER_CUBIC_METER,
   DEFAULT_KG_PER_BAG,
@@ -1312,7 +1313,9 @@ export function formatDailyLogPlainText(
   }
 
   const docs = (log.documentationItems ?? []).filter(
-    (d) => d.photoDataUrl || d.description.trim() || Boolean(d.remarks?.trim())
+    (d) =>
+      resolveDailyDocumentationScope(d) !== 'weekly_only' &&
+      (d.photoDataUrl || d.description.trim() || Boolean(d.remarks?.trim()))
   );
   if (docs.length > 0) {
     lines.push('', 'DOCUMENTATION:');

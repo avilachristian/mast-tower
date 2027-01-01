@@ -1,3 +1,7 @@
+import {
+  syncDailyLogPhotosToWeeklyReports,
+  syncWeeklyReportPhotosToDailyLogs,
+} from '../src/entities/project/documentationPhotoLink';
 import { resolveManpowerRoster } from '../src/entities/project/manpowerPayroll';
 import { resolveProjectMaterialsTracking } from '../src/entities/project/materialsTracking';
 import type {
@@ -445,14 +449,26 @@ export function applyScopedStatePatch(
     next.generalConstruction = rawPatch.generalConstruction as GeneralConstructionState;
   }
   if ('weeklyReports' in rawPatch) {
-    next.weeklyReports = rawPatch.weeklyReports as MastProjectState['weeklyReports'];
+    const synced = syncWeeklyReportPhotosToDailyLogs(
+      (rawPatch.weeklyReports as MastProjectState['weeklyReports']) ?? [],
+      next.dailyLogs ?? []
+    );
+    next.weeklyReports = synced.weeklyReports;
+    next.dailyLogs = synced.dailyLogs;
   }
   if ('weeklyReportStartDay' in rawPatch) {
     next.weeklyReportStartDay =
       rawPatch.weeklyReportStartDay as MastProjectState['weeklyReportStartDay'];
   }
   if ('dailyLogs' in rawPatch && Array.isArray(rawPatch.dailyLogs)) {
-    next.dailyLogs = rawPatch.dailyLogs as MastProjectState['dailyLogs'];
+    const synced = syncDailyLogPhotosToWeeklyReports(
+      rawPatch.dailyLogs as MastProjectState['dailyLogs'],
+      next.weeklyReports
+    );
+    next.dailyLogs = synced.dailyLogs;
+    if (next.weeklyReports !== undefined || synced.weeklyReports.length > 0) {
+      next.weeklyReports = synced.weeklyReports;
+    }
   }
   if ('haulingLogs' in rawPatch && Array.isArray(rawPatch.haulingLogs)) {
     next.haulingLogs = rawPatch.haulingLogs as MastProjectState['haulingLogs'];

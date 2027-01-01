@@ -1,5 +1,6 @@
 import { FOUNDATION_SPECS, resolveFoundationSpec } from './mast2Baseline';
 import { getDailyLogActivityRows } from './calculations';
+import { resolveDailyDocumentationScope } from './documentationPhotoLink';
 import type {
   ClientRepresentativeSignoff,
   DailyActivityLogEntry,
@@ -262,8 +263,10 @@ export function resolveDailySiteReportModel(
     }
   );
 
-  const allPhotos = (log.documentationItems ?? []).filter((d) =>
-    Boolean(d.photoDataUrl)
+  const allPhotos = (log.documentationItems ?? []).filter(
+    (d) =>
+      resolveDailyDocumentationScope(d) !== 'weekly_only' &&
+      Boolean(d.photoDataUrl)
   );
   const selectedPhotos =
     dsr?.selectedPhotoIds && dsr.selectedPhotoIds.length > 0

@@ -16,6 +16,13 @@ import {
   Wrench,
 } from 'lucide-react';
 import {
+  collectSharedWeeklyPhotosForDailyDate,
+  ensureSharedPhotoId,
+  hasDocumentationContent,
+  resolveDailyDocDate,
+  resolveDailyDocumentationScope,
+} from '@/entities/project/documentationPhotoLink';
+import {
   getDailyLogActivityRows,
   getDailyLogDelayRows,
   getDailyLogEquipmentRows,
@@ -23,6 +30,7 @@ import {
   getWeekdayName,
   sortDailyLogsNewestFirst,
 } from '@/entities/project/calculations';
+import { ProjectPhotoPickerModal } from '@/widgets/client-closeout/ProjectPhotoPickerModal';
 import { getLidarLocationOptions } from '@/entities/project/lidarCalculations';
 import { DEFAULT_SAFETY_OFFICER_NAME } from '@/entities/project/materialConstants';
 import { todayLocalIso } from '@/shared/lib/dateUtils';
@@ -123,9 +131,11 @@ function createEmptyVisitor(): DailyLogVisitorItem {
   };
 }
 
-function createEmptyDocumentation(): DailyLogDocumentationItem {
+function createEmptyDocumentation(defaultDate?: string): DailyLogDocumentationItem {
   return {
     id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    shareScope: 'shared',
+    date: defaultDate,
     description: '',
     remarks: '',
   };
@@ -143,6 +153,7 @@ export function DailyLogsView({
   const addDailyLog = useProjectStore((s) => s.addDailyLog);
   const updateDailyLog = useProjectStore((s) => s.updateDailyLog);
   const showAlert = useFeedbackStore((s) => s.showAlert);
+  const requestConfirm = useFeedbackStore((s) => s.requestConfirm);
 
   const project = projectProp ?? storeProject;
   const isVerticalMast = project.projectType === 'vertical_mast';
@@ -204,9 +215,17 @@ export function DailyLogsView({
   const [visitorItems, setVisitorItems] = useState<DailyLogVisitorItem[]>([
     createEmptyVisitor(),
   ]);
-  const [documentationItems, setDocumentationItems] = useState<DailyLogDocumentationItem[]>([
-    createEmptyDocumentation(),
-  ]);
+  const [documentationItems, setDocumentationItems] = useState<DailyLogDocumentationItem[]>(() => {
+    const initialWeekly = collectSharedWeeklyPhotosForDailyDate(
+      project.weeklyReports,
+      todayLocalIso()
+    );
+    return initialWeekly.length > 0
+      ? initialWeekly
+      : [createEmptyDocumentation(todayLocalIso())];
+  });
+  const [removedSharedPhotoIds, setRemovedSharedPhotoIds] = useState<string[]>([]);
+  const [photoPickerOpen, setPhotoPickerOpen] = useState(false);
   const [activitiesSummary, setActivitiesSummary] = useState('');
   const [activitiesSummaryEdited, setActivitiesSummaryEdited] = useState(false);
   const [dsrData, setDsrData] = useState<DailySiteReportData>({});
@@ -316,7 +335,16 @@ export function DailyLogsView({
     setEquipmentItems([createEmptyEquipment()]);
     setDelayItems([createEmptyDelay()]);
     setVisitorItems([createEmptyVisitor()]);
-    setDocumentationItems([createEmptyDocumentation()]);
+    const initialWeekly = collectSharedWeeklyPhotosForDailyDate(
+      project.weeklyReports,
+      todayIso
+    );
+    setDocumentationItems(
+      initialWeekly.length > 0
+        ? initialWeekly
+        : [createEmptyDocumentation(todayIso)]
+    );
+    setRemovedSharedPhotoIds([]);
     setActivitiesSummary('');
     setDsrData({});
   };
@@ -362,9 +390,14 @@ export function DailyLogsView({
     const resolvedDocs = log.documentationItems ?? [];
     setDocumentationItems(
       resolvedDocs.length > 0
-        ? resolvedDocs.map((doc) => ({ ...doc }))
-        : [createEmptyDocumentation()]
+        ? resolvedDocs.map((doc) => ({
+            ...doc,
+            shareScope: resolveDailyDocumentationScope(doc),
+            date: resolveDailyDocDate(doc, log.date),
+          }))
+        : [createEmptyDocumentation(log.date)]
     );
+    setRemovedSharedPhotoIds([]);
     setActivitiesSummary(log.activitiesSummary);
     setActivitiesSummaryEdited(false);
     setDsrData(log.dsrData ? structuredClone(log.dsrData) : {});
@@ -496,10 +529,37 @@ export function DailyLogsView({
   };
 
   const addDocumentationRow = () => {
-    setDocumentationItems((prev) => [...prev, createEmptyDocumentation()]);
+    setDocumentationItems((prev) => [...prev, createEmptyDocumentation(date)]);
   };
 
-  const removeDocumentationRow = (idx: number) => {
+  const removeDocumentationRow = async (idx: number) => {
+    const targetDoc = documentationItems[idx];
+    if (!targetDoc) return;
+
+    const scope = resolveDailyDocumentationScope(targetDoc);
+    const sharedId = targetDoc.sharedPhotoId;
+    const isLinkedInWeekly =
+      Boolean(sharedId) &&
+      scope === 'shared' &&
+      hasDocumentationContent(targetDoc) &&
+      (project.weeklyReports ?? []).some((r) =>
+        (r.documentationItems ?? []).some((w) => w.sharedPhotoId === sharedId)
+      );
+
+    if (isLinkedInWeekly && sharedId) {
+      const ok = await requestConfirm({
+        tone: 'danger',
+        title: 'Delete Shared Photo?',
+        message:
+          'This photo is linked with a Weekly Progress Report. Deleting it will remove it from both Daily Logs and Weekly Reports. To keep it in the Weekly Report only, switch its visibility to "Weekly Only" instead.',
+        confirmLabel: 'Delete from Both',
+      });
+      if (!ok) return;
+      setRemovedSharedPhotoIds((prev) =>
+        prev.includes(sharedId) ? prev : [...prev, sharedId]
+      );
+    }
+
     setDocumentationItems((prev) => prev.filter((_, i) => i !== idx));
   };
 
@@ -593,7 +653,7 @@ export function DailyLogsView({
         setModalTarget({
           kind: 'documentation',
           index: null,
-          item: createEmptyDocumentation(),
+          item: createEmptyDocumentation(date),
         });
         break;
     }
@@ -741,12 +801,16 @@ export function DailyLogsView({
       .filter((v) => v.name.length > 0);
 
     const cleanDocumentation = documentationItems
+      .filter((doc) => hasDocumentationContent(doc))
       .map((doc) => ({
         ...doc,
+        sharedPhotoId: ensureSharedPhotoId(doc, 'sdoc'),
+        shareScope: resolveDailyDocumentationScope(doc),
+        date: resolveDailyDocDate(doc, date),
+        location: doc.location?.trim() || undefined,
         description: doc.description.trim(),
         remarks: doc.remarks?.trim() || '',
-      }))
-      .filter((doc) => doc.photoDataUrl || doc.description.length > 0 || doc.remarks.length > 0);
+      }));
 
     const activeWorkers = workers.filter((w) => w.count > 0);
 
@@ -793,14 +857,14 @@ export function DailyLogsView({
     };
 
     if (editingLogId) {
-      updateDailyLog(editingLogId, payload);
+      updateDailyLog(editingLogId, payload, { removedSharedPhotoIds });
       const nextNumAfterEdit =
         latestLog && editingLogId === latestLog.id
           ? Math.max(1, dayNumber + 1)
           : nextDayNum;
       resetFormForNewEntry(nextNumAfterEdit);
     } else {
-      addDailyLog(payload);
+      addDailyLog(payload, { removedSharedPhotoIds });
       resetFormForNewEntry(dayNumber + 1);
     }
     setActiveTab('history');
@@ -908,7 +972,37 @@ export function DailyLogsView({
                     type="date"
                     required
                     value={date}
-                    onChange={(e) => setDate(e.target.value)}
+                    onChange={(e) => {
+                      const nextDate = e.target.value;
+                      setDate(nextDate);
+                      if (!editingLogId) {
+                        setDocumentationItems((prev) => {
+                          const updatedPrev = prev.map((d) =>
+                            !d.photoDataUrl && !d.description.trim()
+                              ? { ...d, date: nextDate }
+                              : d
+                          );
+                          const nonEmpty = updatedPrev.filter((d) =>
+                            hasDocumentationContent(d)
+                          );
+                          const removedSet = new Set(removedSharedPhotoIds);
+                          const linkedForNewDate =
+                            collectSharedWeeklyPhotosForDailyDate(
+                              project.weeklyReports,
+                              nextDate,
+                              nonEmpty
+                            ).filter(
+                              (d) =>
+                                !d.sharedPhotoId ||
+                                !removedSet.has(d.sharedPhotoId)
+                            );
+                          const merged = [...nonEmpty, ...linkedForNewDate];
+                          return merged.length > 0
+                            ? merged
+                            : [createEmptyDocumentation(nextDate)];
+                        });
+                      }
+                    }}
                     className="mt-1 w-full rounded-lg border border-slate-300 px-2 py-2 sm:py-1.5 text-slate-900 focus:border-sky-500 focus:outline-none"
                   />
                 </label>
@@ -1513,8 +1607,11 @@ export function DailyLogsView({
 
             <DailyLogDocumentationSection
               documentationItems={documentationItems}
+              logDate={date}
+              weeklyReports={project.weeklyReports}
               onAddRow={addDocumentationRow}
               onMobileAdd={() => openAddModal('documentation')}
+              onOpenPicker={() => setPhotoPickerOpen(true)}
               onOpenModal={(doc, idx) =>
                 setModalTarget({
                   kind: 'documentation',
@@ -1522,7 +1619,7 @@ export function DailyLogsView({
                   item: { ...doc },
                 })
               }
-              onRemoveRow={removeDocumentationRow}
+              onRemoveRow={(idx) => void removeDocumentationRow(idx)}
               onUpdateRow={updateDocumentationRow}
               onUploadPhoto={handleUploadDocPhoto}
             />
@@ -1547,6 +1644,8 @@ export function DailyLogsView({
 
       <DailyLogRowEditorModal
         target={modalTarget}
+        logDate={date}
+        weeklyReports={project.weeklyReports}
         isVerticalMast={isVerticalMast}
         isLidarProject={isLidarProject}
         roles={ROLES}
@@ -1566,6 +1665,30 @@ export function DailyLogsView({
           onClose={() => setBatchPrintOpen(false)}
         />
       )}
+
+      <ProjectPhotoPickerModal
+        open={photoPickerOpen}
+        project={project}
+        title="Link Existing Photo to Daily Log"
+        onClose={() => setPhotoPickerOpen(false)}
+        onSelect={(picked) => {
+          const newDoc: DailyLogDocumentationItem = {
+            id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            sharedPhotoId: picked.sharedPhotoId,
+            shareScope: 'shared',
+            date: picked.date || date,
+            location: picked.location,
+            photoDataUrl: picked.photoDataUrl,
+            photoName: picked.photoName,
+            description: picked.description || '',
+            remarks: picked.remarks || '',
+          };
+          setDocumentationItems((prev) => {
+            const nonEmpty = prev.filter((d) => hasDocumentationContent(d));
+            return [...nonEmpty, newDoc];
+          });
+        }}
+      />
     </div>
   );
 }

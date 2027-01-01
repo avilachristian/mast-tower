@@ -1,3 +1,4 @@
+import { resolveDailyDocumentationScope } from './documentationPhotoLink';
 import type {
   ClientDailyHighlightDto,
   ClientFoundationSummary,
@@ -557,7 +558,11 @@ function projectClientDailyHighlight(
     delays,
     photos: includePhotos
       ? (log.documentationItems ?? [])
-          .filter((item) => Boolean(item.photoDataUrl))
+          .filter(
+            (item) =>
+              resolveDailyDocumentationScope(item) !== 'weekly_only' &&
+              Boolean(item.photoDataUrl)
+          )
           .map((item) => ({
             id: item.id,
             url: item.photoDataUrl!,

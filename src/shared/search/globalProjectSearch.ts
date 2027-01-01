@@ -1,3 +1,7 @@
+import {
+  resolveDailyDocumentationScope,
+  resolveWeeklyDocumentationScope,
+} from '@/entities/project/documentationPhotoLink';
 import type {
   MastProjectState,
 } from '@/entities/project/types';
@@ -618,18 +622,22 @@ export function searchProject(
   }
 
   // 5. Search Photos & Documentation
+  const seenPhotoRefs = new Set<string>();
   for (const log of project.dailyLogs ?? []) {
     for (const doc of log.documentationItems ?? []) {
       if (!doc.photoDataUrl) continue;
+      if (resolveDailyDocumentationScope(doc) === 'weekly_only') continue;
+      if (doc.sharedPhotoId) seenPhotoRefs.add(doc.sharedPhotoId);
+      seenPhotoRefs.add(doc.photoDataUrl);
       const normalizedName = (doc.photoName ?? '').replace(/[_-]/g, ' ');
-      const photoStr = `${doc.photoName ?? ''} ${normalizedName} ${doc.description ?? ''} ${doc.remarks ?? ''} day ${log.dayNumber} ${log.date}`;
+      const photoStr = `${doc.photoName ?? ''} ${normalizedName} ${doc.description ?? ''} ${doc.remarks ?? ''} day ${log.dayNumber} ${doc.date || log.date}`;
       if (photoStr.toLowerCase().includes(trimmed)) {
         const isStaged = doc.photoDataUrl?.startsWith('data:image/');
         results.push({
           id: `photo-doc-${doc.id}`,
           category: 'photos',
           title: doc.description || doc.photoName || `Day ${log.dayNumber} Photo`,
-          subtitle: `Day ${log.dayNumber} (${log.date})${doc.remarks ? ` • ${doc.remarks}` : ''}`,
+          subtitle: `Day ${log.dayNumber} (${doc.date || log.date})${doc.remarks ? ` • ${doc.remarks}` : ''}`,
           badge: isStaged ? 'Offline Staged' : 'Cloud R2',
           badgeTone: isStaged ? 'amber' : 'sky',
           photoUrl: doc.photoDataUrl,
@@ -637,6 +645,34 @@ export function searchProject(
           navigation: {
             tab: 'daily_logs',
             dailyLogId: log.id,
+            photoId: doc.id,
+          },
+        });
+      }
+    }
+  }
+
+  for (const report of project.weeklyReports ?? []) {
+    for (const doc of report.documentationItems ?? []) {
+      if (!doc.photoDataUrl) continue;
+      if (resolveWeeklyDocumentationScope(doc) === 'daily_only') continue;
+      if (doc.sharedPhotoId && seenPhotoRefs.has(doc.sharedPhotoId)) continue;
+      if (seenPhotoRefs.has(doc.photoDataUrl)) continue;
+      const normalizedName = (doc.photoName ?? '').replace(/[_-]/g, ' ');
+      const photoStr = `${doc.photoName ?? ''} ${normalizedName} ${doc.description ?? ''} ${doc.remarks ?? ''} week ${report.weekNumber} ${doc.date || report.weekEndDate}`;
+      if (photoStr.toLowerCase().includes(trimmed)) {
+        const isStaged = doc.photoDataUrl?.startsWith('data:image/');
+        results.push({
+          id: `photo-wdoc-${doc.id}`,
+          category: 'photos',
+          title: doc.description || doc.photoName || `Week ${report.weekNumber} Photo`,
+          subtitle: `Week ${report.weekNumber} (${doc.date || report.weekEndDate})${doc.remarks ? ` • ${doc.remarks}` : ''}`,
+          badge: isStaged ? 'Offline Staged' : 'Cloud R2',
+          badgeTone: isStaged ? 'amber' : 'sky',
+          photoUrl: doc.photoDataUrl,
+          snippet: doc.remarks ? extractSnippet(doc.remarks, trimmed) : undefined,
+          navigation: {
+            tab: 'project_status',
             photoId: doc.id,
           },
         });

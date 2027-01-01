@@ -15,26 +15,37 @@ import {
   ImagePlus,
   Layers,
   LayoutGrid,
+  Link2,
   Loader2,
   Package,
   Pencil,
   Plus,
   Printer,
+  RefreshCw,
   Save,
   Trash2,
   Trees,
 } from 'lucide-react';
+import {
+  collectSharedDailyPhotosForWeeklyRange,
+  ensureSharedPhotoId,
+  findMatchingDailyLogsForDate,
+  hasDocumentationContent,
+  resolveWeeklyDocumentationScope,
+} from '@/entities/project/documentationPhotoLink';
 import { formatDateWithWeekday } from '@/entities/project/calculations';
 import {
   getLatestWeeklyReport,
   resolveProjectMaterialsTracking,
 } from '@/entities/project/materialsTracking';
 import type {
+  DocumentationPhotoScope,
   MastProjectState,
   WeekStartDay,
   WeeklyProgressReportEntry,
   WeeklyReportDocumentationItem,
 } from '@/entities/project/types';
+import { ProjectPhotoPickerModal } from '@/widgets/client-closeout/ProjectPhotoPickerModal';
 import { buildVerticalMastOverviewData } from '@/entities/project/verticalMastCalculations';
 import {
   DEFAULT_ACTIVITY_ROUTE_LOCATIONS,
@@ -193,6 +204,8 @@ export function WeeklyProgressReportView({
     useState<WeeklyReportSectionTab>('details');
   const [showSavedHistory, setShowSavedHistory] = useState(false);
   const [uploadingDocId, setUploadingDocId] = useState<string | null>(null);
+  const [removedSharedPhotoIds, setRemovedSharedPhotoIds] = useState<string[]>([]);
+  const [photoPickerOpen, setPhotoPickerOpen] = useState(false);
   const validationBannerRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef({ activeProjectId, selectedReportId });
   sessionRef.current = { activeProjectId, selectedReportId };
@@ -205,6 +218,7 @@ export function WeeklyProgressReportView({
     setUploadingDocId(null);
     setIsSyncingSave(false);
     setDraft(latest ? toDraft(latest) : createDefaultWeeklyReportDraft(project));
+    setRemovedSharedPhotoIds([]);
     setIsDirty(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeProjectId]);
@@ -382,6 +396,9 @@ export function WeeklyProgressReportView({
     () => ({
       id: selectedReportId ?? 'draft-preview',
       ...draft,
+      documentationItems: (draft.documentationItems ?? []).filter(
+        (d) => resolveWeeklyDocumentationScope(d) !== 'daily_only'
+      ),
       createdAt: selectedSavedReport?.createdAt ?? new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     }),
@@ -402,6 +419,7 @@ export function WeeklyProgressReportView({
     setSelectedReportId(null);
     setExplicitNewDraft(true);
     setDraft(nextDraft);
+    setRemovedSharedPhotoIds([]);
     setIsDirty(false);
     if (switchToEdit) {
       setMode('edit');
@@ -437,6 +455,7 @@ export function WeeklyProgressReportView({
     setSelectedReportId(found.id);
     setExplicitNewDraft(false);
     setDraft(toDraft(found));
+    setRemovedSharedPhotoIds([]);
     setIsDirty(false);
   };
 
@@ -619,27 +638,34 @@ export function WeeklyProgressReportView({
       centralMaterialPool: cleanedCentralPool,
       materialDeliveryItems: cleanedMaterialItems,
       logHaulingItems: normalizeWeeklyLogHaulingItems(draft.logHaulingItems),
-      documentationItems: draft.documentationItems.filter(
-        (d) =>
-          Boolean(d.photoDataUrl) ||
-          d.description.trim().length > 0 ||
-          (d.remarks ?? '').trim().length > 0
-      ),
+      documentationItems: draft.documentationItems
+        .filter((d) => hasDocumentationContent(d))
+        .map((d) => ({
+          ...d,
+          sharedPhotoId: ensureSharedPhotoId(d, 'sdoc'),
+          shareScope: resolveWeeklyDocumentationScope(d),
+        })),
     };
 
     let savedId: string;
     if (selectedReportId && selectedSavedReport) {
-      updateWeeklyReport(selectedReportId, cleanedPayload);
+      updateWeeklyReport(selectedReportId, cleanedPayload, {
+        removedSharedPhotoIds,
+      });
       savedId = selectedReportId;
     } else {
-      savedId = addWeeklyReport(cleanedPayload);
+      savedId = addWeeklyReport(cleanedPayload, {
+        removedSharedPhotoIds,
+      });
       setSelectedReportId(savedId);
       setExplicitNewDraft(false);
     }
 
-    setDraft({
-      ...cleanedPayload,
-    });
+    const savedEntry = useProjectStore
+      .getState()
+      .project.weeklyReports?.find((r) => r.id === savedId);
+    setRemovedSharedPhotoIds([]);
+    setDraft(savedEntry ? toDraft(savedEntry) : { ...cleanedPayload });
     setIsDirty(false);
 
     if (showToastMessage) {
@@ -729,14 +755,21 @@ export function WeeklyProgressReportView({
     const { merged: mergedDelays, addedCount: addedDelayCount } =
       mergeImportedWeeklyDelays(draft.delayItems, imported.delayItems);
 
+    const existingSharedIds = new Set(
+      draft.documentationItems
+        .map((d) => d.sharedPhotoId)
+        .filter((id): id is string => Boolean(id))
+    );
     const existingDocKeys = new Set(
       draft.documentationItems.map(
         (d) => `${d.photoDataUrl ?? ''}::${d.description.trim().toLowerCase()}`
       )
     );
     const newDocs = imported.documentationItems.filter((d) => {
+      if (d.sharedPhotoId && existingSharedIds.has(d.sharedPhotoId)) return false;
       const key = `${d.photoDataUrl ?? ''}::${d.description.trim().toLowerCase()}`;
       if (existingDocKeys.has(key)) return false;
+      if (d.sharedPhotoId) existingSharedIds.add(d.sharedPhotoId);
       existingDocKeys.add(key);
       return true;
     });
@@ -1000,6 +1033,38 @@ export function WeeklyProgressReportView({
     });
   };
 
+  const unlinkedSharedDailyPhotos = useMemo(
+    () =>
+      collectSharedDailyPhotosForWeeklyRange(
+        project.dailyLogs,
+        draft.weekStartDate,
+        draft.weekEndDate,
+        Boolean(draft.extendToSunday),
+        draft.documentationItems
+      ),
+    [
+      project.dailyLogs,
+      draft.weekStartDate,
+      draft.weekEndDate,
+      draft.extendToSunday,
+      draft.documentationItems,
+    ]
+  );
+
+  const handleSyncSharedDailyPhotos = () => {
+    if (unlinkedSharedDailyPhotos.length === 0) return;
+    patchDraft({
+      documentationItems: [
+        ...draft.documentationItems,
+        ...unlinkedSharedDailyPhotos,
+      ],
+    });
+    pushToast({
+      tone: 'success',
+      message: `Linked ${unlinkedSharedDailyPhotos.length} shared photo${unlinkedSharedDailyPhotos.length === 1 ? '' : 's'} from matching Daily Logs (reusing existing R2 references).`,
+    });
+  };
+
   // Documentation row handlers
   const handleAddDocRow = () => {
     patchDraft({
@@ -1021,7 +1086,36 @@ export function WeeklyProgressReportView({
     });
   };
 
-  const handleRemoveDocRow = (idx: number) => {
+  const handleRemoveDocRow = async (idx: number) => {
+    const targetDoc = draft.documentationItems[idx];
+    if (!targetDoc) return;
+
+    const scope = resolveWeeklyDocumentationScope(targetDoc);
+    const sharedId = targetDoc.sharedPhotoId;
+    const matchedLogs = (project.dailyLogs ?? []).filter((l) =>
+      (l.documentationItems ?? []).some(
+        (d) => Boolean(sharedId) && d.sharedPhotoId === sharedId
+      )
+    );
+
+    if (
+      sharedId &&
+      scope === 'shared' &&
+      hasDocumentationContent(targetDoc) &&
+      matchedLogs.length > 0
+    ) {
+      const ok = await requestConfirm({
+        tone: 'danger',
+        title: 'Delete Shared Photo?',
+        message: `This photo is also linked in Daily Log Day #${matchedLogs[0].dayNumber} (${matchedLogs[0].date}). Deleting it will remove it from both Weekly Reports and Daily Logs. To keep it in Daily Logs only, switch its visibility to "Daily Only" instead.`,
+        confirmLabel: 'Delete from Both',
+      });
+      if (!ok) return;
+      setRemovedSharedPhotoIds((prev) =>
+        prev.includes(sharedId) ? prev : [...prev, sharedId]
+      );
+    }
+
     patchDraft({
       documentationItems: draft.documentationItems.filter((_, i) => i !== idx),
     });
@@ -1077,7 +1171,9 @@ export function WeeklyProgressReportView({
   };
 
   const validDocCount = draft.documentationItems.filter(
-    (d) => Boolean(d.photoDataUrl) || d.description.trim().length > 0
+    (d) =>
+      resolveWeeklyDocumentationScope(d) !== 'daily_only' &&
+      (Boolean(d.photoDataUrl) || d.description.trim().length > 0)
   ).length;
 
   return (
@@ -1928,14 +2024,38 @@ export function WeeklyProgressReportView({
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={handleAddDocRow}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-2xs transition cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Documentation</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {unlinkedSharedDailyPhotos.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleSyncSharedDailyPhotos}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold transition cursor-pointer"
+                    title="Link shared photos from matching Daily Logs without duplicating R2 images"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>
+                      Sync Daily Photos ({unlinkedSharedDailyPhotos.length})
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPhotoPickerOpen(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-sky-50 hover:border-sky-300 text-xs font-semibold text-slate-700 hover:text-sky-700 transition cursor-pointer"
+                  title="Reuse an existing Daily Log or Project photo without re-uploading to R2"
+                >
+                  <Link2 className="w-3.5 h-3.5 text-sky-600" />
+                  <span>Link Existing Photo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddDocRow}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-2xs transition cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Documentation</span>
+                </button>
+              </div>
             </div>
 
             <div className="p-3 sm:p-4">
@@ -1987,6 +2107,32 @@ export function WeeklyProgressReportView({
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                   {draft.documentationItems.map((doc, idx) => {
                     const isUploading = uploadingDocId === doc.id;
+                    const scope = resolveWeeklyDocumentationScope(doc);
+                    const matchingDailyLogs = doc.date
+                      ? findMatchingDailyLogsForDate(project.dailyLogs, doc.date)
+                      : [];
+                    const canMoveToDailyOnly = matchingDailyLogs.length > 0;
+                    const scopeOptions: ReadonlyArray<{
+                      value: DocumentationPhotoScope;
+                      label: string;
+                      shortLabel: string;
+                    }> = [
+                      {
+                        value: 'shared',
+                        label: 'Shared (Daily + Weekly)',
+                        shortLabel: 'Shared',
+                      },
+                      {
+                        value: 'weekly_only',
+                        label: 'Weekly Report Only',
+                        shortLabel: 'Weekly Only',
+                      },
+                      {
+                        value: 'daily_only',
+                        label: 'Daily Log Only',
+                        shortLabel: 'Daily Only',
+                      },
+                    ];
                     return (
                       <div
                         key={doc.id}
@@ -1998,7 +2144,7 @@ export function WeeklyProgressReportView({
                           </span>
                           <button
                             type="button"
-                            onClick={() => handleRemoveDocRow(idx)}
+                            onClick={() => void handleRemoveDocRow(idx)}
                             aria-label={`Remove documentation item ${idx + 1}`}
                             className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-rose-600 hover:bg-rose-50 cursor-pointer"
                           >
@@ -2154,6 +2300,75 @@ export function WeeklyProgressReportView({
                                 className="w-full h-8 rounded-md border border-slate-200 bg-white px-2 text-[11px] text-slate-700 focus:border-sky-500 focus:outline-none"
                               />
                             </label>
+
+                            {/* Visibility / Sharing Scope Control */}
+                            <div className="pt-1 space-y-1">
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <div
+                                  className="inline-flex rounded-md border border-slate-200 bg-white p-0.5 text-[10px] font-semibold"
+                                  role="group"
+                                  aria-label={`Weekly photo sharing scope ${idx + 1}`}
+                                >
+                                  {scopeOptions.map((opt) => {
+                                    const disabled =
+                                      opt.value === 'daily_only' &&
+                                      !canMoveToDailyOnly;
+                                    const active = scope === opt.value;
+                                    return (
+                                      <button
+                                        key={opt.value}
+                                        type="button"
+                                        disabled={disabled}
+                                        title={
+                                          disabled
+                                            ? `No Daily Log exists for ${doc.date || 'this date'} yet. Create that Daily Log first or keep Shared.`
+                                            : opt.label
+                                        }
+                                        onClick={() =>
+                                          handleUpdateDocRow(idx, {
+                                            shareScope: opt.value,
+                                          })
+                                        }
+                                        className={`px-2 py-0.5 rounded transition ${
+                                          active
+                                            ? opt.value === 'shared'
+                                              ? 'bg-emerald-600 text-white shadow-2xs'
+                                              : opt.value === 'daily_only'
+                                                ? 'bg-slate-800 text-white shadow-2xs'
+                                                : 'bg-indigo-600 text-white shadow-2xs'
+                                            : disabled
+                                              ? 'text-slate-300 cursor-not-allowed'
+                                              : 'text-slate-600 hover:text-slate-900 cursor-pointer'
+                                        }`}
+                                      >
+                                        {opt.shortLabel}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                              <div className="text-[10px] font-medium text-slate-500">
+                                {scope === 'shared' ? (
+                                  matchingDailyLogs.length > 0 ? (
+                                    <span className="text-emerald-700 font-semibold">
+                                      Linked to Day #{matchingDailyLogs[0].dayNumber} ({matchingDailyLogs[0].date})
+                                    </span>
+                                  ) : doc.date ? (
+                                    <span className="text-sky-700">
+                                      Auto-links when Daily Log for {doc.date} is created
+                                    </span>
+                                  ) : (
+                                    <span>Set a date to link with a Daily Log</span>
+                                  )
+                                ) : scope === 'weekly_only' ? (
+                                  <span>Limited to Weekly Report</span>
+                                ) : (
+                                  <span className="text-slate-700 font-semibold">
+                                    Moves to Day #{matchingDailyLogs[0]?.dayNumber} on Save
+                                  </span>
+                                )}
+                              </div>
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -2356,6 +2571,28 @@ export function WeeklyProgressReportView({
           )}
         </div>
       )}
+      <ProjectPhotoPickerModal
+        open={photoPickerOpen}
+        project={project}
+        title="Link Existing Photo to Weekly Report"
+        onClose={() => setPhotoPickerOpen(false)}
+        onSelect={(picked) => {
+          const newDoc: WeeklyReportDocumentationItem = {
+            id: `wdoc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            sharedPhotoId: picked.sharedPhotoId,
+            shareScope: 'shared',
+            photoDataUrl: picked.photoDataUrl,
+            photoName: picked.photoName,
+            date: picked.date || draft.weekEndDate || draft.weekStartDate,
+            location: picked.location || '',
+            description: picked.description || '',
+            remarks: picked.remarks || '',
+          };
+          patchDraft({
+            documentationItems: [...draft.documentationItems, newDoc],
+          });
+        }}
+      />
     </div>
   );
 }

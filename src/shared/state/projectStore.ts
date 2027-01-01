@@ -1,6 +1,11 @@
 import { create } from 'zustand';
 import { normalizeCustomActivityLocations } from '@/entities/project/activityLocations';
 import {
+  collectSharedWeeklyPhotosForDailyDate,
+  syncDailyLogPhotosToWeeklyReports,
+  syncWeeklyReportPhotosToDailyLogs,
+} from '@/entities/project/documentationPhotoLink';
+import {
   computeDailyLogMaterialRemaining,
   recalculateDailyLogCarryOver,
 } from '@/entities/project/calculations';
@@ -959,15 +964,24 @@ interface ProjectStore {
   deleteHaulerPayrollSnapshot: (id: string) => void;
   updateHaulingRateConfig: (patch: Partial<HaulingRateConfig>) => void;
   syncDailyLogDeliveriesFromHauling: (logId: string) => void;
-  addDailyLog: (entry: Omit<DailyActivityLogEntry, 'id' | 'totalWorkers' | 'totalManHours'>) => void;
-  updateDailyLog: (id: string, patch: Partial<Omit<DailyActivityLogEntry, 'id'>>) => void;
+  addDailyLog: (
+    entry: Omit<DailyActivityLogEntry, 'id' | 'totalWorkers' | 'totalManHours'>,
+    options?: { removedSharedPhotoIds?: string[] }
+  ) => void;
+  updateDailyLog: (
+    id: string,
+    patch: Partial<Omit<DailyActivityLogEntry, 'id'>>,
+    options?: { removedSharedPhotoIds?: string[] }
+  ) => void;
   deleteDailyLog: (id: string) => void;
   addWeeklyReport: (
-    entry: Omit<WeeklyProgressReportEntry, 'id' | 'createdAt' | 'updatedAt'>
+    entry: Omit<WeeklyProgressReportEntry, 'id' | 'createdAt' | 'updatedAt'>,
+    options?: { removedSharedPhotoIds?: string[] }
   ) => string;
   updateWeeklyReport: (
     id: string,
-    patch: Partial<Omit<WeeklyProgressReportEntry, 'id' | 'createdAt'>>
+    patch: Partial<Omit<WeeklyProgressReportEntry, 'id' | 'createdAt'>>,
+    options?: { removedSharedPhotoIds?: string[] }
   ) => void;
   deleteWeeklyReport: (id: string) => void;
   setWeeklyReportStartDay: (day: WeekStartDay) => void;
@@ -2593,7 +2607,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         });
       }),
 
-    addDailyLog: (entry) =>
+    addDailyLog: (entry, options) =>
       set((s) => {
         const today = todayLocalIso();
         const totalWorkers = entry.workers.reduce((sum, w) => sum + Math.max(0, w.count), 0);
@@ -2607,9 +2621,18 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           );
           return match ? Math.max(0, match.usedTodayQty) : fallback;
         };
+        const newLogId = `dl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const removedSet = new Set(options?.removedSharedPhotoIds ?? []);
+        const initialDocs = entry.documentationItems ?? [];
+        const autoLinkedFromWeekly = collectSharedWeeklyPhotosForDailyDate(
+          s.project.weeklyReports,
+          entry.date,
+          initialDocs
+        ).filter((d) => !d.sharedPhotoId || !removedSet.has(d.sharedPhotoId));
         const newLog: DailyActivityLogEntry = {
           ...entry,
-          id: `dl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          id: newLogId,
+          documentationItems: [...initialDocs, ...autoLinkedFromWeekly],
           totalWorkers,
           totalManHours,
           cementUsedBags: entry.materialsOnSite ? findUsed('cement', entry.cementUsedBags) : entry.cementUsedBags,
@@ -2617,19 +2640,31 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           gravelUsedBags: entry.materialsOnSite ? findUsed('gravel', entry.gravelUsedBags) : entry.gravelUsedBags,
         };
         const combinedLogs = [newLog, ...s.project.dailyLogs];
-        const dailyLogs =
+        const carriedLogs =
           newLog.materialsOnSite && newLog.materialsOnSite.length > 0
             ? recalculateDailyLogCarryOver(combinedLogs, newLog.id)
             : combinedLogs;
+        const synced = syncDailyLogPhotosToWeeklyReports(
+          carriedLogs,
+          s.project.weeklyReports,
+          {
+            targetLogId: newLog.id,
+            removedSharedPhotoIds: options?.removedSharedPhotoIds,
+          }
+        );
         const next: MastProjectState = {
           ...s.project,
           lastUpdated: today,
-          dailyLogs,
+          dailyLogs: synced.dailyLogs,
+          weeklyReports:
+            s.project.weeklyReports !== undefined || synced.weeklyReports.length > 0
+              ? synced.weeklyReports
+              : undefined,
         };
         return commitActiveProject(s, next);
       }),
 
-    updateDailyLog: (id, patch) =>
+    updateDailyLog: (id, patch, options) =>
       set((s) => {
         const today = todayLocalIso();
         const updatedLogs = s.project.dailyLogs.map((log) => {
@@ -2656,13 +2691,35 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             gravelUsedBags: mats ? findUsed('gravel', patch.gravelUsedBags ?? log.gravelUsedBags) : (patch.gravelUsedBags ?? log.gravelUsedBags),
           };
         });
-        const dailyLogs = patch.materialsOnSite
+        const carriedLogs = patch.materialsOnSite
           ? recalculateDailyLogCarryOver(updatedLogs, id)
           : updatedLogs;
+        const shouldSyncDocs =
+          patch.documentationItems !== undefined ||
+          patch.date !== undefined ||
+          (options?.removedSharedPhotoIds?.length ?? 0) > 0;
+        const synced = shouldSyncDocs
+          ? syncDailyLogPhotosToWeeklyReports(
+              carriedLogs,
+              s.project.weeklyReports,
+              {
+                targetLogId: id,
+                removedSharedPhotoIds: options?.removedSharedPhotoIds,
+              }
+            )
+          : {
+              dailyLogs: carriedLogs,
+              weeklyReports: s.project.weeklyReports ?? [],
+            };
         const next: MastProjectState = {
           ...s.project,
           lastUpdated: today,
-          dailyLogs,
+          dailyLogs: synced.dailyLogs,
+          ...(shouldSyncDocs &&
+          (s.project.weeklyReports !== undefined ||
+            synced.weeklyReports.length > 0)
+            ? { weeklyReports: synced.weeklyReports }
+            : {}),
         };
         return commitActiveProject(s, next);
       }),
@@ -2679,7 +2736,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         return commitActiveProject(s, next);
       }),
 
-    addWeeklyReport: (entry) => {
+    addWeeklyReport: (entry, options) => {
       const id = `wk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
       const now = new Date().toISOString();
       const normalizedPool = (entry.centralMaterialPool ?? []).map((p) => ({
@@ -2747,15 +2804,24 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         updatedAt: now,
       };
       set((s) => {
-        const weeklyReports = sortWeeklyReportsNewestFirst([
+        const weeklyReportsRaw = sortWeeklyReportsNewestFirst([
           ...(s.project.weeklyReports ?? []),
           record,
         ]);
+        const synced = syncWeeklyReportPhotosToDailyLogs(
+          weeklyReportsRaw,
+          s.project.dailyLogs,
+          {
+            targetReportId: id,
+            removedSharedPhotoIds: options?.removedSharedPhotoIds,
+          }
+        );
         const next = syncMaterialsTrackingFromSavedWeeklyReport(
           {
             ...s.project,
             lastUpdated: todayLocalIso(),
-            weeklyReports,
+            weeklyReports: synced.weeklyReports,
+            dailyLogs: synced.dailyLogs,
           },
           id
         );
@@ -2765,11 +2831,11 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       return id;
     },
 
-    updateWeeklyReport: (id, patch) => {
+    updateWeeklyReport: (id, patch, options) => {
       set((s) => {
         const now = new Date().toISOString();
         const existing = s.project.weeklyReports ?? [];
-        const weeklyReports = sortWeeklyReportsNewestFirst(
+        const weeklyReportsRaw = sortWeeklyReportsNewestFirst(
           existing.map((report) => {
             if (report.id !== id) return report;
             const nextCentralPool =
@@ -2892,11 +2958,30 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             };
           })
         );
+        const shouldSyncDocs =
+          patch.documentationItems !== undefined ||
+          patch.weekStartDate !== undefined ||
+          patch.weekEndDate !== undefined ||
+          (options?.removedSharedPhotoIds?.length ?? 0) > 0;
+        const synced = shouldSyncDocs
+          ? syncWeeklyReportPhotosToDailyLogs(
+              weeklyReportsRaw,
+              s.project.dailyLogs,
+              {
+                targetReportId: id,
+                removedSharedPhotoIds: options?.removedSharedPhotoIds,
+              }
+            )
+          : {
+              weeklyReports: weeklyReportsRaw,
+              dailyLogs: s.project.dailyLogs,
+            };
         const next = syncMaterialsTrackingFromSavedWeeklyReport(
           {
             ...s.project,
             lastUpdated: todayLocalIso(),
-            weeklyReports,
+            weeklyReports: synced.weeklyReports,
+            dailyLogs: synced.dailyLogs,
           },
           id
         );

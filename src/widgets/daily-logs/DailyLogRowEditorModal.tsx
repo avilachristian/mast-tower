@@ -3,6 +3,11 @@ import { createPortal } from 'react-dom';
 import { ImagePlus, Trash2, X } from 'lucide-react';
 import { ActivityLocationSelect } from '@/shared/ui/ActivityLocationSelect';
 import { computeDailyLogMaterialRemaining } from '@/entities/project/calculations';
+import {
+  findMatchingWeeklyReportsForDate,
+  resolveDailyDocDate,
+  resolveDailyDocumentationScope,
+} from '@/entities/project/documentationPhotoLink';
 import type {
   DailyLogActivityItem,
   DailyLogActivityStatus,
@@ -12,9 +17,11 @@ import type {
   DailyLogMaterialItem,
   DailyLogSafetyItem,
   DailyLogVisitorItem,
+  DocumentationPhotoScope,
   FoundationRecord,
   TowerSectionRecord,
   GuyLayerRecord,
+  WeeklyProgressReportEntry,
   WorkerAttendanceEntry,
   WorkerRole,
 } from '@/entities/project/types';
@@ -33,6 +40,8 @@ export type DailyLogModalTarget =
 
 interface DailyLogRowEditorModalProps {
   target: DailyLogModalTarget | null;
+  logDate?: string;
+  weeklyReports?: readonly WeeklyProgressReportEntry[];
   isVerticalMast: boolean;
   isLidarProject?: boolean;
   roles: WorkerRole[];
@@ -64,6 +73,8 @@ const MODAL_TITLES: Record<DailyLogModalTarget['kind'], { add: string; edit: str
  */
 export function DailyLogRowEditorModal({
   target,
+  logDate = '',
+  weeklyReports = [],
   isVerticalMast,
   isLidarProject = false,
   roles,
@@ -960,6 +971,104 @@ export function DailyLogRowEditorModal({
                     />
                   </label>
                 )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                    Logged Date
+                  </span>
+                  <input
+                    type="date"
+                    value={resolveDailyDocDate(draft.item, logDate)}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        item: { ...draft.item, date: e.target.value },
+                      })
+                    }
+                    className="w-full h-10 rounded-xl border border-slate-300 px-2.5 text-xs text-slate-800 focus:border-sky-500 focus:outline-none"
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                    Location
+                  </span>
+                  <input
+                    type="text"
+                    value={draft.item.location ?? ''}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        item: { ...draft.item, location: e.target.value },
+                      })
+                    }
+                    placeholder="PF-0, I-A1..."
+                    className="w-full h-10 rounded-xl border border-slate-300 px-2.5 text-xs text-slate-800 focus:border-sky-500 focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              <div className="space-y-1">
+                <span className="text-xs font-bold uppercase tracking-wide text-slate-600 block">
+                  Visibility / Sharing
+                </span>
+                {(() => {
+                  const scope = resolveDailyDocumentationScope(draft.item);
+                  const docDate = resolveDailyDocDate(draft.item, logDate);
+                  const matchingWeeks = findMatchingWeeklyReportsForDate(
+                    weeklyReports,
+                    docDate
+                  );
+                  const opts: Array<{
+                    value: DocumentationPhotoScope;
+                    label: string;
+                  }> = [
+                    { value: 'shared', label: 'Shared (Daily + Weekly)' },
+                    { value: 'daily_only', label: 'Daily Only' },
+                    { value: 'weekly_only', label: 'Weekly Only' },
+                  ];
+                  return (
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {opts.map((opt) => {
+                        const disabled =
+                          opt.value === 'weekly_only' &&
+                          matchingWeeks.length === 0;
+                        const active = scope === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            disabled={disabled}
+                            onClick={() =>
+                              setDraft({
+                                ...draft,
+                                item: {
+                                  ...draft.item,
+                                  shareScope: opt.value,
+                                },
+                              })
+                            }
+                            className={`h-10 px-2 rounded-xl border text-[11px] font-semibold transition ${
+                              active
+                                ? opt.value === 'shared'
+                                  ? 'bg-emerald-600 border-emerald-600 text-white'
+                                  : opt.value === 'weekly_only'
+                                    ? 'bg-indigo-600 border-indigo-600 text-white'
+                                    : 'bg-slate-800 border-slate-800 text-white'
+                                : disabled
+                                  ? 'bg-slate-50 border-slate-200 text-slate-300 cursor-not-allowed'
+                                  : 'bg-white border-slate-300 text-slate-700 cursor-pointer'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </div>
 
               <label className="block space-y-1">

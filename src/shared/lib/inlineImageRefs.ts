@@ -75,10 +75,18 @@ export interface InlineImageCapableState {
     }>;
   };
   dailyLogs: Array<{
-    documentationItems?: Array<{ photoDataUrl?: string; photoName?: string }>;
+    documentationItems?: Array<{
+      sharedPhotoId?: string;
+      photoDataUrl?: string;
+      photoName?: string;
+    }>;
   }>;
   weeklyReports?: Array<{
-    documentationItems?: Array<{ photoDataUrl?: string; photoName?: string }>;
+    documentationItems?: Array<{
+      sharedPhotoId?: string;
+      photoDataUrl?: string;
+      photoName?: string;
+    }>;
   }>;
   safetyData?: {
     hiracReports?: Array<{
@@ -186,6 +194,7 @@ export interface InlineImageRef {
     | 'signature'
     | 'manpower';
   nameHint: string;
+  sharedPhotoId?: string;
   getValue: () => string | undefined;
   setValue: (next: string) => void;
 }
@@ -353,6 +362,7 @@ export function collectInlineImageRefs(
         refs.push({
           category: 'daily_log',
           nameHint: doc.photoName || 'daily-doc.jpg',
+          sharedPhotoId: doc.sharedPhotoId,
           getValue: () => doc.photoDataUrl,
           setValue: (next) => {
             doc.photoDataUrl = next;
@@ -368,6 +378,7 @@ export function collectInlineImageRefs(
         refs.push({
           category: 'weekly_report',
           nameHint: doc.photoName || 'weekly-doc.jpg',
+          sharedPhotoId: doc.sharedPhotoId,
           getValue: () => doc.photoDataUrl,
           setValue: (next) => {
             doc.photoDataUrl = next;

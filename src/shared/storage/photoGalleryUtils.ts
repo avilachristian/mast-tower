@@ -1,4 +1,12 @@
-import type { MastProjectState } from '@/entities/project/types';
+import type {
+  DocumentationPhotoScope,
+  MastProjectState,
+} from '@/entities/project/types';
+import {
+  resolveDailyDocDate,
+  resolveDailyDocumentationScope,
+  resolveWeeklyDocumentationScope,
+} from '@/entities/project/documentationPhotoLink';
 
 export type PhotoSourceKind =
   | 'daily_log'
@@ -13,6 +21,10 @@ export type PhotoSourceKind =
 export interface GalleryPhotoItem {
   id: string;
   source: PhotoSourceKind;
+  linkedSources?: PhotoSourceKind[];
+  shareScope?: DocumentationPhotoScope;
+  sharedPhotoId?: string;
+  location?: string;
   sourceLabel: string;
   photoDataUrl: string;
   photoName?: string;
@@ -80,31 +92,46 @@ export function collectAllProjectPhotos(project: MastProjectState): GalleryPhoto
   const photos: GalleryPhotoItem[] = [];
 
   // 1. Daily Activity Logs Documentation Photos
+  const dailyBySharedId = new Map<string, GalleryPhotoItem>();
+  const dailyByUrlAndDate = new Map<string, GalleryPhotoItem>();
   for (const log of project.dailyLogs ?? []) {
     for (let i = 0; i < (log.documentationItems ?? []).length; i++) {
       const doc = log.documentationItems![i];
       if (!doc.photoDataUrl) continue;
+      const scope = resolveDailyDocumentationScope(doc);
+      if (scope === 'weekly_only') continue;
 
       const isCloud = isPhotoCloudUploaded(doc.photoDataUrl);
       const isStaged = isPhotoStagedOffline(doc.photoDataUrl);
       const bytes = estimatePhotoSizeBytes(doc.photoDataUrl);
+      const docDate = resolveDailyDocDate(doc, log.date);
 
-      photos.push({
+      const item: GalleryPhotoItem = {
         id: doc.id || `daily-log-${log.id}-doc-${i}`,
         source: 'daily_log',
-        sourceLabel: `Day ${log.dayNumber} (${log.date})`,
+        linkedSources: ['daily_log'],
+        shareScope: scope,
+        sharedPhotoId: doc.sharedPhotoId,
+        location: doc.location || undefined,
+        sourceLabel: `Day ${log.dayNumber} (${docDate})`,
         photoDataUrl: doc.photoDataUrl,
         photoName: doc.photoName,
         description: doc.description || `Site documentation for Day ${log.dayNumber}`,
         remarks: doc.remarks,
-        date: log.date,
+        date: docDate,
         dayNumber: log.dayNumber,
+        foundationId: doc.location || undefined,
         logId: log.id,
         isCloudUploaded: isCloud,
         isStagedOffline: isStaged,
         sizeBytes: bytes,
         sizeFormatted: formatBytes(bytes),
-      });
+      };
+      photos.push(item);
+      if (doc.sharedPhotoId) {
+        dailyBySharedId.set(doc.sharedPhotoId, item);
+      }
+      dailyByUrlAndDate.set(`${doc.photoDataUrl}::${docDate}`, item);
     }
   }
 
@@ -325,11 +352,34 @@ export function collectAllProjectPhotos(project: MastProjectState): GalleryPhoto
     }
   }
 
-  // 4. Weekly Progress Report Documentation Photos
+  // 4. Weekly Progress Report Documentation Photos (deduplicated when linked with Daily Logs)
   for (const report of project.weeklyReports ?? []) {
     for (let i = 0; i < (report.documentationItems ?? []).length; i++) {
       const doc = report.documentationItems[i];
       if (!doc.photoDataUrl) continue;
+      const scope = resolveWeeklyDocumentationScope(doc);
+      if (scope === 'daily_only') continue;
+
+      const docDate = doc.date || report.weekEndDate;
+      const linkedDaily =
+        (doc.sharedPhotoId ? dailyBySharedId.get(doc.sharedPhotoId) : undefined) ??
+        dailyByUrlAndDate.get(`${doc.photoDataUrl}::${docDate}`);
+
+      if (linkedDaily) {
+        const prevSources = linkedDaily.linkedSources ?? [linkedDaily.source];
+        if (!prevSources.includes('weekly_report')) {
+          linkedDaily.linkedSources = [...prevSources, 'weekly_report'];
+        }
+        linkedDaily.shareScope = 'shared';
+        if (!linkedDaily.sourceLabel.includes(`Week ${report.weekNumber}`)) {
+          linkedDaily.sourceLabel = `${linkedDaily.sourceLabel} · Week ${report.weekNumber}`;
+        }
+        if (!linkedDaily.location && doc.location) {
+          linkedDaily.location = doc.location;
+          linkedDaily.foundationId = doc.location;
+        }
+        continue;
+      }
 
       const isCloud = isPhotoCloudUploaded(doc.photoDataUrl);
       const isStaged = isPhotoStagedOffline(doc.photoDataUrl);
@@ -338,12 +388,16 @@ export function collectAllProjectPhotos(project: MastProjectState): GalleryPhoto
       photos.push({
         id: doc.id || `weekly-${report.id}-doc-${i}`,
         source: 'weekly_report',
+        linkedSources: ['weekly_report'],
+        shareScope: scope,
+        sharedPhotoId: doc.sharedPhotoId,
+        location: doc.location || undefined,
         sourceLabel: `Week ${report.weekNumber} (${report.weekStartDate} – ${report.weekEndDate})`,
         photoDataUrl: doc.photoDataUrl,
         photoName: doc.photoName,
         description: doc.description || `Weekly documentation for Week ${report.weekNumber}`,
         remarks: doc.remarks,
-        date: doc.date || report.weekEndDate,
+        date: docDate,
         foundationId: doc.location || undefined,
         isCloudUploaded: isCloud,
         isStagedOffline: isStaged,
@@ -548,18 +602,22 @@ export function computePhotoGalleryStats(photos: GalleryPhotoItem[]): PhotoGalle
   let cloudCount = 0;
   let stagedBytes = 0;
   let cloudBytes = 0;
+  const seenUrls = new Set<string>();
 
   for (const p of photos) {
+    const isDuplicateUrl = p.photoDataUrl ? seenUrls.has(p.photoDataUrl) : false;
+    if (p.photoDataUrl) seenUrls.add(p.photoDataUrl);
+
     if (p.isStagedOffline) {
       stagedCount++;
-      stagedBytes += p.sizeBytes;
+      if (!isDuplicateUrl) stagedBytes += p.sizeBytes;
     } else if (p.isCloudUploaded) {
       cloudCount++;
-      cloudBytes += p.sizeBytes;
+      if (!isDuplicateUrl) cloudBytes += p.sizeBytes;
     } else {
       // Unrecognized scheme, treat as local
       stagedCount++;
-      stagedBytes += p.sizeBytes;
+      if (!isDuplicateUrl) stagedBytes += p.sizeBytes;
     }
   }
 

@@ -19,6 +19,10 @@ import {
   getDailyLogSafetyRows,
   getDailyLogVisitorRows,
 } from '@/entities/project/calculations';
+import {
+  resolveDailyDocDate,
+  resolveDailyDocumentationScope,
+} from '@/entities/project/documentationPhotoLink';
 import type {
   DailyActivityLogEntry,
   DailyLogActivityStatus,
@@ -160,7 +164,9 @@ export const DailyLogsHistoryFeed = memo(function DailyLogsHistoryFeed({
           const delays = getDailyLogDelayRows(log);
           const visitors = getDailyLogVisitorRows(log);
           const safetyRows = getDailyLogSafetyRows(log);
-          const docs = log.documentationItems ?? [];
+          const docs = (log.documentationItems ?? []).filter(
+            (doc) => resolveDailyDocumentationScope(doc) !== 'weekly_only'
+          );
 
           const logProjectName = log.projectName?.trim() || project.projectName;
           const logLocation = log.location?.trim() || project.location;
@@ -622,7 +628,10 @@ export const DailyLogsHistoryFeed = memo(function DailyLogsHistoryFeed({
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-200">
-                            {docs.map((doc) => (
+                            {docs.map((doc) => {
+                              const scope = resolveDailyDocumentationScope(doc);
+                              const docDate = resolveDailyDocDate(doc, log.date);
+                              return (
                               <tr key={doc.id}>
                                 <td className="p-1.5 align-middle">
                                   {doc.photoDataUrl ? (
@@ -641,6 +650,29 @@ export const DailyLogsHistoryFeed = memo(function DailyLogsHistoryFeed({
                                   <div className="font-semibold text-slate-900">
                                     {doc.description || '—'}
                                   </div>
+                                  <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded border font-semibold ${
+                                        scope === 'daily_only'
+                                          ? 'bg-slate-100 text-slate-700 border-slate-200'
+                                          : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                      }`}
+                                    >
+                                      {scope === 'daily_only'
+                                        ? 'Daily Log Only'
+                                        : 'Shared (Daily + Weekly)'}
+                                    </span>
+                                    {docDate && (
+                                      <span className="text-slate-500 tabular-nums">
+                                        {docDate}
+                                      </span>
+                                    )}
+                                    {doc.location && (
+                                      <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 font-semibold">
+                                        {doc.location}
+                                      </span>
+                                    )}
+                                  </div>
                                   {doc.remarks && (
                                     <div className="text-slate-600">
                                       <span className="font-semibold">Remarks:</span> {doc.remarks}
@@ -648,7 +680,8 @@ export const DailyLogsHistoryFeed = memo(function DailyLogsHistoryFeed({
                                   )}
                                 </td>
                               </tr>
-                            ))}
+                              );
+                            })}
                           </tbody>
                         </table>
                       </div>
