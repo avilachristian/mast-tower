@@ -15,6 +15,7 @@ export function LidarPrintModalWrapper({
   project,
   title,
   subtitle,
+  titleExtra,
   documentTitle,
   clientSafe = false,
   children,
@@ -24,6 +25,7 @@ export function LidarPrintModalWrapper({
   project: MastProjectState;
   title: string;
   subtitle: string;
+  titleExtra?: ReactNode;
   documentTitle: string;
   clientSafe?: boolean;
   children: ReactNode;
@@ -59,6 +61,7 @@ export function LidarPrintModalWrapper({
           <PrintModalHeader
             title={title}
             subtitle={subtitle}
+            titleExtra={titleExtra}
             targetRef={sheetRef}
             documentTitle={documentTitle}
             onClose={onClose}

@@ -1,5 +1,12 @@
 import { formatDateWithWeekday, todayLocalIso } from '../../shared/lib/dateUtils';
 import {
+  collectSharedDailyActivitiesForWeeklyRange,
+  ensureSharedActivityId,
+  hasActivityContent,
+  resolveDailyActivityDate,
+  resolveDailyActivityScope,
+} from './activityLink';
+import {
   collectSharedDailyPhotosForWeeklyRange,
   ensureSharedPhotoId,
   resolveDailyDocDate,
@@ -1362,7 +1369,12 @@ export function createDefaultWeeklyReportDraft(
     summaryNotes: '',
     nextWeekPlan: '',
     nextWeekPlanDays: [],
-    activities: [],
+    activities: collectSharedDailyActivitiesForWeeklyRange(
+      project.dailyLogs,
+      weekStartDate,
+      weekEndDate,
+      extendToSunday
+    ),
     delayItems: [],
     centralMaterialPool: carriedMaterials?.centralMaterialPool ?? [],
     materialDeliveryItems: carriedMaterials?.materialDeliveryItems ?? [],
@@ -1449,12 +1461,16 @@ export function collectWeeklyEntriesFromDailyLogs(
         ? log.foundationsWorked[0]
         : log.foundationsWorked.join(', ');
 
-    const logActivities = (log.activities ?? []).filter((a) => a.description.trim().length > 0);
+    const logActivities = (log.activities ?? []).filter(
+      (a) => resolveDailyActivityScope(a) === 'shared' && hasActivityContent(a)
+    );
     if (logActivities.length > 0) {
       for (const act of logActivities) {
         activities.push({
           id: `wact-imp-${log.id}-${act.id}`,
-          date: log.date,
+          sharedActivityId: ensureSharedActivityId(act, 'sact'),
+          shareScope: 'shared',
+          date: resolveDailyActivityDate(act, log.date),
           location: act.foundationId?.trim() || '',
           description: act.description.trim(),
           status: act.status,
@@ -1947,6 +1963,11 @@ export function mergeImportedWeeklyActivities(
     `${(a.date ?? '').trim()}::${(a.location ?? '').trim().toLowerCase()}::${a.description.trim().toLowerCase()}`;
 
   const seenIds = new Set(keptExisting.map((a) => a.id));
+  const seenSharedIds = new Set(
+    keptExisting
+      .map((a) => a.sharedActivityId?.trim())
+      .filter((sid): sid is string => Boolean(sid))
+  );
   const seen = new Set(
     keptExisting
       .filter((a) => a.description.trim().length > 0)
@@ -1956,8 +1977,16 @@ export function mergeImportedWeeklyActivities(
   const uniqueIncoming: WeeklyReportActivityItem[] = [];
   for (const act of imported) {
     const key = makeKey(act);
-    if (seenIds.has(act.id) || seen.has(key)) continue;
+    const sid = act.sharedActivityId?.trim();
+    if (
+      seenIds.has(act.id) ||
+      (sid && seenSharedIds.has(sid)) ||
+      seen.has(key)
+    ) {
+      continue;
+    }
     seenIds.add(act.id);
+    if (sid) seenSharedIds.add(sid);
     seen.add(key);
     uniqueIncoming.push(act);
   }

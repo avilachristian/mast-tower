@@ -261,6 +261,9 @@ function sanitizeVerticalMastForClient(
     pulled: Boolean(sec?.pulled),
     terminated: Boolean(sec?.terminated),
     tensioned: Boolean(sec?.tensioned),
+    ...(sec?.pulledDate ? { pulledDate: sec.pulledDate } : {}),
+    ...(sec?.terminatedDate ? { terminatedDate: sec.terminatedDate } : {}),
+    ...(sec?.tensionedDate ? { tensionedDate: sec.tensionedDate } : {}),
     ...(sec?.tensionKn?.trim() ? { tensionKn: sec.tensionKn.trim() } : {}),
   });
   return {
@@ -521,7 +524,7 @@ function projectClientDailyHighlight(
     }));
 
   const activities: DailyLogActivityItem[] = (log.activities ?? [])
-    .filter((a) => Boolean(a.description?.trim()))
+    .filter((a) => a.shareScope !== 'weekly_only' && Boolean(a.description?.trim()))
     .map((a) => ({
       id: a.id,
       foundationId: a.foundationId?.trim() || '',

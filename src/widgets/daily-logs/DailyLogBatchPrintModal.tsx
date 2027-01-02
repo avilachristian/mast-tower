@@ -112,6 +112,7 @@ function DailyLogBatchPrintModalContent({
   const [endDate, setEndDate] = useState(maxDate);
   const [showMaterials, setShowMaterials] = useState(true);
   const [format, setFormat] = useState<BatchDailyFormat>('detailed');
+  const [diagramMode, setDiagramMode] = useState<'log_date' | 'live'>('log_date');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => {
     return new Set(allLogsChronological.map((l) => l.id));
   });
@@ -229,24 +230,45 @@ function DailyLogBatchPrintModalContent({
                 </button>
               </div>
               {format === 'detailed' && (
-                <button
-                  type="button"
-                  aria-pressed={showMaterials}
-                  onClick={() => setShowMaterials((v) => !v)}
-                  className={`inline-flex items-center justify-center gap-1.5 min-h-10 sm:min-h-8 px-3 py-1.5 rounded-lg border text-xs font-semibold shadow-2xs transition-colors cursor-pointer ${
-                    showMaterials
-                      ? 'bg-sky-50 border-sky-300 text-sky-800 hover:bg-sky-100'
-                      : 'bg-white border-slate-300 text-slate-500 hover:bg-slate-100'
-                  }`}
-                  title="Toggle materials table on printed daily logs"
-                >
-                  {showMaterials ? (
-                    <Eye className="w-3.5 h-3.5 shrink-0" />
-                  ) : (
-                    <EyeOff className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                  <span>{showMaterials ? 'Materials: On' : 'Materials: Off'}</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    aria-pressed={diagramMode === 'log_date'}
+                    onClick={() =>
+                      setDiagramMode((m) => (m === 'log_date' ? 'live' : 'log_date'))
+                    }
+                    className={`inline-flex items-center justify-center gap-1.5 min-h-10 sm:min-h-8 px-3 py-1.5 rounded-lg border text-xs font-semibold shadow-2xs transition-colors cursor-pointer ${
+                      diagramMode === 'log_date'
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                        : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+                    }`}
+                    title="Toggle 2D diagram snapshot between each log date and current live progress"
+                  >
+                    <span>
+                      {diagramMode === 'log_date'
+                        ? 'Diagrams: As of Log Date'
+                        : 'Diagrams: Live Current'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={showMaterials}
+                    onClick={() => setShowMaterials((v) => !v)}
+                    className={`inline-flex items-center justify-center gap-1.5 min-h-10 sm:min-h-8 px-3 py-1.5 rounded-lg border text-xs font-semibold shadow-2xs transition-colors cursor-pointer ${
+                      showMaterials
+                        ? 'bg-sky-50 border-sky-300 text-sky-800 hover:bg-sky-100'
+                        : 'bg-white border-slate-300 text-slate-500 hover:bg-slate-100'
+                    }`}
+                    title="Toggle materials table on printed daily logs"
+                  >
+                    {showMaterials ? (
+                      <Eye className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>{showMaterials ? 'Materials: On' : 'Materials: Off'}</span>
+                  </button>
+                </>
               )}
             </>
           }
@@ -402,6 +424,7 @@ function DailyLogBatchPrintModalContent({
                       project={project}
                       log={l}
                       showMaterials={showMaterials}
+                      diagramAsOfMode={diagramMode}
                     />
                   )}
                 </div>

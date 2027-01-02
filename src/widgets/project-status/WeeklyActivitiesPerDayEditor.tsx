@@ -3,15 +3,23 @@ import {
   CalendarPlus,
   ClipboardList,
   FileDown,
+  Link2,
   Plus,
+  RefreshCw,
   Trash2,
   X,
 } from 'lucide-react';
+import {
+  findMatchingDailyLogsForActivityDate,
+  hasActivityContent,
+  resolveWeeklyActivityScope,
+} from '@/entities/project/activityLink';
 import { formatDateWithWeekday } from '@/shared/lib/dateUtils';
 import { useFeedbackStore } from '@/shared/state/feedbackStore';
 import { ActivityLocationSelect } from '@/shared/ui/ActivityLocationSelect';
 import type {
   DailyActivityLogEntry,
+  DocumentationPhotoScope,
   FoundationRecord,
   WeeklyReportActivityItem,
   WeeklyReportActivityStatus,
@@ -25,6 +33,16 @@ import {
   getNextWeeklyActivityDate,
   groupWeeklyActivitiesByDate,
 } from '@/entities/project/weeklyReport';
+
+const WEEKLY_ACTIVITY_SCOPE_OPTIONS: ReadonlyArray<{
+  value: DocumentationPhotoScope;
+  label: string;
+  shortLabel: string;
+}> = [
+  { value: 'shared', label: 'Shared (Daily + Weekly)', shortLabel: 'Shared' },
+  { value: 'weekly_only', label: 'Weekly Report Only', shortLabel: 'Weekly Only' },
+  { value: 'daily_only', label: 'Daily Log Only (Moves on Save)', shortLabel: 'Daily Only' },
+];
 
 type VerticalMastOverviewData = ReturnType<typeof buildVerticalMastOverviewData>;
 
@@ -135,11 +153,14 @@ interface WeeklyActivitiesPerDayEditorProps {
   weekStartDate: string;
   weekEndDate: string;
   matchingDailyLogCount: number;
+  unlinkedSharedDailyCount?: number;
   dailyLogs: readonly DailyActivityLogEntry[];
   foundations: readonly FoundationRecord[];
   isVerticalMast: boolean;
   verticalMastOverview: VerticalMastOverviewData | null;
   onChangeActivities: (next: WeeklyReportActivityItem[]) => void;
+  onSyncSharedDailyActivities?: () => void;
+  onRequestRemoveSharedActivity?: (sharedActivityId: string) => void;
   onImportAllFromDailyLogs: () => void;
   onImportDayFromDailyLogs: (dateIso: string) => void;
 }
@@ -149,11 +170,14 @@ export function WeeklyActivitiesPerDayEditor({
   weekStartDate,
   weekEndDate,
   matchingDailyLogCount,
+  unlinkedSharedDailyCount = 0,
   dailyLogs,
   foundations,
   isVerticalMast,
   verticalMastOverview,
   onChangeActivities,
+  onSyncSharedDailyActivities,
+  onRequestRemoveSharedActivity,
   onImportAllFromDailyLogs,
   onImportDayFromDailyLogs,
 }: WeeklyActivitiesPerDayEditorProps) {
@@ -258,8 +282,39 @@ export function WeeklyActivitiesPerDayEditor({
     );
   };
 
-  const handleRemoveDay = (dateKey: string) => {
+  const isLinkedInDailyLogs = (item: WeeklyReportActivityItem): boolean => {
+    const sharedId = item.sharedActivityId;
+    if (!sharedId || resolveWeeklyActivityScope(item) !== 'shared') return false;
+    if (!hasActivityContent(item)) return false;
+    return dailyLogs.some((l) =>
+      (l.activities ?? []).some((d) => d.sharedActivityId === sharedId)
+    );
+  };
+
+  const handleRemoveDay = async (dateKey: string) => {
     const normalized = dateKey.trim();
+    const dayItems = visibleActivities.filter(
+      (item) => (item.date ?? '').trim() === normalized
+    );
+    const linkedSharedIds = dayItems
+      .filter((item) => isLinkedInDailyLogs(item))
+      .map((item) => item.sharedActivityId)
+      .filter((id): id is string => Boolean(id));
+
+    if (linkedSharedIds.length > 0) {
+      const ok = await useFeedbackStore.getState().requestConfirm({
+        tone: 'danger',
+        title: `Delete ${linkedSharedIds.length} Shared Activit${linkedSharedIds.length === 1 ? 'y' : 'ies'}?`,
+        message:
+          'Removing this day includes activities linked with Daily Logs. Deleting them will remove those shared activities from both Weekly Reports and Daily Logs.',
+        confirmLabel: 'Delete from Both',
+      });
+      if (!ok) return;
+      for (const sharedId of linkedSharedIds) {
+        onRequestRemoveSharedActivity?.(sharedId);
+      }
+    }
+
     if (!normalized) {
       setKeepEmptyUndated(false);
     }
@@ -306,16 +361,42 @@ export function WeeklyActivitiesPerDayEditor({
     onChangeActivities(next);
   };
 
-  const handleRemoveItem = (dateKey: string, itemId: string) => {
+  const handleRemoveItem = async (dateKey: string, itemId: string) => {
     const normalized = dateKey.trim();
     const dayItems = visibleActivities.filter(
       (item) => (item.date ?? '').trim() === normalized
     );
+    const targetItem = dayItems.find((i) => i.id === itemId);
+    if (targetItem && isLinkedInDailyLogs(targetItem) && targetItem.sharedActivityId) {
+      const matchedLogs = findMatchingDailyLogsForActivityDate(
+        dailyLogs,
+        normalized
+      );
+      const dayLabel =
+        matchedLogs.length > 0
+          ? `Daily Log Day #${matchedLogs[0].dayNumber} (${matchedLogs[0].date})`
+          : 'matching Daily Logs';
+      const ok = await useFeedbackStore.getState().requestConfirm({
+        tone: 'danger',
+        title: 'Delete Shared Activity?',
+        message: `This activity is linked with ${dayLabel}. Deleting it will remove it from both Weekly Reports and Daily Logs. To keep it in Daily Logs only, switch its visibility to "Daily Only" instead.`,
+        confirmLabel: 'Delete from Both',
+      });
+      if (!ok) return;
+      onRequestRemoveSharedActivity?.(targetItem.sharedActivityId);
+    }
+
     if (dayItems.length <= 1) {
       onChangeActivities(
         visibleActivities.map((item) =>
           item.id === itemId
-            ? { ...item, description: '', location: '', remarks: '' }
+            ? {
+                ...item,
+                sharedActivityId: undefined,
+                description: '',
+                location: '',
+                remarks: '',
+              }
             : item
         )
       );
@@ -363,6 +444,17 @@ export function WeeklyActivitiesPerDayEditor({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 max-w-full min-w-0">
+          {unlinkedSharedDailyCount > 0 && onSyncSharedDailyActivities && (
+            <button
+              type="button"
+              onClick={onSyncSharedDailyActivities}
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 transition cursor-pointer"
+              title="Link unlinked shared activities from matching Daily Logs"
+            >
+              <RefreshCw className="w-3.5 h-3.5 shrink-0" />
+              <span>Sync Daily Activities ({unlinkedSharedDailyCount})</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onImportAllFromDailyLogs}
@@ -487,7 +579,7 @@ export function WeeklyActivitiesPerDayEditor({
                       )}
                       <button
                         type="button"
-                        onClick={() => handleRemoveDay(group.date)}
+                        onClick={() => void handleRemoveDay(group.date)}
                         aria-label={`Remove activity day ${dayIdx + 1}`}
                         title="Remove day and its activities"
                         className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
@@ -505,6 +597,11 @@ export function WeeklyActivitiesPerDayEditor({
                           group.items.length > 1 ||
                           act.description.trim().length > 0 ||
                           (act.remarks ?? '').trim().length > 0;
+                        const scope = resolveWeeklyActivityScope(act);
+                        const matchingDayLogs = group.date
+                          ? findMatchingDailyLogsForActivityDate(dailyLogs, group.date)
+                          : [];
+                        const canMoveToDailyOnly = matchingDayLogs.length > 0;
 
                         return (
                           <li
@@ -542,7 +639,7 @@ export function WeeklyActivitiesPerDayEditor({
                                       group.items.length > 1
                                     ) {
                                       e.preventDefault();
-                                      handleRemoveItem(group.date, act.id);
+                                      void handleRemoveItem(group.date, act.id);
                                     }
                                   }}
                                   placeholder={
@@ -556,7 +653,7 @@ export function WeeklyActivitiesPerDayEditor({
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    handleRemoveItem(group.date, act.id)
+                                    void handleRemoveItem(group.date, act.id)
                                   }
                                   aria-label={`Remove activity ${itemIdx + 1} for day ${dayIdx + 1}`}
                                   title="Remove activity"
@@ -623,6 +720,75 @@ export function WeeklyActivitiesPerDayEditor({
                                   className="w-full min-w-0 h-8 rounded-md border border-slate-200 bg-white px-2.5 text-[11px] text-slate-700 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none"
                                 />
                               </div>
+                            </div>
+
+                            {/* Row 3: Visibility / Daily Log Link Control */}
+                            <div className="sm:pl-7 flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                              <div
+                                className="inline-flex rounded-md border border-slate-200 bg-white p-0.5 text-[10px] font-semibold"
+                                role="group"
+                                aria-label={`Weekly activity ${itemIdx + 1} sharing scope for day ${dayIdx + 1}`}
+                              >
+                                {WEEKLY_ACTIVITY_SCOPE_OPTIONS.map((opt) => {
+                                  const disabled =
+                                    opt.value === 'daily_only' &&
+                                    !canMoveToDailyOnly &&
+                                    scope !== 'daily_only';
+                                  const active = scope === opt.value;
+                                  return (
+                                    <button
+                                      key={opt.value}
+                                      type="button"
+                                      disabled={disabled}
+                                      title={
+                                        disabled
+                                          ? `No Daily Log exists for ${group.date || 'this date'} yet. Create that Daily Log first or keep Shared.`
+                                          : opt.label
+                                      }
+                                      onClick={() =>
+                                        handleUpdateItem(act.id, {
+                                          shareScope: opt.value,
+                                        })
+                                      }
+                                      className={`px-2 py-0.5 rounded transition ${
+                                        active
+                                          ? opt.value === 'shared'
+                                            ? 'bg-emerald-600 text-white shadow-2xs'
+                                            : opt.value === 'daily_only'
+                                              ? 'bg-slate-800 text-white shadow-2xs'
+                                              : 'bg-indigo-600 text-white shadow-2xs'
+                                          : disabled
+                                            ? 'text-slate-300 cursor-not-allowed'
+                                            : 'text-slate-600 hover:text-slate-900 cursor-pointer'
+                                      }`}
+                                    >
+                                      {opt.shortLabel}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <span className="inline-flex items-center gap-1 text-[10px] font-medium text-slate-500">
+                                <Link2 className="w-3 h-3 text-slate-400 shrink-0" />
+                                {scope === 'shared' ? (
+                                  matchingDayLogs.length > 0 ? (
+                                    <span className="text-emerald-700 font-semibold">
+                                      Linked to Day #{matchingDayLogs[0].dayNumber} ({matchingDayLogs[0].date})
+                                    </span>
+                                  ) : group.date ? (
+                                    <span className="text-sky-700">
+                                      Auto-links when Daily Log for {group.date} is created
+                                    </span>
+                                  ) : (
+                                    <span>Set a day date to link with a Daily Log</span>
+                                  )
+                                ) : scope === 'weekly_only' ? (
+                                  <span>Limited to Weekly Report</span>
+                                ) : (
+                                  <span className="text-slate-700 font-semibold">
+                                    Moves to Day #{matchingDayLogs[0]?.dayNumber ?? '?'} on Save
+                                  </span>
+                                )}
+                              </span>
                             </div>
                           </li>
                         );

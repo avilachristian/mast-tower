@@ -264,38 +264,78 @@ export function LidarActivityView() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {FOUNDATION_CHECKLIST_STEPS.map((step) => {
                     const checked = Boolean(activeFooting.checklist[step.key]);
+                    const stageDate =
+                      activeFooting.stageDates?.[step.key] ??
+                      (step.key === 'concretePoured'
+                        ? activeFooting.pourDate ?? ''
+                        : step.key === 'curingAndBackfillDone'
+                          ? activeFooting.completedDate ?? ''
+                          : '');
                     return (
-                      <button
+                      <div
                         key={step.key}
-                        type="button"
-                        onClick={() =>
-                          toggleLidarFootingChecklistItem(
-                            activeFooting.id,
-                            step.key
-                          )
-                        }
-                        className={`flex items-start gap-2 rounded-lg border p-2 text-left text-xs transition cursor-pointer ${
+                        className={`rounded-lg border p-2 text-xs transition space-y-1.5 ${
                           checked
                             ? 'border-emerald-300 bg-emerald-50/70 text-emerald-950'
                             : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
                         }`}
                       >
-                        <span
-                          className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
-                            checked
-                              ? 'bg-emerald-600 border-emerald-600 text-white'
-                              : 'border-slate-300 bg-white'
-                          }`}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            toggleLidarFootingChecklistItem(
+                              activeFooting.id,
+                              step.key
+                            )
+                          }
+                          className="w-full flex items-start gap-2 text-left cursor-pointer"
                         >
-                          {checked && <Check className="w-3 h-3" />}
-                        </span>
-                        <span>
-                          <span className="font-semibold block">{step.shortLabel}</span>
-                          <span className="text-[11px] opacity-75">
-                            {step.label}
+                          <span
+                            className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
+                              checked
+                                ? 'bg-emerald-600 border-emerald-600 text-white'
+                                : 'border-slate-300 bg-white'
+                            }`}
+                          >
+                            {checked && <Check className="w-3 h-3" />}
                           </span>
-                        </span>
-                      </button>
+                          <span>
+                            <span className="font-semibold block">{step.shortLabel}</span>
+                            <span className="text-[11px] opacity-75">
+                              {step.label}
+                            </span>
+                          </span>
+                        </button>
+                        {checked && (
+                          <div className="pl-6 flex items-center justify-between gap-1.5">
+                            {!stageDate ? (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-semibold shrink-0">
+                                Set date
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-medium text-emerald-800 shrink-0">
+                                Date:
+                              </span>
+                            )}
+                            <input
+                              type="date"
+                              aria-label={`Date for ${step.shortLabel}`}
+                              value={stageDate}
+                              onChange={(e) =>
+                                updateLidarFootingDetails(activeFooting.id, {
+                                  stageDates: {
+                                    ...(activeFooting.stageDates ?? {}),
+                                    [step.key]: e.target.value || undefined,
+                                  },
+                                })
+                              }
+                              className={`flex-1 min-w-0 h-7 rounded border px-1.5 text-[11px] bg-white text-slate-800 focus:border-sky-500 focus:outline-none ${
+                                !stageDate ? 'border-amber-400' : 'border-emerald-300'
+                              }`}
+                            />
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
@@ -392,36 +432,75 @@ export function LidarActivityView() {
                     activeSubsystem.id as LidarSubsystemId
                   ).map((step) => {
                     const checked = Boolean(activeSubsystem.checklist[step.key]);
+                    const stageDate =
+                      activeSubsystem.stageDates?.[step.key] ??
+                      (step.key === 'frameMounted'
+                        ? activeSubsystem.installedDate ?? ''
+                        : step.key === 'wiredCommissioned'
+                          ? activeSubsystem.verifiedDate ?? ''
+                          : '');
                     return (
-                      <button
+                      <div
                         key={step.key}
-                        type="button"
-                        onClick={() =>
-                          toggleLidarSubsystemChecklistItem(
-                            activeSubsystem.id as LidarSubsystemId,
-                            step.key
-                          )
-                        }
-                        className={`w-full flex items-start gap-2.5 rounded-lg border p-2.5 text-left text-xs transition cursor-pointer ${
+                        className={`w-full flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2.5 text-xs transition ${
                           checked
                             ? 'border-emerald-300 bg-emerald-50/70 text-emerald-950'
                             : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
                         }`}
                       >
-                        <span
-                          className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
-                            checked
-                              ? 'bg-emerald-600 border-emerald-600 text-white'
-                              : 'border-slate-300 bg-white'
-                          }`}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            toggleLidarSubsystemChecklistItem(
+                              activeSubsystem.id as LidarSubsystemId,
+                              step.key
+                            )
+                          }
+                          className="flex-1 min-w-[200px] flex items-start gap-2.5 text-left cursor-pointer"
                         >
-                          {checked && <Check className="w-3 h-3" />}
-                        </span>
-                        <span>
-                          <span className="font-semibold block">{step.label}</span>
-                          <span className="text-[11px] opacity-75">{step.desc}</span>
-                        </span>
-                      </button>
+                          <span
+                            className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
+                              checked
+                                ? 'bg-emerald-600 border-emerald-600 text-white'
+                                : 'border-slate-300 bg-white'
+                            }`}
+                          >
+                            {checked && <Check className="w-3 h-3" />}
+                          </span>
+                          <span>
+                            <span className="font-semibold block">{step.label}</span>
+                            <span className="text-[11px] opacity-75">{step.desc}</span>
+                          </span>
+                        </button>
+                        {checked && (
+                          <div className="inline-flex items-center gap-1.5 shrink-0 ml-auto">
+                            {!stageDate && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-semibold">
+                                Set date
+                              </span>
+                            )}
+                            <input
+                              type="date"
+                              aria-label={`Date for ${step.label}`}
+                              value={stageDate}
+                              onChange={(e) =>
+                                updateLidarSubsystemDetails(
+                                  activeSubsystem.id as LidarSubsystemId,
+                                  {
+                                    stageDates: {
+                                      ...(activeSubsystem.stageDates ?? {}),
+                                      [step.key]: e.target.value || undefined,
+                                    },
+                                  }
+                                )
+                              }
+                              className={`h-7 rounded border px-1.5 text-[11px] bg-white text-slate-800 focus:border-sky-500 focus:outline-none ${
+                                !stageDate ? 'border-amber-400' : 'border-emerald-300'
+                              }`}
+                            />
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                 </div>

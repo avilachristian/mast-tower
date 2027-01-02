@@ -14,17 +14,20 @@ import {
   X,
 } from 'lucide-react';
 import { formatDateWithWeekday } from '@/entities/project/calculations';
-import { STATUS_META } from '@/entities/project/mast2Baseline';
+import { FOUNDATION_CHECKLIST_STEPS, STATUS_META } from '@/entities/project/mast2Baseline';
 import {
   LIDAR_FOOTING_STATUS_ORDER,
   LIDAR_LAYOUT_VARIANTS,
   LIDAR_SUBSYSTEM_STAGE_ORDER,
   LIDAR_SUBSYSTEM_STATUS_META,
+  getLidarSubsystemChecklistSteps,
   resolveLidarLayoutVariant,
 } from '@/entities/project/lidarBaseline';
 import { buildLidarOverviewData } from '@/entities/project/lidarCalculations';
 import type {
+  FoundationStageChecklist,
   FoundationStatus,
+  LidarSubsystemChecklist,
   LidarSubsystemId,
   LidarSubsystemStatus,
 } from '@/entities/project/types';
@@ -74,16 +77,28 @@ export function LidarStatusView() {
   const [batchFootingStatus, setBatchFootingStatus] = useState<FoundationStatus>('completed');
 
   const [editingFootingId, setEditingFootingId] = useState<string | null>(null);
-  const [footingForm, setFootingForm] = useState({
+  const [footingForm, setFootingForm] = useState<{
+    pourDate: string;
+    completedDate: string;
+    stageDates: Partial<Record<keyof FoundationStageChecklist, string>>;
+    notes: string;
+  }>({
     pourDate: '',
     completedDate: '',
+    stageDates: {},
     notes: '',
   });
 
   const [editingSubId, setEditingSubId] = useState<LidarSubsystemId | null>(null);
-  const [subForm, setSubForm] = useState({
+  const [subForm, setSubForm] = useState<{
+    installedDate: string;
+    verifiedDate: string;
+    stageDates: Partial<Record<keyof LidarSubsystemChecklist, string>>;
+    notes: string;
+  }>({
     installedDate: '',
     verifiedDate: '',
+    stageDates: {},
     notes: '',
   });
 
@@ -541,6 +556,7 @@ export function LidarStatusView() {
                             setSubForm({
                               installedDate: sub.installedDate ?? '',
                               verifiedDate: sub.verifiedDate ?? '',
+                              stageDates: { ...(sub.stageDates ?? {}) },
                               notes: sub.notes ?? '',
                             });
                           }}
@@ -674,10 +690,18 @@ export function LidarStatusView() {
                           <button
                             type="button"
                             onClick={() => {
+                              const nextStageDates = { ...(sub.stageDates ?? {}) };
+                              if (sub.installedDate && !nextStageDates.frameMounted) {
+                                nextStageDates.frameMounted = sub.installedDate;
+                              }
+                              if (sub.verifiedDate && !nextStageDates.wiredCommissioned) {
+                                nextStageDates.wiredCommissioned = sub.verifiedDate;
+                              }
                               setEditingSubId(sub.id);
                               setSubForm({
                                 installedDate: sub.installedDate ?? '',
                                 verifiedDate: sub.verifiedDate ?? '',
+                                stageDates: nextStageDates,
                                 notes: sub.notes ?? '',
                               });
                             }}
@@ -735,10 +759,18 @@ export function LidarStatusView() {
                         <button
                           type="button"
                           onClick={() => {
+                            const nextStageDates = { ...(f.stageDates ?? {}) };
+                            if (f.pourDate && !nextStageDates.concretePoured) {
+                              nextStageDates.concretePoured = f.pourDate;
+                            }
+                            if (f.completedDate && !nextStageDates.curingAndBackfillDone) {
+                              nextStageDates.curingAndBackfillDone = f.completedDate;
+                            }
                             setEditingFootingId(f.id);
                             setFootingForm({
                               pourDate: f.pourDate ?? '',
                               completedDate: f.completedDate ?? '',
+                              stageDates: nextStageDates,
                               notes: f.notes ?? '',
                             });
                           }}
@@ -864,10 +896,18 @@ export function LidarStatusView() {
                           <button
                             type="button"
                             onClick={() => {
+                              const nextStageDates = { ...(f.stageDates ?? {}) };
+                              if (f.pourDate && !nextStageDates.concretePoured) {
+                                nextStageDates.concretePoured = f.pourDate;
+                              }
+                              if (f.completedDate && !nextStageDates.curingAndBackfillDone) {
+                                nextStageDates.curingAndBackfillDone = f.completedDate;
+                              }
                               setEditingFootingId(f.id);
                               setFootingForm({
                                 pourDate: f.pourDate ?? '',
                                 completedDate: f.completedDate ?? '',
+                                stageDates: nextStageDates,
                                 notes: f.notes ?? '',
                               });
                             }}
@@ -899,13 +939,15 @@ export function LidarStatusView() {
       )}
 
       {/* Edit Footing Modal */}
-      {editingFootingId && (
+      {editingFootingId && (() => {
+        const editingFooting = lidar.footings.find((f) => f.id === editingFootingId);
+        return (
         <div
           className="fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setEditingFootingId(null)}
         >
           <div
-            className="bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 shadow-xl w-full max-w-md max-h-[90dvh] overflow-y-auto p-4 space-y-3 text-xs"
+            className="bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 shadow-xl w-full max-w-lg max-h-[90dvh] overflow-y-auto p-4 space-y-3 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -920,28 +962,95 @@ export function LidarStatusView() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <label className="block">
-              <span className="font-semibold text-slate-700">Pour Date</span>
-              <input
-                type="date"
-                value={footingForm.pourDate}
-                onChange={(e) =>
-                  setFootingForm((p) => ({ ...p, pourDate: e.target.value }))
-                }
-                className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
-              />
-            </label>
-            <label className="block">
-              <span className="font-semibold text-slate-700">Completed Date</span>
-              <input
-                type="date"
-                value={footingForm.completedDate}
-                onChange={(e) =>
-                  setFootingForm((p) => ({ ...p, completedDate: e.target.value }))
-                }
-                className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
-              />
-            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block">
+                <span className="font-semibold text-slate-700">Pour Date</span>
+                <input
+                  type="date"
+                  value={footingForm.pourDate}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setFootingForm((p) => ({
+                      ...p,
+                      pourDate: val,
+                      stageDates: { ...p.stageDates, concretePoured: val || undefined },
+                    }));
+                  }}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+                />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-slate-700">Completed Date</span>
+                <input
+                  type="date"
+                  value={footingForm.completedDate}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setFootingForm((p) => ({
+                      ...p,
+                      completedDate: val,
+                      stageDates: {
+                        ...p.stageDates,
+                        curingAndBackfillDone: val || undefined,
+                      },
+                    }));
+                  }}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+                />
+              </label>
+            </div>
+            {editingFooting &&
+              FOUNDATION_CHECKLIST_STEPS.some(
+                (step) => editingFooting.checklist[step.key]
+              ) && (
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-700">
+                    Stage Checklist Dates (Diagram Trace)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {FOUNDATION_CHECKLIST_STEPS.filter(
+                      (step) => editingFooting.checklist[step.key]
+                    ).map((step) => {
+                      const val = footingForm.stageDates[step.key] ?? '';
+                      return (
+                        <label key={step.key} className="block space-y-0.5">
+                          <span className="flex items-center justify-between gap-1 text-[10.5px] font-medium text-slate-600">
+                            <span className="truncate">{step.shortLabel}</span>
+                            {!val && (
+                              <span className="px-1 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[9px] font-semibold shrink-0">
+                                Set date
+                              </span>
+                            )}
+                          </span>
+                          <input
+                            type="date"
+                            value={val}
+                            onChange={(e) => {
+                              const nextVal = e.target.value;
+                              setFootingForm((p) => ({
+                                ...p,
+                                stageDates: {
+                                  ...p.stageDates,
+                                  [step.key]: nextVal || undefined,
+                                },
+                                ...(step.key === 'concretePoured'
+                                  ? { pourDate: nextVal }
+                                  : {}),
+                                ...(step.key === 'curingAndBackfillDone'
+                                  ? { completedDate: nextVal }
+                                  : {}),
+                              }));
+                            }}
+                            className={`w-full h-8 rounded-lg border bg-white px-2 text-xs text-slate-900 ${
+                              !val ? 'border-amber-400' : 'border-slate-300'
+                            }`}
+                          />
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             <label className="block">
               <span className="font-semibold text-slate-700">Notes</span>
               <textarea
@@ -967,6 +1076,7 @@ export function LidarStatusView() {
                   updateLidarFootingDetails(editingFootingId, {
                     pourDate: footingForm.pourDate || undefined,
                     completedDate: footingForm.completedDate || undefined,
+                    stageDates: footingForm.stageDates,
                     notes: footingForm.notes,
                   });
                   setEditingFootingId(null);
@@ -978,16 +1088,19 @@ export function LidarStatusView() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Edit Subsystem Modal */}
-      {editingSubId && (
+      {editingSubId && (() => {
+        const editingSub = lidar.subsystems.find((sub) => sub.id === editingSubId);
+        return (
         <div
           className="fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4"
           onClick={() => setEditingSubId(null)}
         >
           <div
-            className="bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 shadow-xl w-full max-w-md max-h-[90dvh] overflow-y-auto p-4 space-y-3 text-xs"
+            className="bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 shadow-xl w-full max-w-lg max-h-[90dvh] overflow-y-auto p-4 space-y-3 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -1002,28 +1115,100 @@ export function LidarStatusView() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <label className="block">
-              <span className="font-semibold text-slate-700">Installed Date</span>
-              <input
-                type="date"
-                value={subForm.installedDate}
-                onChange={(e) =>
-                  setSubForm((p) => ({ ...p, installedDate: e.target.value }))
-                }
-                className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
-              />
-            </label>
-            <label className="block">
-              <span className="font-semibold text-slate-700">Verified / Commissioned Date</span>
-              <input
-                type="date"
-                value={subForm.verifiedDate}
-                onChange={(e) =>
-                  setSubForm((p) => ({ ...p, verifiedDate: e.target.value }))
-                }
-                className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
-              />
-            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block">
+                <span className="font-semibold text-slate-700">Installed Date</span>
+                <input
+                  type="date"
+                  value={subForm.installedDate}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSubForm((p) => ({
+                      ...p,
+                      installedDate: val,
+                      stageDates: { ...p.stageDates, frameMounted: val || undefined },
+                    }));
+                  }}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+                />
+              </label>
+              <label className="block">
+                <span className="font-semibold text-slate-700">
+                  Verified / Commissioned Date
+                </span>
+                <input
+                  type="date"
+                  value={subForm.verifiedDate}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSubForm((p) => ({
+                      ...p,
+                      verifiedDate: val,
+                      stageDates: {
+                        ...p.stageDates,
+                        wiredCommissioned: val || undefined,
+                      },
+                    }));
+                  }}
+                  className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+                />
+              </label>
+            </div>
+            {editingSub &&
+              getLidarSubsystemChecklistSteps(editingSub.id).some(
+                (step) => editingSub.checklist[step.key]
+              ) && (
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-700">
+                    Stage Checklist Dates (Diagram Trace)
+                  </div>
+                  <div className="space-y-2">
+                    {getLidarSubsystemChecklistSteps(editingSub.id)
+                      .filter((step) => editingSub.checklist[step.key])
+                      .map((step) => {
+                        const val = subForm.stageDates[step.key] ?? '';
+                        return (
+                          <label
+                            key={step.key}
+                            className="flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <span className="flex items-center gap-1.5 text-[11px] font-medium text-slate-700 flex-1 min-w-[160px]">
+                              <span>{step.label}</span>
+                              {!val && (
+                                <span className="px-1 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[9px] font-semibold shrink-0">
+                                  Set date
+                                </span>
+                              )}
+                            </span>
+                            <input
+                              type="date"
+                              value={val}
+                              onChange={(e) => {
+                                const nextVal = e.target.value;
+                                setSubForm((p) => ({
+                                  ...p,
+                                  stageDates: {
+                                    ...p.stageDates,
+                                    [step.key]: nextVal || undefined,
+                                  },
+                                  ...(step.key === 'frameMounted'
+                                    ? { installedDate: nextVal }
+                                    : {}),
+                                  ...(step.key === 'wiredCommissioned'
+                                    ? { verifiedDate: nextVal }
+                                    : {}),
+                                }));
+                              }}
+                              className={`h-8 rounded-lg border bg-white px-2 text-xs text-slate-900 ${
+                                !val ? 'border-amber-400' : 'border-slate-300'
+                              }`}
+                            />
+                          </label>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
             <label className="block">
               <span className="font-semibold text-slate-700">Notes</span>
               <textarea
@@ -1049,6 +1234,7 @@ export function LidarStatusView() {
                   updateLidarSubsystemDetails(editingSubId, {
                     installedDate: subForm.installedDate || undefined,
                     verifiedDate: subForm.verifiedDate || undefined,
+                    stageDates: subForm.stageDates,
                     notes: subForm.notes,
                   });
                   setEditingSubId(null);
@@ -1060,7 +1246,8 @@ export function LidarStatusView() {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

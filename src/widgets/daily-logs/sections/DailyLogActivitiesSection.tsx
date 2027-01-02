@@ -1,17 +1,24 @@
 import { memo, useState } from 'react';
-import { Check, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Check, Link2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import {
   DEFAULT_ACTIVITY_ROUTE_LOCATIONS,
   normalizeCustomActivityLocations,
 } from '@/entities/project/activityLocations';
+import {
+  findMatchingWeeklyReportsForActivityDate,
+  resolveDailyActivityDate,
+  resolveDailyActivityScope,
+} from '@/entities/project/activityLink';
 import { useProjectStore } from '@/shared/state/projectStore';
 import { ActivityLocationSelect } from '@/shared/ui/ActivityLocationSelect';
 import type {
   DailyLogActivityItem,
   DailyLogActivityStatus,
+  DocumentationPhotoScope,
   FoundationRecord,
   GuyLayerRecord,
   TowerSectionRecord,
+  WeeklyProgressReportEntry,
 } from '@/entities/project/types';
 
 const ACTIVITY_STATUS_BADGE: Record<DailyLogActivityStatus, string> = {
@@ -21,9 +28,21 @@ const ACTIVITY_STATUS_BADGE: Record<DailyLogActivityStatus, string> = {
   Delayed: 'bg-amber-50 text-amber-800 border-amber-200',
 };
 
+const ACTIVITY_SCOPE_OPTIONS: ReadonlyArray<{
+  value: DocumentationPhotoScope;
+  label: string;
+  shortLabel: string;
+}> = [
+  { value: 'shared', label: 'Shared (Daily + Weekly)', shortLabel: 'Shared' },
+  { value: 'daily_only', label: 'Daily Log Only', shortLabel: 'Daily' },
+  { value: 'weekly_only', label: 'Weekly Only (Moves on Save)', shortLabel: 'Weekly' },
+];
+
 export interface DailyLogActivitiesSectionProps {
   isVerticalMast: boolean;
   isLidarProject?: boolean;
+  logDate?: string;
+  weeklyReports?: readonly WeeklyProgressReportEntry[];
   activities: DailyLogActivityItem[];
   activitiesSummary: string;
   onActivitiesSummaryChange: (val: string) => void;
@@ -45,6 +64,8 @@ export interface DailyLogActivitiesSectionProps {
 export const DailyLogActivitiesSection = memo(function DailyLogActivitiesSection({
   isVerticalMast,
   isLidarProject = false,
+  logDate = '',
+  weeklyReports = [],
   activities,
   activitiesSummary,
   onActivitiesSummaryChange,
@@ -293,83 +314,120 @@ export const DailyLogActivitiesSection = memo(function DailyLogActivitiesSection
 
       {/* Mobile Compact Cards + Modal Trigger */}
       <div className="md:hidden space-y-2">
-        {activities.map((act, idx) => (
-          <div
-            key={act.id}
-            className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 flex items-start justify-between gap-2.5"
-          >
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[11px] font-bold text-slate-800">
-                  {act.foundationId || 'Site'}
-                </span>
-                <span
-                  className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
-                    ACTIVITY_STATUS_BADGE[act.status]
-                  }`}
-                >
-                  {act.status}
-                </span>
-              </div>
-              <div className="text-xs font-medium text-slate-900">
-                {act.description.trim() || (
-                  <span className="text-slate-400 italic">
-                    Tap Edit to describe activity...
+        {activities.map((act, idx) => {
+          const scope = resolveDailyActivityScope(act);
+          const actDate = resolveDailyActivityDate(act, logDate);
+          const matchingWeeks = actDate
+            ? findMatchingWeeklyReportsForActivityDate(weeklyReports, actDate)
+            : [];
+          const scopeBadge =
+            scope === 'daily_only'
+              ? {
+                  label: 'Daily Only',
+                  tone: 'bg-slate-100 text-slate-700 border-slate-200',
+                }
+              : scope === 'weekly_only'
+                ? {
+                    label:
+                      matchingWeeks.length > 0
+                        ? `Move to Week #${matchingWeeks[0].weekNumber}`
+                        : 'Weekly Only',
+                    tone: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+                  }
+                : matchingWeeks.length > 0
+                  ? {
+                      label: `Shared · Week #${matchingWeeks.map((w) => w.weekNumber).join(', #')}`,
+                      tone: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                    }
+                  : {
+                      label: 'Shared',
+                      tone: 'bg-sky-50 text-sky-700 border-sky-200',
+                    };
+
+          return (
+            <div
+              key={act.id}
+              className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 flex items-start justify-between gap-2.5"
+            >
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[11px] font-bold text-slate-800">
+                    {act.foundationId || 'Site'}
                   </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${
+                      ACTIVITY_STATUS_BADGE[act.status]
+                    }`}
+                  >
+                    {act.status}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${scopeBadge.tone}`}
+                  >
+                    <Link2 className="w-2.5 h-2.5 shrink-0" />
+                    {scopeBadge.label}
+                  </span>
+                </div>
+                <div className="text-xs font-medium text-slate-900">
+                  {act.description.trim() || (
+                    <span className="text-slate-400 italic">
+                      Tap Edit to describe activity...
+                    </span>
+                  )}
+                </div>
+                {(act.planDate || act.actualDate || act.pctComplete !== undefined || (act.delayDays ?? 0) > 0) && (
+                  <div className="flex flex-wrap gap-1.5 text-[10px] text-slate-600">
+                    {act.planDate && (
+                      <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 tabular-nums">
+                        Plan: {act.planDate}
+                      </span>
+                    )}
+                    {act.actualDate && (
+                      <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 tabular-nums">
+                        Actual: {act.actualDate}
+                      </span>
+                    )}
+                    {act.pctComplete !== undefined && (
+                      <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-semibold tabular-nums">
+                        {act.pctComplete}%
+                      </span>
+                    )}
+                    {(act.delayDays ?? 0) > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700 font-semibold tabular-nums">
+                        Delay: {act.delayDays}d
+                      </span>
+                    )}
+                  </div>
+                )}
+                {act.remarks && (
+                  <div className="text-[11px] text-slate-500">
+                    Remarks: {act.remarks}
+                  </div>
                 )}
               </div>
-              {(act.planDate || act.actualDate || act.pctComplete !== undefined || (act.delayDays ?? 0) > 0) && (
-                <div className="flex flex-wrap gap-1.5 text-[10px] text-slate-600">
-                  {act.planDate && (
-                    <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 tabular-nums">
-                      Plan: {act.planDate}
-                    </span>
-                  )}
-                  {act.actualDate && (
-                    <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 tabular-nums">
-                      Actual: {act.actualDate}
-                    </span>
-                  )}
-                  {act.pctComplete !== undefined && (
-                    <span className="px-1.5 py-0.5 rounded bg-white border border-slate-200 font-semibold tabular-nums">
-                      {act.pctComplete}%
-                    </span>
-                  )}
-                  {(act.delayDays ?? 0) > 0 && (
-                    <span className="px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700 font-semibold tabular-nums">
-                      Delay: {act.delayDays}d
-                    </span>
-                  )}
-                </div>
-              )}
-              {act.remarks && (
-                <div className="text-[11px] text-slate-500">
-                  Remarks: {act.remarks}
-                </div>
-              )}
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onOpenEditModal(act, idx)}
+                  aria-label="Edit activity"
+                  title="Edit Activity"
+                  className="h-10 w-10 inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-sky-50 hover:text-sky-700 cursor-pointer"
+                >
+                  <Pencil className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onRemoveActivityRow(idx)}
+                  aria-label="Remove activity"
+                  title="Remove Activity"
+                  className="h-10 w-10 inline-flex items-center justify-center rounded-lg border border-rose-200 bg-white text-rose-500 hover:bg-rose-50 cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </div>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => onOpenEditModal(act, idx)}
-                aria-label="Edit activity"
-                title="Edit Activity"
-                className="h-10 w-10 inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-sky-50 hover:text-sky-700 cursor-pointer"
-              >
-                <Pencil className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onRemoveActivityRow(idx)}
-                aria-label="Remove activity"
-                title="Remove Activity"
-                className="h-10 w-10 inline-flex items-center justify-center rounded-lg border border-rose-200 bg-white text-rose-500 hover:bg-rose-50 cursor-pointer"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Desktop Table View */}
@@ -385,146 +443,220 @@ export const DailyLogActivitiesSection = memo(function DailyLogActivitiesSection
               <th className="px-1.5 py-1.5 font-semibold w-14 text-center">%</th>
               <th className="px-1.5 py-1.5 font-semibold w-14 text-center">Delay</th>
               <th className="px-2 py-1.5 font-semibold">Remarks</th>
+              <th className="px-2 py-1.5 font-semibold w-36">Link / Scope</th>
               <th className="w-7" />
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {activities.map((act, idx) => (
-              <tr key={act.id}>
-                <td className="px-1.5 py-1">
-                  <ActivityLocationSelect
-                    emptyLabel="Site"
-                    ariaLabel="Activity location"
-                    value={act.foundationId ?? ''}
-                    foundations={foundations}
-                    isVerticalMast={isVerticalMast}
-                    isLidarProject={isLidarProject}
-                    lidarLocations={lidarLocations}
-                    verticalMastSections={verticalMastSections}
-                    verticalMastGuyLayers={verticalMastGuyLayers}
-                    customLocations={customActivityLocationsRaw}
-                    onChange={(nextLoc) =>
-                      onUpdateActivityRow(idx, { foundationId: nextLoc })
-                    }
-                    className="w-full min-w-[95px] rounded border border-slate-200 bg-white px-1.5 py-1 text-[11px] font-semibold text-slate-700"
-                  />
-                </td>
-                <td className="px-1 py-1">
-                  <input
-                    type="text"
-                    value={act.description}
-                    onChange={(e) =>
-                      onUpdateActivityRow(idx, { description: e.target.value })
-                    }
-                    placeholder="Activity description"
-                    className="w-full min-w-[140px] rounded border border-slate-300 px-1.5 py-1 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
-                  />
-                </td>
-                <td className="px-1 py-1">
-                  <input
-                    type="date"
-                    aria-label="Activity plan date"
-                    value={act.planDate ?? ''}
-                    onChange={(e) =>
-                      onUpdateActivityRow(idx, { planDate: e.target.value })
-                    }
-                    className="w-full rounded border border-slate-200 px-1 py-1 text-[11px] text-slate-700 focus:border-sky-500 focus:outline-none"
-                  />
-                </td>
-                <td className="px-1 py-1">
-                  <input
-                    type="date"
-                    aria-label="Activity actual date"
-                    value={act.actualDate ?? ''}
-                    onChange={(e) =>
-                      onUpdateActivityRow(idx, { actualDate: e.target.value })
-                    }
-                    className="w-full rounded border border-slate-200 px-1 py-1 text-[11px] text-slate-700 focus:border-sky-500 focus:outline-none"
-                  />
-                </td>
-                <td className="px-1 py-1">
-                  <select
-                    value={act.status}
-                    onChange={(e) =>
-                      onUpdateActivityRow(idx, {
-                        status: e.target.value as DailyLogActivityStatus,
-                      })
-                    }
-                    aria-label="Activity status"
-                    className="w-full min-w-[84px] rounded border border-slate-300 bg-white px-1 py-1 text-[11px] font-semibold text-slate-800"
-                  >
-                    {activityStatuses.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                </td>
-                <td className="px-1 py-1">
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    aria-label="Activity percentage complete"
-                    value={act.pctComplete ?? ''}
-                    placeholder={
-                      act.status === 'Completed'
-                        ? '100'
-                        : act.status === 'Ongoing'
-                          ? '50'
-                          : '0'
-                    }
-                    onChange={(e) =>
-                      onUpdateActivityRow(idx, {
-                        pctComplete:
-                          e.target.value === ''
-                            ? undefined
-                            : Math.max(
-                                0,
-                                Math.min(100, Number(e.target.value) || 0)
-                              ),
-                      })
-                    }
-                    className="w-full rounded border border-slate-200 px-1 py-1 text-[11px] text-center text-slate-800 focus:border-sky-500 focus:outline-none"
-                  />
-                </td>
-                <td className="px-1 py-1">
-                  <input
-                    type="number"
-                    min={0}
-                    aria-label="Activity delay days"
-                    value={act.delayDays ?? 0}
-                    onChange={(e) =>
-                      onUpdateActivityRow(idx, {
-                        delayDays: Math.max(0, Number(e.target.value) || 0),
-                      })
-                    }
-                    className="w-full rounded border border-slate-200 px-1 py-1 text-[11px] text-center text-slate-800 focus:border-sky-500 focus:outline-none"
-                  />
-                </td>
-                <td className="px-1 py-1">
-                  <input
-                    type="text"
-                    value={act.remarks ?? ''}
-                    onChange={(e) =>
-                      onUpdateActivityRow(idx, { remarks: e.target.value })
-                    }
-                    placeholder="Remarks"
-                    className="w-full min-w-[85px] rounded border border-slate-200 px-1.5 py-1 text-[11px] text-slate-700 focus:border-sky-500 focus:outline-none"
-                  />
-                </td>
-                <td className="pr-1.5 py-1 text-center">
-                  <button
-                    type="button"
-                    onClick={() => onRemoveActivityRow(idx)}
-                    aria-label="Remove activity"
-                    className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </td>
-              </tr>
-            ))}
+            {activities.map((act, idx) => {
+              const scope = resolveDailyActivityScope(act);
+              const actDate = resolveDailyActivityDate(act, logDate);
+              const matchingWeeks = actDate
+                ? findMatchingWeeklyReportsForActivityDate(weeklyReports, actDate)
+                : [];
+              const canMoveToWeeklyOnly = matchingWeeks.length > 0;
+
+              return (
+                <tr key={act.id}>
+                  <td className="px-1.5 py-1 align-top">
+                    <ActivityLocationSelect
+                      emptyLabel="Site"
+                      ariaLabel="Activity location"
+                      value={act.foundationId ?? ''}
+                      foundations={foundations}
+                      isVerticalMast={isVerticalMast}
+                      isLidarProject={isLidarProject}
+                      lidarLocations={lidarLocations}
+                      verticalMastSections={verticalMastSections}
+                      verticalMastGuyLayers={verticalMastGuyLayers}
+                      customLocations={customActivityLocationsRaw}
+                      onChange={(nextLoc) =>
+                        onUpdateActivityRow(idx, { foundationId: nextLoc })
+                      }
+                      className="w-full min-w-[95px] rounded border border-slate-200 bg-white px-1.5 py-1 text-[11px] font-semibold text-slate-700"
+                    />
+                  </td>
+                  <td className="px-1 py-1 align-top">
+                    <input
+                      type="text"
+                      value={act.description}
+                      onChange={(e) =>
+                        onUpdateActivityRow(idx, { description: e.target.value })
+                      }
+                      placeholder="Activity description"
+                      className="w-full min-w-[140px] rounded border border-slate-300 px-1.5 py-1 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
+                    />
+                  </td>
+                  <td className="px-1 py-1 align-top">
+                    <input
+                      type="date"
+                      aria-label="Activity plan date"
+                      value={act.planDate ?? ''}
+                      onChange={(e) =>
+                        onUpdateActivityRow(idx, { planDate: e.target.value })
+                      }
+                      className="w-full rounded border border-slate-200 px-1 py-1 text-[11px] text-slate-700 focus:border-sky-500 focus:outline-none"
+                    />
+                  </td>
+                  <td className="px-1 py-1 align-top">
+                    <input
+                      type="date"
+                      aria-label="Activity actual date"
+                      value={act.actualDate ?? ''}
+                      onChange={(e) =>
+                        onUpdateActivityRow(idx, { actualDate: e.target.value })
+                      }
+                      className="w-full rounded border border-slate-200 px-1 py-1 text-[11px] text-slate-700 focus:border-sky-500 focus:outline-none"
+                    />
+                  </td>
+                  <td className="px-1 py-1 align-top">
+                    <select
+                      value={act.status}
+                      onChange={(e) =>
+                        onUpdateActivityRow(idx, {
+                          status: e.target.value as DailyLogActivityStatus,
+                        })
+                      }
+                      aria-label="Activity status"
+                      className="w-full min-w-[84px] rounded border border-slate-300 bg-white px-1 py-1 text-[11px] font-semibold text-slate-800"
+                    >
+                      {activityStatuses.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                  <td className="px-1 py-1 align-top">
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      aria-label="Activity percentage complete"
+                      value={act.pctComplete ?? ''}
+                      placeholder={
+                        act.status === 'Completed'
+                          ? '100'
+                          : act.status === 'Ongoing'
+                            ? '50'
+                            : '0'
+                      }
+                      onChange={(e) =>
+                        onUpdateActivityRow(idx, {
+                          pctComplete:
+                            e.target.value === ''
+                              ? undefined
+                              : Math.max(
+                                  0,
+                                  Math.min(100, Number(e.target.value) || 0)
+                                ),
+                        })
+                      }
+                      className="w-full rounded border border-slate-200 px-1 py-1 text-[11px] text-center text-slate-800 focus:border-sky-500 focus:outline-none"
+                    />
+                  </td>
+                  <td className="px-1 py-1 align-top">
+                    <input
+                      type="number"
+                      min={0}
+                      aria-label="Activity delay days"
+                      value={act.delayDays ?? 0}
+                      onChange={(e) =>
+                        onUpdateActivityRow(idx, {
+                          delayDays: Math.max(0, Number(e.target.value) || 0),
+                        })
+                      }
+                      className="w-full rounded border border-slate-200 px-1 py-1 text-[11px] text-center text-slate-800 focus:border-sky-500 focus:outline-none"
+                    />
+                  </td>
+                  <td className="px-1 py-1 align-top">
+                    <input
+                      type="text"
+                      value={act.remarks ?? ''}
+                      onChange={(e) =>
+                        onUpdateActivityRow(idx, { remarks: e.target.value })
+                      }
+                      placeholder="Remarks"
+                      className="w-full min-w-[85px] rounded border border-slate-200 px-1.5 py-1 text-[11px] text-slate-700 focus:border-sky-500 focus:outline-none"
+                    />
+                  </td>
+                  <td className="px-1.5 py-1 align-top">
+                    <div className="space-y-0.5">
+                      <div
+                        className="inline-flex rounded border border-slate-200 bg-slate-50 p-0.5 text-[9.5px] font-semibold"
+                        role="group"
+                        aria-label={`Activity sharing scope ${idx + 1}`}
+                      >
+                        {ACTIVITY_SCOPE_OPTIONS.map((opt) => {
+                          const disabled =
+                            opt.value === 'weekly_only' &&
+                            !canMoveToWeeklyOnly &&
+                            scope !== 'weekly_only';
+                          const active = scope === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              disabled={disabled}
+                              title={
+                                disabled
+                                  ? `No Weekly Report covers ${actDate || 'this date'} yet. Create that Weekly Report first or keep Shared.`
+                                  : opt.label
+                              }
+                              onClick={() =>
+                                onUpdateActivityRow(idx, { shareScope: opt.value })
+                              }
+                              className={`px-1.5 py-0.5 rounded transition ${
+                                active
+                                  ? opt.value === 'shared'
+                                    ? 'bg-emerald-600 text-white shadow-2xs'
+                                    : opt.value === 'weekly_only'
+                                      ? 'bg-indigo-600 text-white shadow-2xs'
+                                      : 'bg-slate-800 text-white shadow-2xs'
+                                  : disabled
+                                    ? 'text-slate-300 cursor-not-allowed'
+                                    : 'text-slate-600 hover:text-slate-900 cursor-pointer'
+                              }`}
+                            >
+                              {opt.shortLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="text-[9.5px] leading-tight text-slate-500 truncate max-w-[140px]">
+                        {scope === 'shared' ? (
+                          matchingWeeks.length > 0 ? (
+                            <span className="text-emerald-700 font-semibold">
+                              Week #{matchingWeeks.map((w) => w.weekNumber).join(', #')}
+                            </span>
+                          ) : (
+                            <span className="text-sky-700">
+                              Auto-links to Week
+                            </span>
+                          )
+                        ) : scope === 'daily_only' ? (
+                          <span>Daily only</span>
+                        ) : (
+                          <span className="text-indigo-700 font-semibold">
+                            Moves to Week #{matchingWeeks[0]?.weekNumber ?? '?'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </td>
+                  <td className="pr-1.5 py-1 align-top text-center">
+                    <button
+                      type="button"
+                      onClick={() => onRemoveActivityRow(idx)}
+                      aria-label="Remove activity"
+                      className="p-1 text-slate-400 hover:text-rose-600 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

@@ -7,7 +7,6 @@ import {
 } from 'lucide-react';
 import {
   buildFoundationActivityReportData,
-  formatDateWithWeekday,
 } from '@/entities/project/calculations';
 import {
   FOUNDATION_SPECS,
@@ -95,6 +94,9 @@ export function FoundationActivityReportView({
   const updateFoundationStatus = useProjectStore((s) => s.updateFoundationStatus);
   const toggleFoundationChecklistItem = useProjectStore(
     (s) => s.toggleFoundationChecklistItem
+  );
+  const updateFoundationDetails = useProjectStore(
+    (s) => s.updateFoundationDetails
   );
   const updateFoundationCustomSpecs = useProjectStore(
     (s) => s.updateFoundationCustomSpecs
@@ -297,57 +299,120 @@ export function FoundationActivityReportView({
                 </div>
 
                 <div className="p-3 space-y-1.5">
-                  {report.tasks.map((task, idx) => (
-                    <button
-                      key={task.key}
-                      type="button"
-                      onClick={() =>
-                        toggleFoundationChecklistItem(selectedFoundation.id, task.key)
-                      }
-                      className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg border text-left text-xs transition cursor-pointer ${
-                        task.done
-                          ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
-                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2 font-medium">
-                        {task.done ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                        ) : (
-                          <Circle className="w-4 h-4 text-slate-400 shrink-0" />
-                        )}
-                        <span>
-                          {idx + 1}. {task.description}
-                        </span>
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${
+                  {report.tasks.map((task, idx) => {
+                    const stageDateValue =
+                      selectedFoundation.stageDates?.[task.key] ??
+                      (task.key === 'concretePoured'
+                        ? selectedFoundation.pourDate ?? ''
+                        : task.key === 'curingAndBackfillDone'
+                          ? selectedFoundation.completedDate ?? ''
+                          : '');
+                    return (
+                      <div
+                        key={task.key}
+                        className={`w-full flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border text-xs transition ${
                           task.done
-                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                            : 'bg-slate-100 text-slate-600 border-slate-200'
+                            ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                         }`}
                       >
-                        {task.statusLabel}
-                      </span>
-                    </button>
-                  ))}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            toggleFoundationChecklistItem(selectedFoundation.id, task.key)
+                          }
+                          className="flex-1 min-w-[200px] flex items-center gap-2 font-medium text-left cursor-pointer py-0.5"
+                        >
+                          {task.done ? (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          ) : (
+                            <Circle className="w-4 h-4 text-slate-400 shrink-0" />
+                          )}
+                          <span>
+                            {idx + 1}. {task.description}
+                          </span>
+                        </button>
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0 ml-auto">
+                          {task.done && (
+                            <div className="inline-flex items-center gap-1">
+                              {!stageDateValue && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-semibold">
+                                  Set date
+                                </span>
+                              )}
+                              <input
+                                type="date"
+                                aria-label={`Date for ${task.description}`}
+                                value={stageDateValue}
+                                onChange={(e) =>
+                                  updateFoundationDetails(selectedFoundation.id, {
+                                    stageDates: {
+                                      ...(selectedFoundation.stageDates ?? {}),
+                                      [task.key]: e.target.value || undefined,
+                                    },
+                                  })
+                                }
+                                className={`h-7 rounded border px-1.5 text-[11px] bg-white text-slate-800 focus:border-sky-500 focus:outline-none ${
+                                  !stageDateValue
+                                    ? 'border-amber-400'
+                                    : 'border-emerald-300'
+                                }`}
+                              />
+                            </div>
+                          )}
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border shrink-0 ${
+                              task.done
+                                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                : 'bg-slate-100 text-slate-600 border-slate-200'
+                            }`}
+                          >
+                            {task.statusLabel}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
 
-                {/* Dates Quick Info */}
-                {(selectedFoundation.pourDate || selectedFoundation.completedDate) && (
-                  <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-2 text-[11px] text-slate-700 flex flex-wrap gap-4">
-                    {selectedFoundation.pourDate && (
-                      <div>
-                        Pour Date:{' '}
-                        <strong>{formatDateWithWeekday(selectedFoundation.pourDate)}</strong>
-                      </div>
-                    )}
-                    {selectedFoundation.completedDate && (
-                      <div>
-                        Completed Date:{' '}
-                        <strong>{formatDateWithWeekday(selectedFoundation.completedDate)}</strong>
-                      </div>
-                    )}
+                {/* Dates Quick Info & Direct Milestone Override */}
+                {(selectedFoundation.pourDate ||
+                  selectedFoundation.completedDate ||
+                  selectedFoundation.checklist.concretePoured ||
+                  selectedFoundation.checklist.curingAndBackfillDone) && (
+                  <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-2.5 text-[11px] text-slate-700 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-600 shrink-0">
+                        Pour Date:
+                      </span>
+                      <input
+                        type="date"
+                        aria-label="Foundation Pour Date"
+                        value={selectedFoundation.pourDate ?? ''}
+                        onChange={(e) =>
+                          updateFoundationDetails(selectedFoundation.id, {
+                            pourDate: e.target.value || undefined,
+                          })
+                        }
+                        className="h-7 rounded border border-slate-300 bg-white px-2 text-[11px] text-slate-900 focus:border-sky-500 focus:outline-none"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-600 shrink-0">
+                        Completed Date:
+                      </span>
+                      <input
+                        type="date"
+                        aria-label="Foundation Completed Date"
+                        value={selectedFoundation.completedDate ?? ''}
+                        onChange={(e) =>
+                          updateFoundationDetails(selectedFoundation.id, {
+                            completedDate: e.target.value || undefined,
+                          })
+                        }
+                        className="h-7 rounded border border-slate-300 bg-white px-2 text-[11px] text-slate-900 focus:border-sky-500 focus:outline-none"
+                      />
+                    </label>
                   </div>
                 )}
               </div>

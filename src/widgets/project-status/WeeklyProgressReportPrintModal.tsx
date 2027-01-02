@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Layers, Package, Trees } from 'lucide-react';
+import { CalendarClock, Layers, Package, Trees } from 'lucide-react';
 import type {
   MastProjectState,
   WeeklyProgressReportEntry,
@@ -42,6 +42,11 @@ export function WeeklyProgressReportPrintModal({
   );
   const [showIndividualFoundationStatus, setShowIndividualFoundationStatus] =
     useState<boolean>(() => report.showIndividualFoundationStatusOnPrint !== false);
+  const [diagramTraceDate, setDiagramTraceDate] = useState<string>(() =>
+    report.disableDiagramDateTrace
+      ? ''
+      : report.diagramAsOfDate?.trim() || report.weekEndDate?.trim() || ''
+  );
 
   useEffect(() => {
     setShowMaterialDelivery(report.showMaterialDeliveryOnPrint !== false);
@@ -49,11 +54,19 @@ export function WeeklyProgressReportPrintModal({
     setShowIndividualFoundationStatus(
       report.showIndividualFoundationStatusOnPrint !== false
     );
+    setDiagramTraceDate(
+      report.disableDiagramDateTrace
+        ? ''
+        : report.diagramAsOfDate?.trim() || report.weekEndDate?.trim() || ''
+    );
   }, [
     report.id,
     report.showMaterialDeliveryOnPrint,
     report.showLogHaulingOnPrint,
     report.showIndividualFoundationStatusOnPrint,
+    report.diagramAsOfDate,
+    report.disableDiagramDateTrace,
+    report.weekEndDate,
     open,
   ]);
 
@@ -139,6 +152,37 @@ export function WeeklyProgressReportPrintModal({
           <span>Log Hauling</span>
         </label>
       )}
+      <div className="inline-flex items-center gap-1.5 h-9 px-2 rounded-lg border border-slate-300 bg-white text-xs">
+        <CalendarClock className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+        <span className="font-semibold text-slate-600 hidden sm:inline">Diagram:</span>
+        <input
+          type="date"
+          aria-label="Diagram as-of date"
+          value={diagramTraceDate}
+          onChange={(e) => setDiagramTraceDate(e.target.value)}
+          className="h-7 rounded border border-slate-200 px-1.5 text-[11px] font-medium text-slate-800 focus:border-sky-500 focus:outline-none"
+        />
+        <button
+          type="button"
+          onClick={() =>
+            setDiagramTraceDate(
+              diagramTraceDate ? '' : report.weekEndDate || ''
+            )
+          }
+          className={`px-2 py-0.5 rounded text-[11px] font-semibold cursor-pointer transition ${
+            diagramTraceDate
+              ? 'bg-sky-50 text-sky-700 hover:bg-sky-100 border border-sky-200'
+              : 'bg-emerald-50 text-emerald-800 border border-emerald-300'
+          }`}
+          title={
+            diagramTraceDate
+              ? 'Switch to Live Current project diagram'
+              : `Trace diagram as of Week End (${report.weekEndDate})`
+          }
+        >
+          {diagramTraceDate ? 'Live' : 'Week End'}
+        </button>
+      </div>
     </div>
   );
 
@@ -183,6 +227,7 @@ export function WeeklyProgressReportPrintModal({
                 showMaterialDelivery={showMaterialDelivery}
                 showLogHauling={showLogHauling}
                 showIndividualFoundationStatus={showIndividualFoundationStatus}
+                diagramTraceDateOverride={diagramTraceDate}
               />
             </div>
           </div>

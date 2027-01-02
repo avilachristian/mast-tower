@@ -4,6 +4,11 @@ import { ImagePlus, Trash2, X } from 'lucide-react';
 import { ActivityLocationSelect } from '@/shared/ui/ActivityLocationSelect';
 import { computeDailyLogMaterialRemaining } from '@/entities/project/calculations';
 import {
+  findMatchingWeeklyReportsForActivityDate,
+  resolveDailyActivityDate,
+  resolveDailyActivityScope,
+} from '@/entities/project/activityLink';
+import {
   findMatchingWeeklyReportsForDate,
   resolveDailyDocDate,
   resolveDailyDocumentationScope,
@@ -554,6 +559,78 @@ export function DailyLogRowEditorModal({
                   className="w-full h-11 rounded-xl border border-slate-300 px-3 text-sm text-slate-800 focus:border-sky-500 focus:outline-none"
                 />
               </label>
+
+              <div className="space-y-1">
+                <span className="text-xs font-bold uppercase tracking-wide text-slate-600 block">
+                  Visibility / Weekly Link
+                </span>
+                {(() => {
+                  const scope = resolveDailyActivityScope(draft.item);
+                  const actDate = resolveDailyActivityDate(draft.item, logDate);
+                  const matchingWeeks = actDate
+                    ? findMatchingWeeklyReportsForActivityDate(weeklyReports, actDate)
+                    : [];
+                  const opts: Array<{
+                    value: DocumentationPhotoScope;
+                    label: string;
+                  }> = [
+                    { value: 'shared', label: 'Shared (Daily + Weekly)' },
+                    { value: 'daily_only', label: 'Daily Only' },
+                    { value: 'weekly_only', label: 'Weekly Only' },
+                  ];
+                  return (
+                    <div className="space-y-1">
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {opts.map((opt) => {
+                          const disabled =
+                            opt.value === 'weekly_only' &&
+                            matchingWeeks.length === 0 &&
+                            scope !== 'weekly_only';
+                          const active = scope === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              disabled={disabled}
+                              onClick={() =>
+                                setDraft({
+                                  ...draft,
+                                  item: {
+                                    ...draft.item,
+                                    shareScope: opt.value,
+                                  },
+                                })
+                              }
+                              className={`h-10 px-2 rounded-xl border text-[11px] font-semibold transition ${
+                                active
+                                  ? opt.value === 'shared'
+                                    ? 'bg-emerald-600 border-emerald-600 text-white'
+                                    : opt.value === 'weekly_only'
+                                      ? 'bg-indigo-600 border-indigo-600 text-white'
+                                      : 'bg-slate-800 border-slate-800 text-white'
+                                  : disabled
+                                    ? 'bg-slate-50 border-slate-200 text-slate-300 cursor-not-allowed'
+                                    : 'bg-white border-slate-300 text-slate-700 cursor-pointer'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        {scope === 'shared'
+                          ? matchingWeeks.length > 0
+                            ? `Linked with Week #${matchingWeeks.map((w) => w.weekNumber).join(', #')}`
+                            : 'Auto-links when a Weekly Report covers this date.'
+                          : scope === 'daily_only'
+                            ? 'Shown only in Daily Logs.'
+                            : 'Moves to the matching Weekly Report on Save.'}
+                      </p>
+                    </div>
+                  );
+                })()}
+              </div>
             </>
           )}
 

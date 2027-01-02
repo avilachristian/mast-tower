@@ -18,6 +18,8 @@ import { formatDateWithWeekday } from '@/entities/project/calculations';
 import type {
   GuyLayerRecord,
   GuyLayerStatus,
+  SectorId,
+  TowerSectionChecklist,
   TowerSectionRecord,
   TowerSectionStatus,
 } from '@/entities/project/types';
@@ -26,6 +28,7 @@ import {
   SIMPLIFIED_TOWER_SECTION_STATUSES,
   TOWER_SECTION_STATUS_META,
   VERTICAL_MAST_DESIGN_SPECS,
+  getTowerSectionChecklistSteps,
 } from '@/entities/project/verticalMastBaseline';
 import { buildVerticalMastOverviewData } from '@/entities/project/verticalMastCalculations';
 import { useProjectStore } from '@/shared/state/projectStore';
@@ -68,18 +71,38 @@ export function VerticalMastStatusView() {
 
   // Edit modals
   const [editingSectionId, setEditingSectionId] = useState<string | null>(null);
-  const [secForm, setSecForm] = useState({
+  const [secForm, setSecForm] = useState<{
+    installedDate: string;
+    verifiedDate: string;
+    stageDates: Partial<Record<keyof TowerSectionChecklist, string>>;
+    verticalityMm: string;
+    notes: string;
+  }>({
     installedDate: '',
     verifiedDate: '',
+    stageDates: {},
     verticalityMm: '',
     notes: '',
   });
 
   const [editingLayerId, setEditingLayerId] = useState<string | null>(null);
-  const [layerForm, setLayerForm] = useState({
+  const [layerForm, setLayerForm] = useState<{
+    installedDate: string;
+    verifiedDate: string;
+    notes: string;
+    sectorDates: Record<
+      Exclude<SectorId, 'CENTER'>,
+      { pulledDate: string; terminatedDate: string; tensionedDate: string }
+    >;
+  }>({
     installedDate: '',
     verifiedDate: '',
     notes: '',
+    sectorDates: {
+      I: { pulledDate: '', terminatedDate: '', tensionedDate: '' },
+      II: { pulledDate: '', terminatedDate: '', tensionedDate: '' },
+      III: { pulledDate: '', terminatedDate: '', tensionedDate: '' },
+    },
   });
 
   const {
@@ -115,10 +138,20 @@ export function VerticalMastStatusView() {
   }, [selectedMastTarget, vm.guyLayers, vm.sections]);
 
   const handleOpenSectionEdit = (sec: TowerSectionRecord) => {
+    const stageDates: Partial<Record<keyof TowerSectionChecklist, string>> = {
+      ...(sec.stageDates ?? {}),
+    };
+    if (sec.installedDate && !stageDates.hoistedInPosition) {
+      stageDates.hoistedInPosition = sec.installedDate;
+    }
+    if (sec.verifiedDate && !stageDates.plumbedAndInspected) {
+      stageDates.plumbedAndInspected = sec.verifiedDate;
+    }
     setEditingSectionId(sec.id);
     setSecForm({
       installedDate: sec.installedDate ?? '',
       verifiedDate: sec.verifiedDate ?? '',
+      stageDates,
       verticalityMm: sec.verticalityMm ?? '',
       notes: sec.notes ?? '',
     });
@@ -129,6 +162,7 @@ export function VerticalMastStatusView() {
     updateTowerSectionDetails(editingSectionId, {
       installedDate: secForm.installedDate,
       verifiedDate: secForm.verifiedDate,
+      stageDates: secForm.stageDates,
       verticalityMm: secForm.verticalityMm,
       notes: secForm.notes,
     });
@@ -141,15 +175,53 @@ export function VerticalMastStatusView() {
       installedDate: layer.installedDate ?? '',
       verifiedDate: layer.verifiedDate ?? '',
       notes: layer.notes ?? '',
+      sectorDates: {
+        I: {
+          pulledDate: layer.sectors.I.pulledDate ?? '',
+          terminatedDate: layer.sectors.I.terminatedDate ?? '',
+          tensionedDate: layer.sectors.I.tensionedDate ?? '',
+        },
+        II: {
+          pulledDate: layer.sectors.II.pulledDate ?? '',
+          terminatedDate: layer.sectors.II.terminatedDate ?? '',
+          tensionedDate: layer.sectors.II.tensionedDate ?? '',
+        },
+        III: {
+          pulledDate: layer.sectors.III.pulledDate ?? '',
+          terminatedDate: layer.sectors.III.terminatedDate ?? '',
+          tensionedDate: layer.sectors.III.tensionedDate ?? '',
+        },
+      },
     });
   };
 
   const handleSaveLayerEdit = () => {
-    if (!editingLayerId) return;
+    if (!editingLayerId || !editingLayer) return;
+    const nextSectors = {
+      I: {
+        ...editingLayer.sectors.I,
+        pulledDate: layerForm.sectorDates.I.pulledDate.trim() || undefined,
+        terminatedDate: layerForm.sectorDates.I.terminatedDate.trim() || undefined,
+        tensionedDate: layerForm.sectorDates.I.tensionedDate.trim() || undefined,
+      },
+      II: {
+        ...editingLayer.sectors.II,
+        pulledDate: layerForm.sectorDates.II.pulledDate.trim() || undefined,
+        terminatedDate: layerForm.sectorDates.II.terminatedDate.trim() || undefined,
+        tensionedDate: layerForm.sectorDates.II.tensionedDate.trim() || undefined,
+      },
+      III: {
+        ...editingLayer.sectors.III,
+        pulledDate: layerForm.sectorDates.III.pulledDate.trim() || undefined,
+        terminatedDate: layerForm.sectorDates.III.terminatedDate.trim() || undefined,
+        tensionedDate: layerForm.sectorDates.III.tensionedDate.trim() || undefined,
+      },
+    };
     updateGuyLayerDetails(editingLayerId, {
-      installedDate: layerForm.installedDate,
-      verifiedDate: layerForm.verifiedDate,
+      installedDate: layerForm.installedDate.trim() || undefined,
+      verifiedDate: layerForm.verifiedDate.trim() || undefined,
       notes: layerForm.notes,
+      sectors: nextSectors,
     });
     setEditingLayerId(null);
   };
@@ -1182,9 +1254,9 @@ export function VerticalMastStatusView() {
 
       {/* Edit Tower Section Modal */}
       {editingSection && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-md overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white rounded-t-2xl sm:rounded-xl border border-slate-200 shadow-2xl w-full max-w-lg max-h-[90dvh] flex flex-col overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">
                   Edit Section {editingSection.id} ({editingSection.elevationFromM}–
@@ -1201,7 +1273,7 @@ export function VerticalMastStatusView() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-4 space-y-3 text-xs">
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
@@ -1210,9 +1282,17 @@ export function VerticalMastStatusView() {
                   <input
                     type="date"
                     value={secForm.installedDate}
-                    onChange={(e) =>
-                      setSecForm((p) => ({ ...p, installedDate: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSecForm((p) => ({
+                        ...p,
+                        installedDate: val,
+                        stageDates: {
+                          ...p.stageDates,
+                          hoistedInPosition: val || undefined,
+                        },
+                      }));
+                    }}
                     className="w-full h-11 sm:h-9 px-3 py-2 rounded-lg border border-slate-300"
                   />
                 </div>
@@ -1223,13 +1303,77 @@ export function VerticalMastStatusView() {
                   <input
                     type="date"
                     value={secForm.verifiedDate}
-                    onChange={(e) =>
-                      setSecForm((p) => ({ ...p, verifiedDate: e.target.value }))
-                    }
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSecForm((p) => ({
+                        ...p,
+                        verifiedDate: val,
+                        stageDates: {
+                          ...p.stageDates,
+                          plumbedAndInspected: val || undefined,
+                        },
+                      }));
+                    }}
                     className="w-full h-11 sm:h-9 px-3 py-2 rounded-lg border border-slate-300"
                   />
                 </div>
               </div>
+
+              {getTowerSectionChecklistSteps(editingSection).some(
+                (step) => editingSection.checklist[step.key]
+              ) && (
+                <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-700">
+                    Stage Checklist Dates (Diagram Trace)
+                  </div>
+                  <div className="space-y-2">
+                    {getTowerSectionChecklistSteps(editingSection)
+                      .filter((step) => editingSection.checklist[step.key])
+                      .map((step) => {
+                        const val = secForm.stageDates[step.key] ?? '';
+                        return (
+                          <label
+                            key={step.key}
+                            className="flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <span className="flex items-center gap-1.5 text-[11px] font-medium text-slate-700 flex-1 min-w-[160px]">
+                              <span>{step.label}</span>
+                              {!val && (
+                                <span className="px-1 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[9px] font-semibold shrink-0">
+                                  Set date
+                                </span>
+                              )}
+                            </span>
+                            <input
+                              type="date"
+                              value={val}
+                              onChange={(e) => {
+                                const nextVal = e.target.value;
+                                setSecForm((p) => ({
+                                  ...p,
+                                  stageDates: {
+                                    ...p.stageDates,
+                                    [step.key]: nextVal || undefined,
+                                  },
+                                  ...(step.key === 'hoistedInPosition'
+                                    ? { installedDate: nextVal }
+                                    : {}),
+                                  ...(step.key === 'plumbedAndInspected'
+                                    ? { verifiedDate: nextVal }
+                                    : {}),
+                                }));
+                              }}
+                              className={`h-8 rounded-lg border bg-white px-2 text-xs text-slate-900 ${
+                                !val ? 'border-amber-400' : 'border-slate-300'
+                              }`}
+                            />
+                          </label>
+                        );
+                      })}
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
                   Verticality Reading
@@ -1327,6 +1471,130 @@ export function VerticalMastStatusView() {
                     }
                     className="w-full h-11 sm:h-9 px-3 py-2 rounded-lg border border-slate-300"
                   />
+                </div>
+              </div>
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-slate-700">
+                  Sector Stage Dates (Diagram Trace)
+                </div>
+                <div className="space-y-2">
+                  {(['I', 'II', 'III'] as const).map((secKey) => {
+                    const sec = editingLayer.sectors[secKey];
+                    const d = layerForm.sectorDates[secKey];
+                    const anyStage = sec.pulled || sec.terminated || sec.tensioned;
+                    if (!anyStage) {
+                      return (
+                        <div
+                          key={secKey}
+                          className="flex items-center justify-between text-[11px] text-slate-400 px-1"
+                        >
+                          <span className="font-semibold">
+                            Sector {secKey} ({editingLayer.anchorIds[secKey]})
+                          </span>
+                          <span>Pending</span>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div
+                        key={secKey}
+                        className="rounded-md border border-slate-200 bg-white p-2 space-y-1.5"
+                      >
+                        <div className="font-semibold text-[11px] text-slate-800">
+                          Sector {secKey} · Anchor {editingLayer.anchorIds[secKey]}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          {sec.pulled && (
+                            <label className="block">
+                              <span className="flex items-center justify-between text-[10px] text-slate-500">
+                                <span>Pulled</span>
+                                {!d.pulledDate && !layerForm.installedDate && (
+                                  <span className="text-amber-700 font-semibold">
+                                    Set
+                                  </span>
+                                )}
+                              </span>
+                              <input
+                                type="date"
+                                value={d.pulledDate}
+                                onChange={(e) =>
+                                  setLayerForm((p) => ({
+                                    ...p,
+                                    sectorDates: {
+                                      ...p.sectorDates,
+                                      [secKey]: {
+                                        ...p.sectorDates[secKey],
+                                        pulledDate: e.target.value,
+                                      },
+                                    },
+                                  }))
+                                }
+                                className="mt-0.5 w-full h-7 rounded border border-slate-300 px-1.5 text-[11px]"
+                              />
+                            </label>
+                          )}
+                          {sec.terminated && (
+                            <label className="block">
+                              <span className="flex items-center justify-between text-[10px] text-slate-500">
+                                <span>Terminated</span>
+                                {!d.terminatedDate && !layerForm.installedDate && (
+                                  <span className="text-amber-700 font-semibold">
+                                    Set
+                                  </span>
+                                )}
+                              </span>
+                              <input
+                                type="date"
+                                value={d.terminatedDate}
+                                onChange={(e) =>
+                                  setLayerForm((p) => ({
+                                    ...p,
+                                    sectorDates: {
+                                      ...p.sectorDates,
+                                      [secKey]: {
+                                        ...p.sectorDates[secKey],
+                                        terminatedDate: e.target.value,
+                                      },
+                                    },
+                                  }))
+                                }
+                                className="mt-0.5 w-full h-7 rounded border border-slate-300 px-1.5 text-[11px]"
+                              />
+                            </label>
+                          )}
+                          {sec.tensioned && (
+                            <label className="block">
+                              <span className="flex items-center justify-between text-[10px] text-slate-500">
+                                <span>Tensioned</span>
+                                {!d.tensionedDate && !layerForm.verifiedDate && (
+                                  <span className="text-amber-700 font-semibold">
+                                    Set
+                                  </span>
+                                )}
+                              </span>
+                              <input
+                                type="date"
+                                value={d.tensionedDate}
+                                onChange={(e) =>
+                                  setLayerForm((p) => ({
+                                    ...p,
+                                    sectorDates: {
+                                      ...p.sectorDates,
+                                      [secKey]: {
+                                        ...p.sectorDates[secKey],
+                                        tensionedDate: e.target.value,
+                                      },
+                                    },
+                                  }))
+                                }
+                                className="mt-0.5 w-full h-7 rounded border border-slate-300 px-1.5 text-[11px]"
+                              />
+                            </label>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
               <div>

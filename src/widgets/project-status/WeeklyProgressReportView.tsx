@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
+  CalendarClock,
   CalendarRange,
   Camera,
   CheckCircle2,
@@ -26,6 +27,11 @@ import {
   Trash2,
   Trees,
 } from 'lucide-react';
+import {
+  collectSharedDailyActivitiesForWeeklyRange,
+  ensureSharedActivityId,
+  resolveWeeklyActivityScope,
+} from '@/entities/project/activityLink';
 import {
   collectSharedDailyPhotosForWeeklyRange,
   ensureSharedPhotoId,
@@ -148,6 +154,8 @@ function toDraft(entry: WeeklyProgressReportEntry): WeeklyReportDraft {
     showLogHaulingOnPrint: entry.showLogHaulingOnPrint !== false,
     showIndividualFoundationStatusOnPrint:
       entry.showIndividualFoundationStatusOnPrint !== false,
+    diagramAsOfDate: entry.diagramAsOfDate ?? '',
+    disableDiagramDateTrace: Boolean(entry.disableDiagramDateTrace),
     documentationItems: (entry.documentationItems ?? []).map((d) => ({ ...d })),
   };
 }
@@ -205,6 +213,7 @@ export function WeeklyProgressReportView({
   const [showSavedHistory, setShowSavedHistory] = useState(false);
   const [uploadingDocId, setUploadingDocId] = useState<string | null>(null);
   const [removedSharedPhotoIds, setRemovedSharedPhotoIds] = useState<string[]>([]);
+  const [removedSharedActivityIds, setRemovedSharedActivityIds] = useState<string[]>([]);
   const [photoPickerOpen, setPhotoPickerOpen] = useState(false);
   const validationBannerRef = useRef<HTMLDivElement>(null);
   const sessionRef = useRef({ activeProjectId, selectedReportId });
@@ -219,6 +228,7 @@ export function WeeklyProgressReportView({
     setIsSyncingSave(false);
     setDraft(latest ? toDraft(latest) : createDefaultWeeklyReportDraft(project));
     setRemovedSharedPhotoIds([]);
+    setRemovedSharedActivityIds([]);
     setIsDirty(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeProjectId]);
@@ -283,9 +293,17 @@ export function WeeklyProgressReportView({
     ]
   );
 
-  const stats = useMemo(
-    () => computeWeeklyActivityStats(draft.activities),
+  const visibleWeeklyActivities = useMemo(
+    () =>
+      (draft.activities ?? []).filter(
+        (a) => resolveWeeklyActivityScope(a) !== 'daily_only'
+      ),
     [draft.activities]
+  );
+
+  const stats = useMemo(
+    () => computeWeeklyActivityStats(visibleWeeklyActivities),
+    [visibleWeeklyActivities]
   );
 
   const nonEmptyMaterialItems = useMemo(
@@ -396,13 +414,14 @@ export function WeeklyProgressReportView({
     () => ({
       id: selectedReportId ?? 'draft-preview',
       ...draft,
+      activities: visibleWeeklyActivities,
       documentationItems: (draft.documentationItems ?? []).filter(
         (d) => resolveWeeklyDocumentationScope(d) !== 'daily_only'
       ),
       createdAt: selectedSavedReport?.createdAt ?? new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     }),
-    [selectedReportId, draft, selectedSavedReport]
+    [selectedReportId, draft, visibleWeeklyActivities, selectedSavedReport]
   );
 
   const patchDraft = (patch: Partial<WeeklyReportDraft>) => {
@@ -420,6 +439,7 @@ export function WeeklyProgressReportView({
     setExplicitNewDraft(true);
     setDraft(nextDraft);
     setRemovedSharedPhotoIds([]);
+    setRemovedSharedActivityIds([]);
     setIsDirty(false);
     if (switchToEdit) {
       setMode('edit');
@@ -456,6 +476,7 @@ export function WeeklyProgressReportView({
     setExplicitNewDraft(false);
     setDraft(toDraft(found));
     setRemovedSharedPhotoIds([]);
+    setRemovedSharedActivityIds([]);
     setIsDirty(false);
   };
 
@@ -545,6 +566,11 @@ export function WeeklyProgressReportView({
         activities: prev.activities.map((a, idx) => ({
           ...a,
           id: `wact-dup-${stamp}-${idx}`,
+          sharedActivityId: undefined,
+          shareScope:
+            resolveWeeklyActivityScope(a) === 'daily_only'
+              ? 'shared'
+              : resolveWeeklyActivityScope(a),
         })),
         delayItems: (prev.delayItems ?? []).map((d, idx) => ({
           ...d,
@@ -568,6 +594,8 @@ export function WeeklyProgressReportView({
           ...d,
           id: `wdoc-dup-${stamp}-${idx}`,
         })),
+        diagramAsOfDate: '',
+        disableDiagramDateTrace: prev.disableDiagramDateTrace,
       };
     });
     setIsDirty(true);
@@ -619,6 +647,10 @@ export function WeeklyProgressReportView({
       showLogHaulingOnPrint: draft.showLogHaulingOnPrint !== false,
       showIndividualFoundationStatusOnPrint:
         draft.showIndividualFoundationStatusOnPrint !== false,
+      diagramAsOfDate: draft.disableDiagramDateTrace
+        ? undefined
+        : draft.diagramAsOfDate?.trim() || undefined,
+      disableDiagramDateTrace: Boolean(draft.disableDiagramDateTrace),
       title: draft.title?.trim() || `Week ${draft.weekNumber} Progress Report`,
       preparedBy: draft.preparedBy?.trim() || '',
       summaryNotes: draft.summaryNotes?.trim() || '',
@@ -629,10 +661,16 @@ export function WeeklyProgressReportView({
       materialDeliveryNotes: draft.materialDeliveryNotes?.trim() || '',
       logHaulingNotes: draft.logHaulingNotes?.trim() || '',
       activities: groupWeeklyActivitiesByDate(
-        draft.activities.filter(
-          (a) =>
-            a.description.trim().length > 0 || (a.remarks ?? '').trim().length > 0
-        )
+        draft.activities
+          .filter(
+            (a) =>
+              a.description.trim().length > 0 || (a.remarks ?? '').trim().length > 0
+          )
+          .map((a) => ({
+            ...a,
+            sharedActivityId: ensureSharedActivityId(a, 'sact'),
+            shareScope: resolveWeeklyActivityScope(a),
+          }))
       ).flatMap((g) => g.items),
       delayItems: normalizeWeeklyDelayItems(draft.delayItems),
       centralMaterialPool: cleanedCentralPool,
@@ -651,11 +689,13 @@ export function WeeklyProgressReportView({
     if (selectedReportId && selectedSavedReport) {
       updateWeeklyReport(selectedReportId, cleanedPayload, {
         removedSharedPhotoIds,
+        removedSharedActivityIds,
       });
       savedId = selectedReportId;
     } else {
       savedId = addWeeklyReport(cleanedPayload, {
         removedSharedPhotoIds,
+        removedSharedActivityIds,
       });
       setSelectedReportId(savedId);
       setExplicitNewDraft(false);
@@ -665,6 +705,7 @@ export function WeeklyProgressReportView({
       .getState()
       .project.weeklyReports?.find((r) => r.id === savedId);
     setRemovedSharedPhotoIds([]);
+    setRemovedSharedActivityIds([]);
     setDraft(savedEntry ? toDraft(savedEntry) : { ...cleanedPayload });
     setIsDirty(false);
 
@@ -1030,6 +1071,41 @@ export function WeeklyProgressReportView({
     pushToast({
       tone: 'success',
       message: `Loaded ${cloned.centralMaterialPool.length} sitewide and ${cloned.materialDeliveryItems.length} foundation material rows from Live Inventory.`,
+    });
+  };
+
+  const unlinkedSharedDailyActivities = useMemo(() => {
+    const excludeIds = new Set<string>(removedSharedActivityIds);
+    for (const act of draft.activities) {
+      if (act.sharedActivityId) excludeIds.add(act.sharedActivityId);
+    }
+    return collectSharedDailyActivitiesForWeeklyRange(
+      project.dailyLogs,
+      draft.weekStartDate,
+      draft.weekEndDate,
+      Boolean(draft.extendToSunday),
+      excludeIds
+    );
+  }, [
+    project.dailyLogs,
+    draft.weekStartDate,
+    draft.weekEndDate,
+    draft.extendToSunday,
+    draft.activities,
+    removedSharedActivityIds,
+  ]);
+
+  const handleSyncSharedDailyActivities = () => {
+    if (unlinkedSharedDailyActivities.length === 0) return;
+    const { merged, addedCount } = mergeImportedWeeklyActivities(
+      draft.activities,
+      unlinkedSharedDailyActivities
+    );
+    if (addedCount === 0) return;
+    patchDraft({ activities: merged });
+    pushToast({
+      tone: 'success',
+      message: `Linked ${addedCount} shared activit${addedCount === 1 ? 'y' : 'ies'} from matching Daily Logs.`,
     });
   };
 
@@ -1423,13 +1499,56 @@ export function WeeklyProgressReportView({
       )}
 
       {mode === 'preview' ? (
-        <div className="max-w-6xl mx-auto bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
-          <WeeklyProgressReportSheet
-            project={project}
-            report={livePreviewEntry}
-            onSelectFoundation={onSelectFoundation}
-            onSelectMastTarget={onSelectMastTarget}
-          />
+        <div className="max-w-6xl mx-auto space-y-2.5">
+          <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shadow-2xs">
+            <div className="flex items-center gap-2 text-slate-700">
+              <CalendarClock className="w-4 h-4 text-sky-600 shrink-0" />
+              <span>
+                <strong className="text-slate-900">Diagram Trace:</strong>{' '}
+                {draft.disableDiagramDateTrace
+                  ? 'Live Current Project State'
+                  : `As of ${draft.diagramAsOfDate?.trim() || draft.weekEndDate || 'Week End'}`}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="date"
+                aria-label="Preview diagram trace date"
+                disabled={Boolean(draft.disableDiagramDateTrace)}
+                value={draft.diagramAsOfDate?.trim() || draft.weekEndDate || ''}
+                onChange={(e) =>
+                  patchDraft({
+                    diagramAsOfDate: e.target.value,
+                    disableDiagramDateTrace: false,
+                  })
+                }
+                className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 disabled:opacity-50"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  patchDraft({
+                    disableDiagramDateTrace: !draft.disableDiagramDateTrace,
+                  })
+                }
+                className={`h-8 px-2.5 rounded-lg border text-xs font-semibold cursor-pointer transition ${
+                  draft.disableDiagramDateTrace
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                    : 'bg-slate-50 border-slate-300 text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                {draft.disableDiagramDateTrace ? 'Showing Live State' : 'Switch to Live State'}
+              </button>
+            </div>
+          </div>
+          <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-x-auto">
+            <WeeklyProgressReportSheet
+              project={project}
+              report={livePreviewEntry}
+              onSelectFoundation={onSelectFoundation}
+              onSelectMastTarget={onSelectMastTarget}
+            />
+          </div>
         </div>
       ) : (
         <div className="space-y-4">
@@ -1827,6 +1946,58 @@ export function WeeklyProgressReportView({
                 </div>
               </div>
 
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-[11px] font-bold uppercase tracking-wide text-slate-700">
+                    Diagram Historical Trace Date
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {draft.disableDiagramDateTrace
+                      ? 'Disabled — prints live current progress on the diagram.'
+                      : `Traces 2D/3D diagrams as of ${
+                          draft.diagramAsOfDate?.trim() ||
+                          draft.weekEndDate ||
+                          'Week End Date'
+                        } using checklist stage dates.`}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="date"
+                    aria-label="Weekly report diagram snapshot date"
+                    disabled={Boolean(draft.disableDiagramDateTrace)}
+                    value={draft.diagramAsOfDate ?? ''}
+                    onChange={(e) =>
+                      patchDraft({
+                        diagramAsOfDate: e.target.value,
+                        disableDiagramDateTrace: false,
+                      })
+                    }
+                    className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs text-slate-900 disabled:opacity-50"
+                  />
+                  {draft.diagramAsOfDate && !draft.disableDiagramDateTrace && (
+                    <button
+                      type="button"
+                      onClick={() => patchDraft({ diagramAsOfDate: '' })}
+                      className="h-8 px-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-[11px] font-medium text-slate-700 cursor-pointer"
+                    >
+                      Use Week End
+                    </button>
+                  )}
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(draft.disableDiagramDateTrace)}
+                      onChange={(e) =>
+                        patchDraft({ disableDiagramDateTrace: e.target.checked })
+                      }
+                      className="w-3.5 h-3.5 rounded border-slate-300 text-sky-600 focus:ring-sky-500 cursor-pointer"
+                    />
+                    <span>Show live current diagram</span>
+                  </label>
+                </div>
+              </div>
+
               <div className="space-y-3 pt-1">
                 <label className="block space-y-1">
                   <span className="text-[11px] font-bold uppercase tracking-wide text-slate-600">
@@ -1872,11 +2043,18 @@ export function WeeklyProgressReportView({
                 weekStartDate={draft.weekStartDate}
                 weekEndDate={draft.weekEndDate}
                 matchingDailyLogCount={matchingDailyLogCount}
+                unlinkedSharedDailyCount={unlinkedSharedDailyActivities.length}
                 dailyLogs={project.dailyLogs}
                 foundations={project.foundations}
                 isVerticalMast={isVerticalMast}
                 verticalMastOverview={verticalMastOverview}
                 onChangeActivities={(next) => patchDraft({ activities: next })}
+                onSyncSharedDailyActivities={handleSyncSharedDailyActivities}
+                onRequestRemoveSharedActivity={(sharedId) =>
+                  setRemovedSharedActivityIds((prev) =>
+                    prev.includes(sharedId) ? prev : [...prev, sharedId]
+                  )
+                }
                 onImportAllFromDailyLogs={handleImportActivitiesOnlyFromDailyLogs}
                 onImportDayFromDailyLogs={handleImportSingleDayFromDailyLogs}
               />

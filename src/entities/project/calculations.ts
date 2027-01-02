@@ -1103,10 +1103,16 @@ export function getDailyLogMaterialRows(log: DailyActivityLogEntry): DailyLogMat
   return rows;
 }
 
-/** Resolves explicit daily log activity rows or derives a fallback row from activitiesSummary. */
-export function getDailyLogActivityRows(log: DailyActivityLogEntry): DailyLogActivityItem[] {
+/** Resolves explicit daily log activity rows (excluding weekly_only unless requested) or derives a fallback row from activitiesSummary. */
+export function getDailyLogActivityRows(
+  log: DailyActivityLogEntry,
+  options?: { includeWeeklyOnly?: boolean }
+): DailyLogActivityItem[] {
   if (log.activities && log.activities.length > 0) {
-    return log.activities;
+    if (options?.includeWeeklyOnly) {
+      return log.activities;
+    }
+    return log.activities.filter((act) => act.shareScope !== 'weekly_only');
   }
   if (log.activitiesSummary.trim()) {
     return [

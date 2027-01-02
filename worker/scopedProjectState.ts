@@ -1,4 +1,8 @@
 import {
+  syncDailyLogActivitiesToWeeklyReports,
+  syncWeeklyReportActivitiesToDailyLogs,
+} from '../src/entities/project/activityLink';
+import {
   syncDailyLogPhotosToWeeklyReports,
   syncWeeklyReportPhotosToDailyLogs,
 } from '../src/entities/project/documentationPhotoLink';
@@ -100,6 +104,7 @@ function redactFoundation(
           customSpecs: f.customSpecs,
           pourDate: f.pourDate,
           completedDate: f.completedDate,
+          stageDates: f.stageDates,
         }
       : {}),
     ...(allowInspection
@@ -286,6 +291,7 @@ function mergeFoundationsByPerm(
             customSpecs: inc.customSpecs,
             pourDate: inc.pourDate,
             completedDate: inc.completedDate,
+            stageDates: inc.stageDates,
             actualCementBagsUsed: inc.actualCementBagsUsed,
             actualSandBagsUsed: inc.actualSandBagsUsed,
             actualGravelBagsUsed: inc.actualGravelBagsUsed,
@@ -338,6 +344,7 @@ function mergeVerticalMastByPerm(
               checklist: sec.checklist,
               installedDate: sec.installedDate,
               verifiedDate: sec.verifiedDate,
+              stageDates: sec.stageDates,
               verticalityMm: sec.verticalityMm,
               notes: sec.notes,
             }
@@ -449,9 +456,13 @@ export function applyScopedStatePatch(
     next.generalConstruction = rawPatch.generalConstruction as GeneralConstructionState;
   }
   if ('weeklyReports' in rawPatch) {
-    const synced = syncWeeklyReportPhotosToDailyLogs(
+    const photoSynced = syncWeeklyReportPhotosToDailyLogs(
       (rawPatch.weeklyReports as MastProjectState['weeklyReports']) ?? [],
       next.dailyLogs ?? []
+    );
+    const synced = syncWeeklyReportActivitiesToDailyLogs(
+      photoSynced.weeklyReports,
+      photoSynced.dailyLogs
     );
     next.weeklyReports = synced.weeklyReports;
     next.dailyLogs = synced.dailyLogs;
@@ -461,9 +472,13 @@ export function applyScopedStatePatch(
       rawPatch.weeklyReportStartDay as MastProjectState['weeklyReportStartDay'];
   }
   if ('dailyLogs' in rawPatch && Array.isArray(rawPatch.dailyLogs)) {
-    const synced = syncDailyLogPhotosToWeeklyReports(
+    const photoSynced = syncDailyLogPhotosToWeeklyReports(
       rawPatch.dailyLogs as MastProjectState['dailyLogs'],
       next.weeklyReports
+    );
+    const synced = syncDailyLogActivitiesToWeeklyReports(
+      photoSynced.dailyLogs,
+      photoSynced.weeklyReports
     );
     next.dailyLogs = synced.dailyLogs;
     if (next.weeklyReports !== undefined || synced.weeklyReports.length > 0) {

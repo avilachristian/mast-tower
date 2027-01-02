@@ -16,6 +16,13 @@ import {
   Wrench,
 } from 'lucide-react';
 import {
+  collectSharedWeeklyActivitiesForDailyDate,
+  ensureSharedActivityId,
+  hasActivityContent,
+  resolveDailyActivityDate,
+  resolveDailyActivityScope,
+} from '@/entities/project/activityLink';
+import {
   collectSharedWeeklyPhotosForDailyDate,
   ensureSharedPhotoId,
   hasDocumentationContent,
@@ -92,9 +99,14 @@ const ACTIVITY_STATUS_OPTIONS: DailyLogActivityStatus[] = [
   'Delayed',
 ];
 
-function createEmptyActivity(foundationId = ''): DailyLogActivityItem {
+function createEmptyActivity(
+  foundationId = '',
+  defaultDate?: string
+): DailyLogActivityItem {
   return {
     id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    shareScope: 'shared',
+    date: defaultDate,
     description: '',
     foundationId,
     status: 'Ongoing',
@@ -203,9 +215,16 @@ export function DailyLogsView({
       safetyOfficer: defaultSafetyOfficer,
     })
   );
-  const [activities, setActivities] = useState<DailyLogActivityItem[]>([
-    createEmptyActivity(),
-  ]);
+  const [activities, setActivities] = useState<DailyLogActivityItem[]>(() => {
+    const initialWeeklyActs = collectSharedWeeklyActivitiesForDailyDate(
+      project.weeklyReports,
+      todayLocalIso()
+    );
+    return initialWeeklyActs.length > 0
+      ? initialWeeklyActs
+      : [createEmptyActivity('', todayLocalIso())];
+  });
+  const [removedSharedActivityIds, setRemovedSharedActivityIds] = useState<string[]>([]);
   const [equipmentItems, setEquipmentItems] = useState<DailyLogEquipmentItem[]>([
     createEmptyEquipment(),
   ]);
@@ -331,7 +350,16 @@ export function DailyLogsView({
         safetyOfficer: defaultSafetyOfficer,
       })
     );
-    setActivities([createEmptyActivity()]);
+    const initialWeeklyActs = collectSharedWeeklyActivitiesForDailyDate(
+      project.weeklyReports,
+      todayIso
+    );
+    setActivities(
+      initialWeeklyActs.length > 0
+        ? initialWeeklyActs
+        : [createEmptyActivity('', todayIso)]
+    );
+    setRemovedSharedActivityIds([]);
     setEquipmentItems([createEmptyEquipment()]);
     setDelayItems([createEmptyDelay()]);
     setVisitorItems([createEmptyVisitor()]);
@@ -363,12 +391,17 @@ export function DailyLogsView({
     setSelectedFoundations([...log.foundationsWorked]);
     setWorkersTouched(true);
     setWorkers(log.workers.map((w) => ({ ...w })));
-    const resolvedActs = getDailyLogActivityRows(log);
+    const resolvedActs = getDailyLogActivityRows(log, { includeWeeklyOnly: true });
     setActivities(
       resolvedActs.length > 0
-        ? resolvedActs.map((a) => ({ ...a }))
-        : [createEmptyActivity()]
+        ? resolvedActs.map((a) => ({
+            ...a,
+            shareScope: resolveDailyActivityScope(a),
+            date: resolveDailyActivityDate(a, log.date),
+          }))
+        : [createEmptyActivity('', log.date)]
     );
+    setRemovedSharedActivityIds([]);
     const resolvedEq = getDailyLogEquipmentRows(log);
     setEquipmentItems(
       resolvedEq.length > 0
@@ -465,11 +498,38 @@ export function DailyLogsView({
   const addActivityRow = () => {
     setActivities((prev) => [
       ...prev,
-      createEmptyActivity(selectedFoundations[0] ?? ''),
+      createEmptyActivity(selectedFoundations[0] ?? '', date),
     ]);
   };
 
-  const removeActivityRow = (idx: number) => {
+  const removeActivityRow = async (idx: number) => {
+    const targetAct = activities[idx];
+    if (!targetAct) return;
+
+    const scope = resolveDailyActivityScope(targetAct);
+    const sharedId = targetAct.sharedActivityId;
+    const isLinkedInWeekly =
+      Boolean(sharedId) &&
+      scope === 'shared' &&
+      hasActivityContent(targetAct) &&
+      (project.weeklyReports ?? []).some((r) =>
+        (r.activities ?? []).some((w) => w.sharedActivityId === sharedId)
+      );
+
+    if (isLinkedInWeekly && sharedId) {
+      const ok = await requestConfirm({
+        tone: 'danger',
+        title: 'Delete Shared Activity?',
+        message:
+          'This activity is linked with a Weekly Progress Report. Deleting it will remove it from both Daily Logs and Weekly Reports. To keep it in the Weekly Report only, switch its visibility to "Weekly" instead.',
+        confirmLabel: 'Delete from Both',
+      });
+      if (!ok) return;
+      setRemovedSharedActivityIds((prev) =>
+        prev.includes(sharedId) ? prev : [...prev, sharedId]
+      );
+    }
+
     setActivities((prev) => prev.filter((_, i) => i !== idx));
   };
 
@@ -625,7 +685,7 @@ export function DailyLogsView({
         setModalTarget({
           kind: 'activity',
           index: null,
-          item: createEmptyActivity(selectedFoundations[0] ?? ''),
+          item: createEmptyActivity(selectedFoundations[0] ?? '', date),
         });
         break;
       case 'equipment':
@@ -752,6 +812,9 @@ export function DailyLogsView({
     const cleanActivities = activities
       .map((a) => ({
         ...a,
+        sharedActivityId: ensureSharedActivityId(a, 'sact'),
+        shareScope: resolveDailyActivityScope(a),
+        date: resolveDailyActivityDate(a, date),
         description: a.description.trim(),
         remarks: a.remarks?.trim() || '',
       }))
@@ -857,14 +920,20 @@ export function DailyLogsView({
     };
 
     if (editingLogId) {
-      updateDailyLog(editingLogId, payload, { removedSharedPhotoIds });
+      updateDailyLog(editingLogId, payload, {
+        removedSharedPhotoIds,
+        removedSharedActivityIds,
+      });
       const nextNumAfterEdit =
         latestLog && editingLogId === latestLog.id
           ? Math.max(1, dayNumber + 1)
           : nextDayNum;
       resetFormForNewEntry(nextNumAfterEdit);
     } else {
-      addDailyLog(payload, { removedSharedPhotoIds });
+      addDailyLog(payload, {
+        removedSharedPhotoIds,
+        removedSharedActivityIds,
+      });
       resetFormForNewEntry(dayNumber + 1);
     }
     setActiveTab('history');
@@ -976,6 +1045,34 @@ export function DailyLogsView({
                       const nextDate = e.target.value;
                       setDate(nextDate);
                       if (!editingLogId) {
+                        setActivities((prev) => {
+                          const updatedPrev = prev.map((a) =>
+                            !a.description.trim() && !(a.remarks ?? '').trim()
+                              ? { ...a, date: nextDate }
+                              : a
+                          );
+                          const nonEmpty = updatedPrev.filter((a) =>
+                            hasActivityContent(a)
+                          );
+                          const existingSharedIds = new Set(
+                            nonEmpty
+                              .map((a) => a.sharedActivityId)
+                              .filter((id): id is string => Boolean(id))
+                          );
+                          for (const rid of removedSharedActivityIds) {
+                            existingSharedIds.add(rid);
+                          }
+                          const linkedActsForNewDate =
+                            collectSharedWeeklyActivitiesForDailyDate(
+                              project.weeklyReports,
+                              nextDate,
+                              existingSharedIds
+                            );
+                          const mergedActs = [...nonEmpty, ...linkedActsForNewDate];
+                          return mergedActs.length > 0
+                            ? mergedActs
+                            : [createEmptyActivity(selectedFoundations[0] ?? '', nextDate)];
+                        });
                         setDocumentationItems((prev) => {
                           const updatedPrev = prev.map((d) =>
                             !d.photoDataUrl && !d.description.trim()
@@ -1113,6 +1210,8 @@ export function DailyLogsView({
             <DailyLogActivitiesSection
               isVerticalMast={isVerticalMast}
               isLidarProject={isLidarProject}
+              logDate={date}
+              weeklyReports={project.weeklyReports}
               activities={activities}
               activitiesSummary={activitiesSummary}
               onActivitiesSummaryChange={setActivitiesSummary}
@@ -1129,7 +1228,7 @@ export function DailyLogsView({
               onOpenEditModal={(act, idx) =>
                 setModalTarget({ kind: 'activity', index: idx, item: { ...act } })
               }
-              onRemoveActivityRow={removeActivityRow}
+              onRemoveActivityRow={(idx) => void removeActivityRow(idx)}
               onUpdateActivityRow={updateActivityRow}
             />
 

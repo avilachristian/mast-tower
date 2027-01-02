@@ -15,12 +15,17 @@ import {
   formatDateWithWeekday,
 } from '@/entities/project/calculations';
 import {
+  FOUNDATION_CHECKLIST_STEPS,
   FOUNDATION_SPECS,
   STATUS_META,
   formatConcreteCuM,
   resolveFoundationSpec,
 } from '@/entities/project/mast2Baseline';
-import type { FoundationStatus, MastProjectState } from '@/entities/project/types';
+import type {
+  FoundationStageChecklist,
+  FoundationStatus,
+  MastProjectState,
+} from '@/entities/project/types';
 import { useProjectStore } from '@/shared/state/projectStore';
 import { useUiStore } from '@/shared/state/uiStore';
 import { GroundAnchorPlan2D } from '@/widgets/layout-plan/GroundAnchorPlan2D';
@@ -38,6 +43,9 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
   const [draftStatus, setDraftStatus] = useState<FoundationStatus>('not_started');
   const [draftPourDate, setDraftPourDate] = useState('');
   const [draftCompletedDate, setDraftCompletedDate] = useState('');
+  const [draftStageDates, setDraftStageDates] = useState<
+    Partial<Record<keyof FoundationStageChecklist, string>>
+  >({});
   const [draftNotes, setDraftNotes] = useState('');
   const [draftLengthM, setDraftLengthM] = useState('');
   const [draftWidthM, setDraftWidthM] = useState('');
@@ -80,10 +88,20 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
   const openEditDetailsModal = (row: (typeof foundationRows)[number]) => {
     const f = project.foundations.find((item) => item.id === row.id);
     const resolved = resolveFoundationSpec(row.type, f?.customSpecs);
+    const initialStageDates: Partial<Record<keyof FoundationStageChecklist, string>> = {
+      ...(f?.stageDates ?? {}),
+    };
+    if (row.pourDate && !initialStageDates.concretePoured) {
+      initialStageDates.concretePoured = row.pourDate;
+    }
+    if (row.completedDate && !initialStageDates.curingAndBackfillDone) {
+      initialStageDates.curingAndBackfillDone = row.completedDate;
+    }
     setEditingRowId(row.id);
     setDraftStatus(row.status);
     setDraftPourDate(row.pourDate ?? '');
     setDraftCompletedDate(row.completedDate ?? '');
+    setDraftStageDates(initialStageDates);
     setDraftNotes(row.notes ?? '');
     setDraftLengthM(String(resolved.lengthM));
     setDraftWidthM(String(resolved.widthM));
@@ -110,6 +128,7 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
 
     const detailsPatch: Parameters<typeof updateFoundationBatch>[1]['detailsPatch'] = {
       notes: draftNotes,
+      stageDates: draftStageDates,
       ...(!statusChanged || pourEdited ? { pourDate: cleanPour } : {}),
       ...(!statusChanged || completedEdited
         ? { completedDate: cleanCompleted }
@@ -721,13 +740,26 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
                       <input
                         type="date"
                         value={draftPourDate}
-                        onChange={(e) => setDraftPourDate(e.target.value)}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setDraftPourDate(val);
+                          setDraftStageDates((prev) => ({
+                            ...prev,
+                            concretePoured: val || undefined,
+                          }));
+                        }}
                         className="w-full h-11 sm:h-9 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
                       />
                       {draftPourDate && (
                         <button
                           type="button"
-                          onClick={() => setDraftPourDate('')}
+                          onClick={() => {
+                            setDraftPourDate('');
+                            setDraftStageDates((prev) => ({
+                              ...prev,
+                              concretePoured: undefined,
+                            }));
+                          }}
                           className="h-11 sm:h-9 px-3 sm:px-2 rounded-lg border border-slate-200 text-xs sm:text-[11px] text-slate-500 hover:bg-slate-100 cursor-pointer"
                         >
                           Clear
@@ -747,13 +779,26 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
                       <input
                         type="date"
                         value={draftCompletedDate}
-                        onChange={(e) => setDraftCompletedDate(e.target.value)}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setDraftCompletedDate(val);
+                          setDraftStageDates((prev) => ({
+                            ...prev,
+                            curingAndBackfillDone: val || undefined,
+                          }));
+                        }}
                         className="w-full h-11 sm:h-9 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-900 focus:border-sky-500 focus:outline-none"
                       />
                       {draftCompletedDate && (
                         <button
                           type="button"
-                          onClick={() => setDraftCompletedDate('')}
+                          onClick={() => {
+                            setDraftCompletedDate('');
+                            setDraftStageDates((prev) => ({
+                              ...prev,
+                              curingAndBackfillDone: undefined,
+                            }));
+                          }}
                           className="h-11 sm:h-9 px-3 sm:px-2 rounded-lg border border-slate-200 text-xs sm:text-[11px] text-slate-500 hover:bg-slate-100 cursor-pointer"
                         >
                           Clear
@@ -767,6 +812,55 @@ export function ProjectStatusView({ project }: { project: MastProjectState }) {
                     </div>
                   </label>
                 </div>
+
+                {editingFoundation &&
+                  FOUNDATION_CHECKLIST_STEPS.some(
+                    (step) => editingFoundation.checklist[step.key]
+                  ) && (
+                    <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                      <div className="text-[11px] font-bold uppercase tracking-wide text-slate-700">
+                        Stage Checklist Dates (Diagram Trace)
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {FOUNDATION_CHECKLIST_STEPS.filter(
+                          (step) => editingFoundation.checklist[step.key]
+                        ).map((step) => {
+                          const val = draftStageDates[step.key] ?? '';
+                          return (
+                            <label key={step.key} className="block space-y-0.5">
+                              <span className="flex items-center justify-between gap-1 text-[10.5px] font-medium text-slate-600">
+                                <span className="truncate">{step.shortLabel}</span>
+                                {!val && (
+                                  <span className="px-1 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[9px] font-semibold shrink-0">
+                                    Set date
+                                  </span>
+                                )}
+                              </span>
+                              <input
+                                type="date"
+                                value={val}
+                                onChange={(e) => {
+                                  const nextVal = e.target.value;
+                                  setDraftStageDates((prev) => ({
+                                    ...prev,
+                                    [step.key]: nextVal || undefined,
+                                  }));
+                                  if (step.key === 'concretePoured') {
+                                    setDraftPourDate(nextVal);
+                                  } else if (step.key === 'curingAndBackfillDone') {
+                                    setDraftCompletedDate(nextVal);
+                                  }
+                                }}
+                                className={`w-full h-8 rounded-lg border bg-white px-2 text-xs text-slate-900 focus:border-sky-500 focus:outline-none ${
+                                  !val ? 'border-amber-400' : 'border-slate-300'
+                                }`}
+                              />
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                 <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">

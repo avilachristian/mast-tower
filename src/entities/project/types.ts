@@ -307,6 +307,8 @@ export interface FoundationRecord {
   customSpecs?: FoundationCustomSpecs;
   pourDate?: string;
   completedDate?: string;
+  /** Recorded completion dates (YYYY-MM-DD) per construction checklist stage for historical diagram date tracing. */
+  stageDates?: Partial<Record<keyof FoundationStageChecklist, string>>;
   actualCementBagsUsed: number;
   actualSandBagsUsed: number;
   actualGravelBagsUsed: number;
@@ -603,6 +605,12 @@ export interface DailyLogActivityItem {
   pctComplete?: number;
   /** Client DSR Template: delay in days (defaults to 0). */
   delayDays?: number;
+  /** Stable cross-link ID pairing a Daily Log activity with a Weekly Report per-day activity. */
+  sharedActivityId?: string;
+  /** Visibility scope: 'shared' (default, syncs both ways), 'daily_only' (excluded from Weekly), 'weekly_only' (hidden from Daily display/print). */
+  shareScope?: DocumentationPhotoScope;
+  /** Optional explicit activity date override (YYYY-MM-DD); falls back to parent Daily Log date. */
+  date?: string;
 }
 
 export interface DsrHsseCheckItemEntry {
@@ -876,6 +884,8 @@ export interface TowerSectionRecord {
   checklist: TowerSectionChecklist;
   installedDate?: string;
   verifiedDate?: string;
+  /** Recorded completion dates (YYYY-MM-DD) per tower section checklist step for historical diagram date tracing. */
+  stageDates?: Partial<Record<keyof TowerSectionChecklist, string>>;
   verticalityMm?: string;
   notes: string;
   inspectionChecklist?: Partial<
@@ -896,6 +906,9 @@ export interface GuySectorProgress {
   pulled: boolean;
   terminated: boolean;
   tensioned: boolean;
+  pulledDate?: string;
+  terminatedDate?: string;
+  tensionedDate?: string;
   tensionKn?: string;
   remarks?: string;
 }
@@ -958,6 +971,10 @@ export interface WeeklyReportActivityItem {
   description: string;
   status: WeeklyReportActivityStatus;
   remarks?: string;
+  /** Stable cross-link ID pairing a Weekly Report per-day activity with a Daily Log activity. */
+  sharedActivityId?: string;
+  /** Visibility scope: 'shared' (default), 'weekly_only' (kept in Weekly Report only), 'daily_only' (pushed to matching Daily Log only). */
+  shareScope?: DocumentationPhotoScope;
 }
 
 export type WeeklyReportDelayCategory =
@@ -1108,6 +1125,10 @@ export interface WeeklyProgressReportEntry {
   showLogHaulingOnPrint?: boolean;
   /** Controls whether the Individual Status of Each Foundation table is included in PDF / Print output (defaults to true). */
   showIndividualFoundationStatusOnPrint?: boolean;
+  /** Optional explicit date (YYYY-MM-DD) used for date-traced site diagrams; defaults to weekEndDate. */
+  diagramAsOfDate?: string;
+  /** When true, prints live current progress instead of tracing diagrams back to the report cutoff date. */
+  disableDiagramDateTrace?: boolean;
   documentationItems: WeeklyReportDocumentationItem[];
   createdAt: string;
   updatedAt: string;
@@ -1517,6 +1538,8 @@ export interface LidarFootingRecord {
   checklist: FoundationStageChecklist;
   pourDate?: string;
   completedDate?: string;
+  /** Recorded completion dates (YYYY-MM-DD) per footing checklist stage for historical diagram date tracing. */
+  stageDates?: Partial<Record<keyof FoundationStageChecklist, string>>;
   notes: string;
   photos?: WeeklyReportDocumentationItem[];
   inspectionChecklist?: Partial<
@@ -1538,6 +1561,8 @@ export interface LidarSubsystemRecord {
   checklist: LidarSubsystemChecklist;
   installedDate?: string;
   verifiedDate?: string;
+  /** Recorded completion dates (YYYY-MM-DD) per subsystem checklist step for historical diagram date tracing. */
+  stageDates?: Partial<Record<keyof LidarSubsystemChecklist, string>>;
   notes: string;
   photos?: WeeklyReportDocumentationItem[];
   inspectionChecklist?: Partial<

@@ -35,6 +35,8 @@ export function VerticalMastActivityView() {
   const toggleGuyLayerAllTensioned = useProjectStore(
     (s) => s.toggleGuyLayerAllTensioned
   );
+  const updateGuyLayerSector = useProjectStore((s) => s.updateGuyLayerSector);
+  const updateGuyLayerDetails = useProjectStore((s) => s.updateGuyLayerDetails);
 
   const selectedMastTarget = useUiStore((s) => s.selectedMastTarget);
   const setSelectedMastTarget = useUiStore((s) => s.setSelectedMastTarget);
@@ -289,20 +291,29 @@ export function VerticalMastActivityView() {
 
                 {sectionSteps.map((step, idx) => {
                   const done = Boolean(activeSection.checklist[step.key]);
+                  const stageDate =
+                    activeSection.stageDates?.[step.key] ??
+                    (step.key === 'hoistedInPosition'
+                      ? activeSection.installedDate ?? ''
+                      : step.key === 'plumbedAndInspected'
+                        ? activeSection.verifiedDate ?? ''
+                        : '');
                   return (
-                    <button
+                    <div
                       key={step.key}
-                      type="button"
-                      onClick={() =>
-                        toggleTowerSectionChecklistItem(activeSection.id, step.key)
-                      }
-                      className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border text-left transition cursor-pointer ${
+                      className={`w-full flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border transition ${
                         done
                           ? 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
                           : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-800'
                       }`}
                     >
-                      <div className="flex items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          toggleTowerSectionChecklistItem(activeSection.id, step.key)
+                        }
+                        className="flex-1 min-w-[200px] flex items-center gap-2.5 text-left cursor-pointer py-0.5"
+                      >
                         {done ? (
                           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                         ) : (
@@ -311,17 +322,44 @@ export function VerticalMastActivityView() {
                         <span className="text-xs font-semibold">
                           {idx + 1}. {step.label}
                         </span>
+                      </button>
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0 ml-auto">
+                        {done && (
+                          <div className="inline-flex items-center gap-1">
+                            {!stageDate && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-semibold">
+                                Set date
+                              </span>
+                            )}
+                            <input
+                              type="date"
+                              aria-label={`Date for ${step.label}`}
+                              value={stageDate}
+                              onChange={(e) =>
+                                updateTowerSectionDetails(activeSection.id, {
+                                  stageDates: {
+                                    ...(activeSection.stageDates ?? {}),
+                                    [step.key]: e.target.value || undefined,
+                                  },
+                                })
+                              }
+                              className={`h-7 rounded border px-1.5 text-[11px] bg-white text-slate-800 focus:border-sky-500 focus:outline-none ${
+                                !stageDate ? 'border-amber-400' : 'border-emerald-300'
+                              }`}
+                            />
+                          </div>
+                        )}
+                        <span
+                          className={`px-2 py-0.5 rounded text-[11px] font-bold shrink-0 ${
+                            done
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {done ? 'Installed' : 'Pending'}
+                        </span>
                       </div>
-                      <span
-                        className={`px-2 py-0.5 rounded text-[11px] font-bold shrink-0 ${
-                          done
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {done ? 'Installed' : 'Pending'}
-                      </span>
-                    </button>
+                    </div>
                   );
                 })}
 
@@ -346,27 +384,37 @@ export function VerticalMastActivityView() {
                         ? 'Tensioned'
                         : 'Pending';
 
+                    const guyDate = item.sectorKey
+                      ? sec?.tensioned
+                        ? sec.tensionedDate ?? attachedGuyLayer.verifiedDate ?? ''
+                        : sec?.terminatedDate ?? attachedGuyLayer.installedDate ?? ''
+                      : attachedGuyLayer.sectors.I.tensionedDate ??
+                        attachedGuyLayer.verifiedDate ??
+                        '';
+
                     return (
-                      <button
+                      <div
                         key={item.key}
-                        type="button"
-                        onClick={() => {
-                          if (item.sectorKey) {
-                            toggleGuyLayerSectorInstalled(
-                              attachedGuyLayer.id,
-                              item.sectorKey
-                            );
-                          } else {
-                            toggleGuyLayerAllTensioned(attachedGuyLayer.id);
-                          }
-                        }}
-                        className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border text-left transition cursor-pointer ${
+                        className={`w-full flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg border transition ${
                           done
                             ? 'bg-emerald-50/70 border-emerald-200 text-emerald-950'
                             : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-800'
                         }`}
                       >
-                        <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (item.sectorKey) {
+                              toggleGuyLayerSectorInstalled(
+                                attachedGuyLayer.id,
+                                item.sectorKey
+                              );
+                            } else {
+                              toggleGuyLayerAllTensioned(attachedGuyLayer.id);
+                            }
+                          }}
+                          className="flex-1 min-w-[200px] flex items-center gap-2.5 text-left cursor-pointer py-0.5"
+                        >
                           {done ? (
                             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                           ) : (
@@ -375,17 +423,66 @@ export function VerticalMastActivityView() {
                           <span className="text-xs font-semibold">
                             {item.stepNumber}. {item.label}
                           </span>
+                        </button>
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0 ml-auto">
+                          {done && (
+                            <div className="inline-flex items-center gap-1">
+                              {!guyDate && (
+                                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-semibold">
+                                  Set date
+                                </span>
+                              )}
+                              <input
+                                type="date"
+                                aria-label={`Date for ${item.label}`}
+                                value={guyDate}
+                                onChange={(e) => {
+                                  const nextVal = e.target.value;
+                                  if (item.sectorKey) {
+                                    updateGuyLayerSector(
+                                      attachedGuyLayer.id,
+                                      item.sectorKey,
+                                      sec?.tensioned
+                                        ? { tensionedDate: nextVal }
+                                        : { terminatedDate: nextVal }
+                                    );
+                                  } else {
+                                    updateGuyLayerDetails(attachedGuyLayer.id, {
+                                      verifiedDate: nextVal || undefined,
+                                      sectors: {
+                                        I: {
+                                          ...attachedGuyLayer.sectors.I,
+                                          tensionedDate: nextVal || undefined,
+                                        },
+                                        II: {
+                                          ...attachedGuyLayer.sectors.II,
+                                          tensionedDate: nextVal || undefined,
+                                        },
+                                        III: {
+                                          ...attachedGuyLayer.sectors.III,
+                                          tensionedDate: nextVal || undefined,
+                                        },
+                                      },
+                                    });
+                                  }
+                                }}
+                                className={`h-7 rounded border px-1.5 text-[11px] bg-white text-slate-800 focus:border-sky-500 focus:outline-none ${
+                                  !guyDate ? 'border-amber-400' : 'border-emerald-300'
+                                }`}
+                              />
+                            </div>
+                          )}
+                          <span
+                            className={`px-2 py-0.5 rounded text-[11px] font-bold shrink-0 ${
+                              done
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {badgeLabel}
+                          </span>
                         </div>
-                        <span
-                          className={`px-2 py-0.5 rounded text-[11px] font-bold shrink-0 ${
-                            done
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {badgeLabel}
-                        </span>
-                      </button>
+                      </div>
                     );
                   })}
               </div>

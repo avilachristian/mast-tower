@@ -3,6 +3,11 @@ import {
   buildOverallProjectStatusReportData,
   formatDateWithWeekday,
 } from '@/entities/project/calculations';
+import { resolveWeeklyActivityScope } from '@/entities/project/activityLink';
+import {
+  getDiagramTraceSummary,
+  projectStateAsOfDate,
+} from '@/entities/project/diagramDateTrace';
 import { resolveWeeklyDocumentationScope } from '@/entities/project/documentationPhotoLink';
 import type {
   MastProjectState,
@@ -67,6 +72,7 @@ export function WeeklyProgressReportSheet({
   showMaterialDelivery,
   showLogHauling,
   showIndividualFoundationStatus,
+  diagramTraceDateOverride,
 }: {
   project: MastProjectState;
   report: WeeklyProgressReportEntry;
@@ -79,6 +85,8 @@ export function WeeklyProgressReportSheet({
   showLogHauling?: boolean;
   /** Overrides report.showIndividualFoundationStatusOnPrint when explicitly passed (e.g. live PDF print modal toggle). */
   showIndividualFoundationStatus?: boolean;
+  /** Optional explicit trace date ('YYYY-MM-DD') or '' to force live current diagram state. */
+  diagramTraceDateOverride?: string | null;
 }) {
   const isVerticalMast = project.projectType === 'vertical_mast';
   const isLidarProject = project.projectType === 'lidar';
@@ -90,19 +98,50 @@ export function WeeklyProgressReportSheet({
     showIndividualFoundationStatus ??
     report.showIndividualFoundationStatusOnPrint !== false;
 
+  const effectiveTraceDate = useMemo(() => {
+    if (diagramTraceDateOverride !== undefined) {
+      return diagramTraceDateOverride?.trim() || '';
+    }
+    if (report.disableDiagramDateTrace) return '';
+    return report.diagramAsOfDate?.trim() || report.weekEndDate?.trim() || '';
+  }, [
+    diagramTraceDateOverride,
+    report.disableDiagramDateTrace,
+    report.diagramAsOfDate,
+    report.weekEndDate,
+  ]);
+
+  const tracedProject = useMemo(
+    () => (effectiveTraceDate ? projectStateAsOfDate(project, effectiveTraceDate) : project),
+    [project, effectiveTraceDate]
+  );
+
+  const traceSummary = useMemo(
+    () => (effectiveTraceDate ? getDiagramTraceSummary(project, effectiveTraceDate) : null),
+    [project, effectiveTraceDate]
+  );
+
   const overallProgressPct = useMemo(() => {
     if (isLidarProject) {
-      return computeLidarMetrics(project).overallProgressPct;
+      return computeLidarMetrics(tracedProject).overallProgressPct;
     }
     if (isVerticalMast) {
-      return computeVerticalMastMetrics(project).overallProgressPct;
+      return computeVerticalMastMetrics(tracedProject).overallProgressPct;
     }
-    return buildOverallProjectStatusReportData(project).metrics.overallProgressPct;
-  }, [isLidarProject, isVerticalMast, project]);
+    return buildOverallProjectStatusReportData(tracedProject).metrics.overallProgressPct;
+  }, [isLidarProject, isVerticalMast, tracedProject]);
+
+  const visibleActivities = useMemo(
+    () =>
+      (report.activities ?? []).filter(
+        (a) => resolveWeeklyActivityScope(a) !== 'daily_only'
+      ),
+    [report.activities]
+  );
 
   const validActivities = useMemo(
-    () => (report.activities ?? []).filter((a) => a.description.trim().length > 0),
-    [report.activities]
+    () => visibleActivities.filter((a) => a.description.trim().length > 0),
+    [visibleActivities]
   );
 
   const activityDayGroups = useMemo(
@@ -203,8 +242,8 @@ export function WeeklyProgressReportSheet({
     (validLogHaulingItems.length > 0 || Boolean(report.logHaulingNotes?.trim()));
 
   const stats = useMemo(
-    () => computeWeeklyActivityStats(report.activities),
-    [report.activities]
+    () => computeWeeklyActivityStats(visibleActivities),
+    [visibleActivities]
   );
 
   const periodLabel = formatWeekRangeLabel(
@@ -270,11 +309,28 @@ export function WeeklyProgressReportSheet({
 
       <div className="col-span-4 sm:col-span-2 pdf-desktop:col-span-2 print:col-span-2 px-2.5 py-1.5">
         <div className="text-[9.5px] font-bold uppercase tracking-wider text-slate-500">
-          Documentation
+          {effectiveTraceDate ? 'Diagram Snapshot' : 'Documentation'}
         </div>
-        <div className="font-bold text-slate-900 tabular-nums mt-0.5">
-          {validDocs.length} {validDocs.length === 1 ? 'Entry' : 'Entries'}
-        </div>
+        {effectiveTraceDate ? (
+          <div className="mt-0.5 space-y-0.5">
+            <div
+              data-testid="sheet-diagram-trace-badge"
+              className="font-bold text-sky-800 text-[10.5px] leading-tight"
+            >
+              As of {formatDateWithWeekday(effectiveTraceDate)}
+            </div>
+            {!clientSafe && traceSummary && traceSummary.undatedCheckedCount > 0 && (
+              <div className="text-[9.5px] font-semibold text-amber-700 leading-tight">
+                {traceSummary.undatedCheckedCount} undated stage
+                {traceSummary.undatedCheckedCount === 1 ? '' : 's'}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="font-bold text-slate-900 tabular-nums mt-0.5">
+            {validDocs.length} {validDocs.length === 1 ? 'Entry' : 'Entries'}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -1143,7 +1199,7 @@ export function WeeklyProgressReportSheet({
   if (isLidarProject) {
     return (
       <OverallLidarStatusSheet
-        project={project}
+        project={tracedProject}
         titleOverride={titleOverride}
         subtitleOverride={subtitleOverride}
         reportDateOverride={report.weekEndDate || project.lastUpdated}
@@ -1157,7 +1213,7 @@ export function WeeklyProgressReportSheet({
   if (isVerticalMast) {
     return (
       <OverallVerticalMastStatusSheet
-        project={project}
+        project={tracedProject}
         onSelectTarget={onSelectMastTarget}
         clientSafe={clientSafe}
         titleOverride={titleOverride}
@@ -1172,7 +1228,7 @@ export function WeeklyProgressReportSheet({
 
   return (
     <OverallProjectStatusSheet
-      project={project}
+      project={tracedProject}
       onSelectFoundation={onSelectFoundation}
       clientSafe={clientSafe}
       titleOverride={titleOverride}

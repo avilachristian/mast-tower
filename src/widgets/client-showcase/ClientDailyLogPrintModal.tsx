@@ -129,6 +129,7 @@ export function ClientDailyLogPrintModal({
   const highlights = useMemo(() => dto.highlights ?? [], [dto.highlights]);
   const [selectedId, setSelectedId] = useState<string>('');
   const [showMaterials, setShowMaterials] = useState(true);
+  const [diagramMode, setDiagramMode] = useState<'log_date' | 'live'>('log_date');
   const [copied, setCopied] = useState(false);
   const { dialogMaxWidthClass, sheetWidthPx } = usePrintPageSetup(open);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -255,6 +256,25 @@ export function ClientDailyLogPrintModal({
             <>
               <button
                 type="button"
+                aria-pressed={diagramMode === 'log_date'}
+                onClick={() =>
+                  setDiagramMode((m) => (m === 'log_date' ? 'live' : 'log_date'))
+                }
+                className={`inline-flex items-center justify-center gap-1.5 min-h-10 sm:min-h-8 px-3 py-1.5 rounded-lg border text-xs font-semibold shadow-2xs transition-colors cursor-pointer ${
+                  diagramMode === 'log_date'
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                    : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+                }`}
+                title="Toggle 2D diagram snapshot between log date and current live progress"
+              >
+                <span>
+                  {diagramMode === 'log_date'
+                    ? 'Diagrams: As of Log Date'
+                    : 'Diagrams: Live Current'}
+                </span>
+              </button>
+              <button
+                type="button"
                 aria-pressed={showMaterials}
                 onClick={() => setShowMaterials((v) => !v)}
                 className={`inline-flex items-center justify-center gap-1.5 min-h-10 sm:min-h-8 px-3 py-1.5 rounded-lg border text-xs font-semibold shadow-2xs transition-colors cursor-pointer ${
@@ -300,6 +320,7 @@ export function ClientDailyLogPrintModal({
               project={dailyRenderProject}
               log={dailyLog}
               showMaterials={showMaterials}
+              diagramAsOfMode={diagramMode}
             />
           </div>
         </div>

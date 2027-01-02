@@ -10,6 +10,7 @@ import {
   getDailyLogVisitorRows,
 } from '@/entities/project/calculations';
 import { resolveDailyDocumentationScope } from '@/entities/project/documentationPhotoLink';
+import { projectStateAsOfDate } from '@/entities/project/diagramDateTrace';
 import type { DailyActivityLogEntry, MastProjectState } from '@/entities/project/types';
 import { buildVerticalMastOverviewData } from '@/entities/project/verticalMastCalculations';
 import type { MastSelectionTarget } from '@/shared/state/uiStore';
@@ -28,11 +29,22 @@ export function DailyLogPrintSheet({
   project,
   log,
   showMaterials = true,
+  diagramAsOfMode = 'log_date',
+  diagramAsOfDateOverride,
 }: {
   project: MastProjectState;
   log: DailyActivityLogEntry;
   showMaterials?: boolean;
+  diagramAsOfMode?: 'log_date' | 'live';
+  diagramAsOfDateOverride?: string;
 }) {
+  const effectiveDiagramDate =
+    diagramAsOfDateOverride?.trim() ||
+    (diagramAsOfMode === 'live' ? '' : log.date?.trim() || '');
+  const tracedProject = useMemo(
+    () => (effectiveDiagramDate ? projectStateAsOfDate(project, effectiveDiagramDate) : project),
+    [project, effectiveDiagramDate]
+  );
   const projectName =
     log.projectName?.trim() ||
     project.reportDetails?.projectName?.trim() ||
@@ -77,10 +89,10 @@ export function DailyLogPrintSheet({
     [log.foundationsWorked, log.activities]
   );
   const verticalMastView = useMemo(() => {
-    if (project.projectType !== 'vertical_mast') return null;
+    if (tracedProject.projectType !== 'vertical_mast') return null;
     const { vm, projectedAnchorStatuses, anchorGuyStates } =
-      buildVerticalMastOverviewData(project);
-    const mappedFoundations = project.foundations.map((f) => ({
+      buildVerticalMastOverviewData(tracedProject);
+    const mappedFoundations = tracedProject.foundations.map((f) => ({
       ...f,
       status: projectedAnchorStatuses.get(f.id) ?? 'completed',
     }));
@@ -102,7 +114,7 @@ export function DailyLogPrintSheet({
       target,
       highlightedAnchors,
     };
-  }, [project, workedIds]);
+  }, [tracedProject, workedIds]);
 
   return (
     <>
@@ -127,13 +139,20 @@ export function DailyLogPrintSheet({
           {/* Left: 2D Tower & Foundation Layout */}
           <div className="col-span-12 md:col-span-7 pdf-desktop:col-span-7 print:col-span-7 border-b-2 md:border-b-0 md:border-r-2 pdf-desktop:border-b-0 pdf-desktop:border-r-2 print:border-b-0 print:border-r-2 border-slate-900 flex flex-col p-1.5">
             <div className="text-[11px] font-bold text-slate-700 text-center py-0.5 px-2 shrink-0 uppercase tracking-wide leading-tight">
-              Tower Layout — Current Work (
-              {workedIds.length === 0
-                ? 'General Site'
-                : workedIds.length >= project.foundations.length && !verticalMastView
-                  ? `All ${workedIds.length} Foundations`
-                  : workedIds.join(', ')}
-              )
+              <div>
+                Tower Layout — Current Work (
+                {workedIds.length === 0
+                  ? 'General Site'
+                  : workedIds.length >= tracedProject.foundations.length && !verticalMastView
+                    ? `All ${workedIds.length} Foundations`
+                    : workedIds.join(', ')}
+                )
+              </div>
+              <div className="text-[9px] font-semibold text-slate-500 normal-case tracking-normal mt-0.5">
+                {effectiveDiagramDate
+                  ? `Snapshot as of ${formatDateWithWeekday(effectiveDiagramDate)}`
+                  : 'Live Current Diagram'}
+              </div>
             </div>
             <div className="flex-1 min-h-[340px] sm:min-h-[380px] pdf-desktop:min-h-[380px] flex items-stretch justify-stretch">
               {verticalMastView ? (
@@ -156,7 +175,7 @@ export function DailyLogPrintSheet({
                 </div>
               ) : (
                 <GroundAnchorPlan2D
-                  foundations={project.foundations}
+                  foundations={tracedProject.foundations}
                   highlightedIds={workedIds}
                   calloutTitle="CURRENT WORK"
                   compact

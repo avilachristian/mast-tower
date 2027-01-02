@@ -1,6 +1,21 @@
 import { create } from 'zustand';
 import { normalizeCustomActivityLocations } from '@/entities/project/activityLocations';
 import {
+  collectSharedWeeklyActivitiesForDailyDate,
+  hasActivityContent,
+  syncDailyLogActivitiesToWeeklyReports,
+  syncWeeklyReportActivitiesToDailyLogs,
+} from '@/entities/project/activityLink';
+import {
+  stampFoundationStageDates,
+  stampGuyLayerDates,
+  stampLidarSubsystemStageDates,
+  stampTowerSectionStageDates,
+  syncFoundationDetailsWithStageDates,
+  syncLidarSubsystemDetailsWithStageDates,
+  syncSectionDetailsWithStageDates,
+} from '@/entities/project/diagramDateTrace';
+import {
   collectSharedWeeklyPhotosForDailyDate,
   syncDailyLogPhotosToWeeklyReports,
   syncWeeklyReportPhotosToDailyLogs,
@@ -478,12 +493,20 @@ function applyFoundationStatusToRecord(
   const checklist = checklistFromStatus(status);
   const isPoured =
     status === 'concreted' || status === 'curing' || status === 'completed';
+  const dated = stampFoundationStageDates({
+    nextChecklist: checklist,
+    prevStageDates: f.stageDates,
+    pourDate: f.pourDate,
+    completedDate: f.completedDate,
+    today,
+  });
   return {
     ...f,
     status,
     checklist,
-    pourDate: isPoured ? f.pourDate || today : f.pourDate,
-    completedDate: status === 'completed' ? f.completedDate || today : undefined,
+    stageDates: dated.stageDates,
+    pourDate: dated.pourDate,
+    completedDate: dated.completedDate,
     actualCementBagsUsed:
       isPoured && f.actualCementBagsUsed === 0
         ? spec.cementBags
@@ -845,6 +868,7 @@ interface ProjectStore {
         FoundationRecord,
         | 'pourDate'
         | 'completedDate'
+        | 'stageDates'
         | 'actualCementBagsUsed'
         | 'actualSandBagsUsed'
         | 'actualGravelBagsUsed'
@@ -861,6 +885,7 @@ interface ProjectStore {
           FoundationRecord,
           | 'pourDate'
           | 'completedDate'
+          | 'stageDates'
           | 'actualCementBagsUsed'
           | 'actualSandBagsUsed'
           | 'actualGravelBagsUsed'
@@ -966,22 +991,34 @@ interface ProjectStore {
   syncDailyLogDeliveriesFromHauling: (logId: string) => void;
   addDailyLog: (
     entry: Omit<DailyActivityLogEntry, 'id' | 'totalWorkers' | 'totalManHours'>,
-    options?: { removedSharedPhotoIds?: string[] }
+    options?: {
+      removedSharedPhotoIds?: string[];
+      removedSharedActivityIds?: string[];
+    }
   ) => void;
   updateDailyLog: (
     id: string,
     patch: Partial<Omit<DailyActivityLogEntry, 'id'>>,
-    options?: { removedSharedPhotoIds?: string[] }
+    options?: {
+      removedSharedPhotoIds?: string[];
+      removedSharedActivityIds?: string[];
+    }
   ) => void;
   deleteDailyLog: (id: string) => void;
   addWeeklyReport: (
     entry: Omit<WeeklyProgressReportEntry, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: { removedSharedPhotoIds?: string[] }
+    options?: {
+      removedSharedPhotoIds?: string[];
+      removedSharedActivityIds?: string[];
+    }
   ) => string;
   updateWeeklyReport: (
     id: string,
     patch: Partial<Omit<WeeklyProgressReportEntry, 'id' | 'createdAt'>>,
-    options?: { removedSharedPhotoIds?: string[] }
+    options?: {
+      removedSharedPhotoIds?: string[];
+      removedSharedActivityIds?: string[];
+    }
   ) => void;
   deleteWeeklyReport: (id: string) => void;
   setWeeklyReportStartDay: (day: WeekStartDay) => void;
@@ -1087,7 +1124,13 @@ interface ProjectStore {
     patch: Partial<
       Pick<
         TowerSectionRecord,
-        'installedDate' | 'verifiedDate' | 'verticalityMm' | 'notes' | 'legSpec' | 'boltSpec'
+        | 'installedDate'
+        | 'verifiedDate'
+        | 'stageDates'
+        | 'verticalityMm'
+        | 'notes'
+        | 'legSpec'
+        | 'boltSpec'
       >
     >
   ) => void;
@@ -1113,7 +1156,7 @@ interface ProjectStore {
   updateGuyLayerDetails: (
     id: string,
     patch: Partial<
-      Pick<GuyLayerRecord, 'installedDate' | 'verifiedDate' | 'notes' | 'cableSpec'>
+      Pick<GuyLayerRecord, 'installedDate' | 'verifiedDate' | 'notes' | 'cableSpec' | 'sectors'>
     >
   ) => void;
   updateMastInspectionItem: (
@@ -1158,7 +1201,7 @@ interface ProjectStore {
   updateLidarFootingDetails: (
     id: string,
     patch: Partial<
-      Pick<LidarFootingRecord, 'pourDate' | 'completedDate' | 'notes'>
+      Pick<LidarFootingRecord, 'pourDate' | 'completedDate' | 'stageDates' | 'notes'>
     >
   ) => void;
   batchUpdateLidarFootings: (ids: string[], status: FoundationStatus) => void;
@@ -1173,7 +1216,7 @@ interface ProjectStore {
   updateLidarSubsystemDetails: (
     id: LidarSubsystemId,
     patch: Partial<
-      Pick<LidarSubsystemRecord, 'installedDate' | 'verifiedDate' | 'notes'>
+      Pick<LidarSubsystemRecord, 'installedDate' | 'verifiedDate' | 'stageDates' | 'notes'>
     >
   ) => void;
   addLidarPhoto: (
@@ -1676,12 +1719,20 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           const status = deriveStatusFromChecklist(checklist);
           const spec = resolveFoundationSpec(f.type, f.customSpecs);
           const isPoured = checklist.concretePoured;
+          const dated = stampFoundationStageDates({
+            nextChecklist: checklist,
+            prevStageDates: f.stageDates,
+            pourDate: f.pourDate,
+            completedDate: f.completedDate,
+            today,
+          });
           return {
             ...f,
             checklist,
             status,
-            pourDate: isPoured ? f.pourDate || today : f.pourDate,
-            completedDate: status === 'completed' ? f.completedDate || today : undefined,
+            stageDates: dated.stageDates,
+            pourDate: dated.pourDate,
+            completedDate: dated.completedDate,
             actualCementBagsUsed:
               isPoured && f.actualCementBagsUsed === 0 ? spec.cementBags : f.actualCementBagsUsed,
             actualSandBagsUsed:
@@ -1700,7 +1751,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       set((s) => {
         const today = todayLocalIso();
         const foundations = s.project.foundations.map((f) =>
-          f.id === id ? { ...f, ...patch } : f
+          f.id === id ? syncFoundationDetailsWithStageDates(f, patch) : f
         );
         const next: MastProjectState = { ...s.project, lastUpdated: today, foundations };
         return commitActiveProject(s, next);
@@ -1719,7 +1770,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             updated = applyFoundationStatusToRecord(updated, batch.status, today);
           }
           if (batch.detailsPatch) {
-            updated = { ...updated, ...batch.detailsPatch };
+            updated = syncFoundationDetailsWithStageDates(updated, batch.detailsPatch);
           }
           return updated;
         });
@@ -2623,15 +2674,34 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         };
         const newLogId = `dl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         const removedSet = new Set(options?.removedSharedPhotoIds ?? []);
+        const removedActSet = new Set(options?.removedSharedActivityIds ?? []);
         const initialDocs = entry.documentationItems ?? [];
         const autoLinkedFromWeekly = collectSharedWeeklyPhotosForDailyDate(
           s.project.weeklyReports,
           entry.date,
           initialDocs
         ).filter((d) => !d.sharedPhotoId || !removedSet.has(d.sharedPhotoId));
+        const existingActSharedIds = new Set(
+          (entry.activities ?? [])
+            .map((a) => a.sharedActivityId?.trim())
+            .filter((sid): sid is string => Boolean(sid))
+        );
+        const autoLinkedActivitiesFromWeekly = collectSharedWeeklyActivitiesForDailyDate(
+          s.project.weeklyReports,
+          entry.date,
+          removedActSet
+        ).filter((a) => !a.sharedActivityId || !existingActSharedIds.has(a.sharedActivityId));
+        const nonEmptyInitialActivities = (entry.activities ?? []).filter((a) =>
+          hasActivityContent(a)
+        );
+        const mergedActivities =
+          autoLinkedActivitiesFromWeekly.length > 0
+            ? [...nonEmptyInitialActivities, ...autoLinkedActivitiesFromWeekly]
+            : entry.activities;
         const newLog: DailyActivityLogEntry = {
           ...entry,
           id: newLogId,
+          ...(mergedActivities !== undefined ? { activities: mergedActivities } : {}),
           documentationItems: [...initialDocs, ...autoLinkedFromWeekly],
           totalWorkers,
           totalManHours,
@@ -2644,12 +2714,20 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           newLog.materialsOnSite && newLog.materialsOnSite.length > 0
             ? recalculateDailyLogCarryOver(combinedLogs, newLog.id)
             : combinedLogs;
-        const synced = syncDailyLogPhotosToWeeklyReports(
+        const photoSynced = syncDailyLogPhotosToWeeklyReports(
           carriedLogs,
           s.project.weeklyReports,
           {
             targetLogId: newLog.id,
             removedSharedPhotoIds: options?.removedSharedPhotoIds,
+          }
+        );
+        const synced = syncDailyLogActivitiesToWeeklyReports(
+          photoSynced.dailyLogs,
+          photoSynced.weeklyReports,
+          {
+            targetLogId: newLog.id,
+            removedSharedActivityIds: options?.removedSharedActivityIds,
           }
         );
         const next: MastProjectState = {
@@ -2698,7 +2776,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           patch.documentationItems !== undefined ||
           patch.date !== undefined ||
           (options?.removedSharedPhotoIds?.length ?? 0) > 0;
-        const synced = shouldSyncDocs
+        const photoSynced = shouldSyncDocs
           ? syncDailyLogPhotosToWeeklyReports(
               carriedLogs,
               s.project.weeklyReports,
@@ -2711,11 +2789,25 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
               dailyLogs: carriedLogs,
               weeklyReports: s.project.weeklyReports ?? [],
             };
+        const shouldSyncActivities =
+          patch.activities !== undefined ||
+          patch.date !== undefined ||
+          (options?.removedSharedActivityIds?.length ?? 0) > 0;
+        const synced = shouldSyncActivities
+          ? syncDailyLogActivitiesToWeeklyReports(
+              photoSynced.dailyLogs,
+              photoSynced.weeklyReports,
+              {
+                targetLogId: id,
+                removedSharedActivityIds: options?.removedSharedActivityIds,
+              }
+            )
+          : photoSynced;
         const next: MastProjectState = {
           ...s.project,
           lastUpdated: today,
           dailyLogs: synced.dailyLogs,
-          ...(shouldSyncDocs &&
+          ...((shouldSyncDocs || shouldSyncActivities) &&
           (s.project.weeklyReports !== undefined ||
             synced.weeklyReports.length > 0)
             ? { weeklyReports: synced.weeklyReports }
@@ -2808,12 +2900,20 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           ...(s.project.weeklyReports ?? []),
           record,
         ]);
-        const synced = syncWeeklyReportPhotosToDailyLogs(
+        const photoSynced = syncWeeklyReportPhotosToDailyLogs(
           weeklyReportsRaw,
           s.project.dailyLogs,
           {
             targetReportId: id,
             removedSharedPhotoIds: options?.removedSharedPhotoIds,
+          }
+        );
+        const synced = syncWeeklyReportActivitiesToDailyLogs(
+          photoSynced.weeklyReports,
+          photoSynced.dailyLogs,
+          {
+            targetReportId: id,
+            removedSharedActivityIds: options?.removedSharedActivityIds,
           }
         );
         const next = syncMaterialsTrackingFromSavedWeeklyReport(
@@ -2963,7 +3063,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           patch.weekStartDate !== undefined ||
           patch.weekEndDate !== undefined ||
           (options?.removedSharedPhotoIds?.length ?? 0) > 0;
-        const synced = shouldSyncDocs
+        const photoSynced = shouldSyncDocs
           ? syncWeeklyReportPhotosToDailyLogs(
               weeklyReportsRaw,
               s.project.dailyLogs,
@@ -2976,6 +3076,21 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
               weeklyReports: weeklyReportsRaw,
               dailyLogs: s.project.dailyLogs,
             };
+        const shouldSyncActivities =
+          patch.activities !== undefined ||
+          patch.weekStartDate !== undefined ||
+          patch.weekEndDate !== undefined ||
+          (options?.removedSharedActivityIds?.length ?? 0) > 0;
+        const synced = shouldSyncActivities
+          ? syncWeeklyReportActivitiesToDailyLogs(
+              photoSynced.weeklyReports,
+              photoSynced.dailyLogs,
+              {
+                targetReportId: id,
+                removedSharedActivityIds: options?.removedSharedActivityIds,
+              }
+            )
+          : photoSynced;
         const next = syncMaterialsTrackingFromSavedWeeklyReport(
           {
             ...s.project,
@@ -3757,26 +3872,27 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       }
 
       const today = todayLocalIso();
-      const isInstalled =
-        status === 'hoisted' || status === 'bolted_torqued' || status === 'plumbed_verified';
       set((s) => {
         const activeVm = s.project.verticalMast ?? createInitialVerticalMastState();
-        const sections = activeVm.sections.map((sec) =>
-          sec.id === id
-            ? {
-              ...sec,
-              status,
-              checklist: sectionChecklistFromStatus(status),
-              installedDate: isInstalled
-                ? sec.installedDate || today
-                : status === 'not_started'
-                  ? undefined
-                  : sec.installedDate,
-              verifiedDate:
-                status === 'plumbed_verified' ? sec.verifiedDate || today : undefined,
-            }
-            : sec
-        );
+        const sections = activeVm.sections.map((sec) => {
+          if (sec.id !== id) return sec;
+          const nextChecklist = sectionChecklistFromStatus(status);
+          const dated = stampTowerSectionStageDates({
+            nextChecklist,
+            prevStageDates: sec.stageDates,
+            installedDate: sec.installedDate,
+            verifiedDate: sec.verifiedDate,
+            today,
+          });
+          return {
+            ...sec,
+            status,
+            checklist: nextChecklist,
+            stageDates: dated.stageDates,
+            installedDate: dated.installedDate,
+            verifiedDate: dated.verifiedDate,
+          };
+        });
         const next: MastProjectState = {
           ...s.project,
           lastUpdated: today,
@@ -3813,16 +3929,20 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         const activeVm = s.project.verticalMast ?? createInitialVerticalMastState();
         const sections = activeVm.sections.map((sec) => {
           if (sec.id !== id) return sec;
+          const dated = stampTowerSectionStageDates({
+            nextChecklist,
+            prevStageDates: sec.stageDates,
+            installedDate: sec.installedDate,
+            verifiedDate: sec.verifiedDate,
+            today,
+          });
           return {
             ...sec,
             checklist: nextChecklist,
             status: nextStatus,
-            installedDate:
-              nextChecklist.hoistedInPosition || nextChecklist.plumbedAndInspected
-                ? sec.installedDate || today
-                : undefined,
-            verifiedDate:
-              nextStatus === 'plumbed_verified' ? sec.verifiedDate || today : undefined,
+            stageDates: dated.stageDates,
+            installedDate: dated.installedDate,
+            verifiedDate: dated.verifiedDate,
           };
         });
         const next: MastProjectState = {
@@ -3840,7 +3960,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         const today = todayLocalIso();
         const vm = s.project.verticalMast ?? createInitialVerticalMastState();
         const sections = vm.sections.map((sec) =>
-          sec.id === id ? { ...sec, ...patch } : sec
+          sec.id === id ? syncSectionDetailsWithStageDates(sec, patch) : sec
         );
         const next: MastProjectState = {
           ...s.project,
@@ -3867,26 +3987,27 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       const today = todayLocalIso();
       const lo = Math.min(fromSectionNo, toSectionNo);
       const hi = Math.max(fromSectionNo, toSectionNo);
-      const isInstalled =
-        status === 'hoisted' || status === 'bolted_torqued' || status === 'plumbed_verified';
       set((s) => {
         const activeVm = s.project.verticalMast ?? createInitialVerticalMastState();
-        const sections = activeVm.sections.map((sec) =>
-          sec.sectionNo >= lo && sec.sectionNo <= hi
-            ? {
-              ...sec,
-              status,
-              checklist: sectionChecklistFromStatus(status),
-              installedDate: isInstalled
-                ? sec.installedDate || today
-                : status === 'not_started'
-                  ? undefined
-                  : sec.installedDate,
-              verifiedDate:
-                status === 'plumbed_verified' ? sec.verifiedDate || today : undefined,
-            }
-            : sec
-        );
+        const sections = activeVm.sections.map((sec) => {
+          if (sec.sectionNo < lo || sec.sectionNo > hi) return sec;
+          const nextChecklist = sectionChecklistFromStatus(status);
+          const dated = stampTowerSectionStageDates({
+            nextChecklist,
+            prevStageDates: sec.stageDates,
+            installedDate: sec.installedDate,
+            verifiedDate: sec.verifiedDate,
+            today,
+          });
+          return {
+            ...sec,
+            status,
+            checklist: nextChecklist,
+            stageDates: dated.stageDates,
+            installedDate: dated.installedDate,
+            verifiedDate: dated.verifiedDate,
+          };
+        });
         const next: MastProjectState = {
           ...s.project,
           lastUpdated: today,
@@ -3910,22 +4031,28 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       const template = guySectorsFromStatus(status);
       set((s) => {
         const activeVm = s.project.verticalMast ?? createInitialVerticalMastState();
-        const guyLayers = activeVm.guyLayers.map((g) =>
-          g.id === id
-            ? {
-              ...g,
-              status,
-              sectors: {
-                I: { ...g.sectors.I, ...template.I },
-                II: { ...g.sectors.II, ...template.II },
-                III: { ...g.sectors.III, ...template.III },
-              },
-              installedDate: status !== 'not_started' ? g.installedDate || today : undefined,
-              verifiedDate:
-                status === 'tensioned_verified' ? g.verifiedDate || today : undefined,
-            }
-            : g
-        );
+        const guyLayers = activeVm.guyLayers.map((g) => {
+          if (g.id !== id) return g;
+          const rawSectors = {
+            I: { ...g.sectors.I, ...template.I },
+            II: { ...g.sectors.II, ...template.II },
+            III: { ...g.sectors.III, ...template.III },
+          };
+          const dated = stampGuyLayerDates({
+            nextSectors: rawSectors,
+            prevSectors: g.sectors,
+            installedDate: g.installedDate,
+            verifiedDate: g.verifiedDate,
+            today,
+          });
+          return {
+            ...g,
+            status,
+            sectors: dated.sectors,
+            installedDate: dated.installedDate,
+            verifiedDate: dated.verifiedDate,
+          };
+        });
         const next: MastProjectState = {
           ...s.project,
           lastUpdated: today,
@@ -3967,19 +4094,34 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       const today = todayLocalIso();
       set((s) => {
         const activeVm = s.project.verticalMast ?? createInitialVerticalMastState();
-        const guyLayers = activeVm.guyLayers.map((g) =>
-          g.id === id
-            ? {
-              ...g,
-              sectors: nextSectors,
-              status: nextStatus,
-              installedDate:
-                nextStatus !== 'not_started' ? g.installedDate || today : undefined,
-              verifiedDate:
-                nextStatus === 'tensioned_verified' ? g.verifiedDate || today : undefined,
-            }
-            : g
-        );
+        const guyLayers = activeVm.guyLayers.map((g) => {
+          if (g.id !== id) return g;
+          const dated = stampGuyLayerDates({
+            nextSectors,
+            prevSectors: g.sectors,
+            installedDate: g.installedDate,
+            verifiedDate: g.verifiedDate,
+            today,
+          });
+          // Honor explicit empty clears on date edits passed directly in patch
+          const editedSector = dated.sectors[sector];
+          if (patch.pulledDate !== undefined) {
+            editedSector.pulledDate = patch.pulledDate.trim() || undefined;
+          }
+          if (patch.terminatedDate !== undefined) {
+            editedSector.terminatedDate = patch.terminatedDate.trim() || undefined;
+          }
+          if (patch.tensionedDate !== undefined) {
+            editedSector.tensionedDate = patch.tensionedDate.trim() || undefined;
+          }
+          return {
+            ...g,
+            sectors: dated.sectors,
+            status: nextStatus,
+            installedDate: dated.installedDate,
+            verifiedDate: dated.verifiedDate,
+          };
+        });
         const next: MastProjectState = {
           ...s.project,
           lastUpdated: today,
@@ -3999,7 +4141,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       const prev = targetGuy.sectors[sector];
       const currentlyInstalled = Boolean(prev.terminated || prev.tensioned);
       const nextSector: GuySectorProgress = currentlyInstalled
-        ? { ...prev, pulled: false, terminated: false, tensioned: false }
+        ? { ...prev, pulled: false, terminated: false, tensioned: false, pulledDate: undefined, terminatedDate: undefined, tensionedDate: undefined }
         : { ...prev, pulled: true, terminated: true };
       const nextSectors = { ...targetGuy.sectors, [sector]: nextSector };
       const nextStatus = deriveGuyLayerStatusFromSectors(nextSectors);
@@ -4012,19 +4154,23 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       const today = todayLocalIso();
       set((s) => {
         const activeVm = s.project.verticalMast ?? createInitialVerticalMastState();
-        const guyLayers = activeVm.guyLayers.map((g) =>
-          g.id === id
-            ? {
-              ...g,
-              sectors: nextSectors,
-              status: nextStatus,
-              installedDate:
-                nextStatus !== 'not_started' ? g.installedDate || today : undefined,
-              verifiedDate:
-                nextStatus === 'tensioned_verified' ? g.verifiedDate || today : undefined,
-            }
-            : g
-        );
+        const guyLayers = activeVm.guyLayers.map((g) => {
+          if (g.id !== id) return g;
+          const dated = stampGuyLayerDates({
+            nextSectors,
+            prevSectors: g.sectors,
+            installedDate: g.installedDate,
+            verifiedDate: g.verifiedDate,
+            today,
+          });
+          return {
+            ...g,
+            sectors: dated.sectors,
+            status: nextStatus,
+            installedDate: dated.installedDate,
+            verifiedDate: dated.verifiedDate,
+          };
+        });
         return commitActiveProject(s, {
           ...s.project,
           lastUpdated: today,
@@ -4045,9 +4191,9 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       );
       const nextSectors = allTensioned
         ? {
-          I: { ...targetGuy.sectors.I, pulled: true, terminated: true, tensioned: false },
-          II: { ...targetGuy.sectors.II, pulled: true, terminated: true, tensioned: false },
-          III: { ...targetGuy.sectors.III, pulled: true, terminated: true, tensioned: false },
+          I: { ...targetGuy.sectors.I, pulled: true, terminated: true, tensioned: false, tensionedDate: undefined },
+          II: { ...targetGuy.sectors.II, pulled: true, terminated: true, tensioned: false, tensionedDate: undefined },
+          III: { ...targetGuy.sectors.III, pulled: true, terminated: true, tensioned: false, tensionedDate: undefined },
         }
         : {
           I: { ...targetGuy.sectors.I, pulled: true, terminated: true, tensioned: true },
@@ -4064,19 +4210,23 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       const today = todayLocalIso();
       set((s) => {
         const activeVm = s.project.verticalMast ?? createInitialVerticalMastState();
-        const guyLayers = activeVm.guyLayers.map((g) =>
-          g.id === id
-            ? {
-              ...g,
-              sectors: nextSectors,
-              status: nextStatus,
-              installedDate:
-                nextStatus !== 'not_started' ? g.installedDate || today : undefined,
-              verifiedDate:
-                nextStatus === 'tensioned_verified' ? g.verifiedDate || today : undefined,
-            }
-            : g
-        );
+        const guyLayers = activeVm.guyLayers.map((g) => {
+          if (g.id !== id) return g;
+          const dated = stampGuyLayerDates({
+            nextSectors,
+            prevSectors: g.sectors,
+            installedDate: g.installedDate,
+            verifiedDate: g.verifiedDate,
+            today,
+          });
+          return {
+            ...g,
+            sectors: dated.sectors,
+            status: nextStatus,
+            installedDate: dated.installedDate,
+            verifiedDate: dated.verifiedDate,
+          };
+        });
         return commitActiveProject(s, {
           ...s.project,
           lastUpdated: today,
@@ -4230,14 +4380,21 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         const lidar = normalizeLidarStationState(s.project.lidar);
         const footings = lidar.footings.map((f) => {
           if (f.id !== id) return f;
-          const isPoured =
-            status === 'concreted' || status === 'curing' || status === 'completed';
+          const nextChecklist = checklistFromStatus(status);
+          const dated = stampFoundationStageDates({
+            nextChecklist,
+            prevStageDates: f.stageDates,
+            pourDate: f.pourDate,
+            completedDate: f.completedDate,
+            today,
+          });
           return {
             ...f,
             status,
-            checklist: checklistFromStatus(status),
-            pourDate: isPoured ? f.pourDate || today : undefined,
-            completedDate: status === 'completed' ? f.completedDate || today : undefined,
+            checklist: nextChecklist,
+            stageDates: dated.stageDates,
+            pourDate: dated.pourDate,
+            completedDate: dated.completedDate,
           };
         });
         return commitActiveProject(s, {
@@ -4255,14 +4412,20 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           if (f.id !== id) return f;
           const nextChecklist = { ...f.checklist, [key]: !f.checklist[key] };
           const status = deriveStatusFromChecklist(nextChecklist);
-          const isPoured =
-            status === 'concreted' || status === 'curing' || status === 'completed';
+          const dated = stampFoundationStageDates({
+            nextChecklist,
+            prevStageDates: f.stageDates,
+            pourDate: f.pourDate,
+            completedDate: f.completedDate,
+            today,
+          });
           return {
             ...f,
             checklist: nextChecklist,
             status,
-            pourDate: isPoured ? f.pourDate || today : undefined,
-            completedDate: status === 'completed' ? f.completedDate || today : undefined,
+            stageDates: dated.stageDates,
+            pourDate: dated.pourDate,
+            completedDate: dated.completedDate,
           };
         });
         return commitActiveProject(s, {
@@ -4277,7 +4440,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         const today = todayLocalIso();
         const lidar = normalizeLidarStationState(s.project.lidar);
         const footings = lidar.footings.map((f) =>
-          f.id === id ? { ...f, ...patch } : f
+          f.id === id ? syncFoundationDetailsWithStageDates(f, patch) : f
         );
         return commitActiveProject(s, {
           ...s.project,
@@ -4291,20 +4454,25 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         const idSet = new Set(ids);
         const today = todayLocalIso();
         const lidar = normalizeLidarStationState(s.project.lidar);
-        const isPoured =
-          status === 'concreted' || status === 'curing' || status === 'completed';
-        const footings = lidar.footings.map((f) =>
-          idSet.has(f.id)
-            ? {
-                ...f,
-                status,
-                checklist: checklistFromStatus(status),
-                pourDate: isPoured ? f.pourDate || today : undefined,
-                completedDate:
-                  status === 'completed' ? f.completedDate || today : undefined,
-              }
-            : f
-        );
+        const footings = lidar.footings.map((f) => {
+          if (!idSet.has(f.id)) return f;
+          const nextChecklist = checklistFromStatus(status);
+          const dated = stampFoundationStageDates({
+            nextChecklist,
+            prevStageDates: f.stageDates,
+            pourDate: f.pourDate,
+            completedDate: f.completedDate,
+            today,
+          });
+          return {
+            ...f,
+            status,
+            checklist: nextChecklist,
+            stageDates: dated.stageDates,
+            pourDate: dated.pourDate,
+            completedDate: dated.completedDate,
+          };
+        });
         return commitActiveProject(s, {
           ...s.project,
           lastUpdated: today,
@@ -4316,21 +4484,25 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       set((s) => {
         const today = todayLocalIso();
         const lidar = normalizeLidarStationState(s.project.lidar);
-        const subsystems = lidar.subsystems.map((sub) =>
-          sub.id === id
-            ? {
-                ...sub,
-                status,
-                checklist: lidarSubsystemChecklistFromStatus(status),
-                installedDate:
-                  status !== 'not_started' ? sub.installedDate || today : undefined,
-                verifiedDate:
-                  status === 'verified_commissioned'
-                    ? sub.verifiedDate || today
-                    : undefined,
-              }
-            : sub
-        );
+        const subsystems = lidar.subsystems.map((sub) => {
+          if (sub.id !== id) return sub;
+          const nextChecklist = lidarSubsystemChecklistFromStatus(status);
+          const dated = stampLidarSubsystemStageDates({
+            nextChecklist,
+            prevStageDates: sub.stageDates,
+            installedDate: sub.installedDate,
+            verifiedDate: sub.verifiedDate,
+            today,
+          });
+          return {
+            ...sub,
+            status,
+            checklist: nextChecklist,
+            stageDates: dated.stageDates,
+            installedDate: dated.installedDate,
+            verifiedDate: dated.verifiedDate,
+          };
+        });
         return commitActiveProject(s, {
           ...s.project,
           lastUpdated: today,
@@ -4346,16 +4518,20 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           if (sub.id !== id) return sub;
           const checklist = { ...sub.checklist, [key]: !sub.checklist[key] };
           const status = deriveLidarSubsystemStatusFromChecklist(checklist);
+          const dated = stampLidarSubsystemStageDates({
+            nextChecklist: checklist,
+            prevStageDates: sub.stageDates,
+            installedDate: sub.installedDate,
+            verifiedDate: sub.verifiedDate,
+            today,
+          });
           return {
             ...sub,
             checklist,
             status,
-            installedDate:
-              status !== 'not_started' ? sub.installedDate || today : undefined,
-            verifiedDate:
-              status === 'verified_commissioned'
-                ? sub.verifiedDate || today
-                : undefined,
+            stageDates: dated.stageDates,
+            installedDate: dated.installedDate,
+            verifiedDate: dated.verifiedDate,
           };
         });
         return commitActiveProject(s, {
@@ -4370,7 +4546,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         const today = todayLocalIso();
         const lidar = normalizeLidarStationState(s.project.lidar);
         const subsystems = lidar.subsystems.map((sub) =>
-          sub.id === id ? { ...sub, ...patch } : sub
+          sub.id === id ? syncLidarSubsystemDetailsWithStageDates(sub, patch) : sub
         );
         return commitActiveProject(s, {
           ...s.project,
